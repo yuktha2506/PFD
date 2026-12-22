@@ -214,7 +214,7 @@
     st.className = "status";
     if (location.protocol === "file:") {
       st.className = "status err";
-      st.textContent = "PDF export needs the local server: run “python server.py” in this folder and open http://localhost:8000.";
+      st.textContent = "PDF export needs the local server: run “python server.py” in this folder and open http://localhost:8090.";
       return;
     }
     if (!file) { st.className = "status err"; st.textContent = "Choose the edited Excel file first."; return; }
@@ -227,7 +227,14 @@
         headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(file.name) },
         body: file,
       });
-      if (!res.ok) throw new Error((await res.text()) || res.statusText);
+      if (!res.ok) {
+        const text = await res.text();
+        // Another server (e.g. "python -m http.server") cannot accept uploads.
+        if (res.status === 501 || res.status === 405 || /<html/i.test(text))
+          throw new Error("this page is not running from the PDF server. Close the current server window, run " +
+            "“python server.py” in the PFD folder and open the address it shows (http://localhost:8090).");
+        throw new Error(text || res.statusText);
+      }
       const blob = await res.blob();
       const name = decodeURIComponent(res.headers.get("X-File-Name") || "") || file.name.replace(/\.xls[xm]$/i, "") + ".pdf";
       const a = document.createElement("a");
