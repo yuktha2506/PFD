@@ -26,7 +26,7 @@
     autoNumber: true,
     formulas: true,
     linkSheets: true,
-    shadeInputs: false,
+    inputColor: "red", // "red" (as in the format), "yellow" or "none"
     macros: true,
   };
 
@@ -60,11 +60,16 @@
 
   // ------------------------------------------------------------ style book
   class StyleBook {
-    constructor(xml, shade) {
-      const inputFill = shade
-        ? '<fill><patternFill patternType="solid"><fgColor rgb="FFFFF2CC"/><bgColor indexed="64"/></patternFill></fill>'
-        : '<fill><patternFill patternType="none"/></fill>';
-      this.xml = xml.split("__INPUTFILL__").join(inputFill);
+    constructor(xml, inputColor) {
+      // Input cells: the format's own red fills, light yellow, or no fill.
+      const parts = xml.split("__INPUTFILL__");
+      const fillFor = (i) =>
+        inputColor === "yellow"
+          ? '<fill><patternFill patternType="solid"><fgColor rgb="FFFFF2CC"/><bgColor indexed="64"/></patternFill></fill>'
+          : inputColor === "none"
+          ? '<fill><patternFill patternType="none"/></fill>'
+          : T.redFills[Math.min(i, T.redFills.length - 1)];
+      this.xml = parts.reduce((acc, part, i) => (i === 0 ? part : acc + fillFor(i - 1) + part), "");
       const xfBlock = /<cellXfs[^>]*>([\s\S]*?)<\/cellXfs>/.exec(this.xml)[1];
       this.xfs = xfBlock.match(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g);
       const bBlock = /<borders[^>]*>([\s\S]*?)<\/borders>/.exec(this.xml)[1];
@@ -190,6 +195,10 @@
       const dv = this.validations.length
         ? `<dataValidations count="${this.validations.length}">${this.validations.join("")}</dataValidations>`
         : "";
+      // Same view and zoom as the format (the PFMEA opens in Page Break Preview).
+      const view = Object.assign({ zoomScale: String(opts.zoom), zoomScaleNormal: String(opts.zoom) }, this.tpl.view || {});
+      const order = ["view", "zoomScale", "zoomScaleNormal", "zoomScaleSheetLayoutView", "zoomScalePageLayoutView"];
+      const viewAttrs = order.filter((k) => view[k]).map((k) => ` ${k}="${view[k]}"`).join("");
       return (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
@@ -197,7 +206,7 @@
         'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="x14ac" ' +
         'xmlns:x14ac="http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac">' +
         `<sheetPr${opts.codeName ? ` codeName="${opts.codeName}"` : ""}><pageSetUpPr fitToPage="1"/></sheetPr>` +
-        `<sheetViews><sheetView showGridLines="0"${opts.selected ? ' tabSelected="1"' : ""} zoomScale="${opts.zoom}" zoomScaleNormal="${opts.zoom}" workbookViewId="0"/></sheetViews>` +
+        `<sheetViews><sheetView showGridLines="0"${opts.selected ? ' tabSelected="1"' : ""}${viewAttrs} workbookViewId="0"/></sheetViews>` +
         this.tpl.format +
         this.tpl.cols +
         `<sheetData>${data}</sheetData>` +
@@ -247,8 +256,8 @@
       sh.set("E", m, st.derive(70, box()));
       sh.set("E", t, st.derive(70, box({ b: bot })));
       for (const c of colRange("F", "M")) {
-        sh.set(c, m, st.derive(88, { l: "thin", r: "thin", t: "thin" }));
-        sh.set(c, t, st.derive(88, { l: "thin", r: "thin", b: bot }));
+        sh.set(c, m, st.derive(88, box()));
+        sh.set(c, t, st.derive(88, box({ b: bot })));
       }
       block(sh, "N", m, "O", t, st.derive(421, box({ b: bot })));
       block(sh, "P", m, "P", t, st.derive(402, box({ r: "medium", b: bot })));
@@ -506,7 +515,7 @@
     if (!cfg.steps.length) throw new Error("Add at least one process step.");
     cfg.pfmeaRevRows = Math.max(1, cfg.pfmeaRevRows | 0);
 
-    const st = new StyleBook(T.styles, cfg.shadeInputs);
+    const st = new StyleBook(T.styles, cfg.inputColor);
     const pfd = buildPFD(st, cfg);
     const fmea = buildPFMEA(st, cfg, pfd);
     const cp = buildCP(st, cfg, pfd);
@@ -586,7 +595,7 @@
       '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
       `<Relationship Id="rId1" Type="${R}officeDocument" Target="xl/workbook.xml"/>` +
       '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>' +
-      (macros ? '<Relationship Id="rId3" Type="http://schemas.microsoft.com/office/2006/relationships/ui/extensibility" Target="customUI/customUI.xml"/>' : "") +
+      (macros ? '<Relationship Id="rId3" Type="http://schemas.microsoft.com/office/2007/relationships/ui/extensibility" Target="customUI/customUI14.xml"/>' : "") +
       "</Relationships>";
 
     // Render sheets before styles: rendering is what registers derived styles.
@@ -616,7 +625,7 @@
       text.push(["xl/drawings/drawing" + i + ".xml", T.drawings[drawingKeys[k]]]);
       text.push(["xl/drawings/_rels/drawing" + i + ".xml.rels", T.drawings[drawingKeys[k] + "_rels"]]);
     });
-    if (macros) text.push(["customUI/customUI.xml", RIBBON]);
+    if (macros) text.push(["customUI/customUI14.xml", RIBBON]);
     const files = text.map(([n, s]) => [n, enc.encode(s)]);
     if (macros) files.push(["xl/vbaProject.bin", b64(T.vba)]);
     for (const [name, data] of Object.entries(T.images)) files.push(["xl/media/" + name, b64(data)]);
@@ -625,11 +634,11 @@
 
   // "PFD Tools" ribbon tab (macros in vba/PFDTools.bas).
   const RIBBON =
-    '<customUI xmlns="http://schemas.microsoft.com/office/2006/01/customui"><ribbon><tabs>' +
+    '<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui"><ribbon><tabs>' +
     '<tab id="pfdTools" label="PFD Tools" insertAfterMso="TabHome">' +
     '<group id="gRows" label="Rows">' +
-    '<button id="bAddRow" label="Add Row" size="large" imageMso="SheetRowsInsert" onAction="Rb_AddRow" screentip="Add Row" supertip="PFMEA / Control Plan: adds a row below the selected row, inside the same process step."/>' +
-    '<button id="bDelRow" label="Delete Row" size="large" imageMso="SheetRowsDelete" onAction="Rb_DeleteRow" screentip="Delete Row" supertip="PFMEA / Control Plan: deletes the selected row from its process step."/>' +
+    '<button id="bAddRow" label="Add Row" size="large" imageMso="SheetRowsInsert" onAction="Rb_AddRow" screentip="Add Row" supertip="Adds a row below the selected row: inside a PFMEA / Control Plan process step, or in the revision / amendment history table. Also on the right-click menu."/>' +
+    '<button id="bDelRow" label="Delete Row" size="large" imageMso="SheetRowsDelete" onAction="Rb_DeleteRow" screentip="Delete Row" supertip="Deletes the selected row (PFMEA / Control Plan step, revision or amendment table)."/>' +
     "</group>" +
     '<group id="gSteps" label="Process steps">' +
     '<button id="bAddStep" label="Add Step" size="large" imageMso="SheetRowsInsert" onAction="Rb_AddStep" screentip="Add Step" supertip="Adds a process step below the selected one. On the PFD sheet the step is also added to the PFMEA and CONTROL PLAN sheets."/>' +
@@ -637,7 +646,22 @@
     "</group>" +
     '<group id="gSheets" label="Sheets">' +
     '<button id="bNewCP" label="New Control Plan" size="large" imageMso="SheetInsert" onAction="Rb_NewControlPlan" screentip="New Control Plan" supertip="Adds a new sheet in the Control Plan format. The + sheet tab does the same."/>' +
-    "</group></tab></tabs></ribbon></customUI>";
+    "</group></tab></tabs></ribbon>" +
+    // Same actions on the right-click menu of cells and row headers.
+    "<contextMenus>" +
+    ["ContextMenuCell", "ContextMenuRow"]
+      .map(
+        (menu, i) =>
+          `<contextMenu idMso="${menu}">` +
+          `<button id="cAddRow${i}" label="Add Row (PFD Tools)" imageMso="SheetRowsInsert" onAction="Rb_AddRow" insertBeforeMso="Cut"/>` +
+          `<button id="cDelRow${i}" label="Delete Row (PFD Tools)" imageMso="SheetRowsDelete" onAction="Rb_DeleteRow" insertBeforeMso="Cut"/>` +
+          `<button id="cAddStep${i}" label="Add Step (PFD Tools)" imageMso="SheetRowsInsert" onAction="Rb_AddStep" insertBeforeMso="Cut"/>` +
+          `<button id="cDelStep${i}" label="Delete Step (PFD Tools)" imageMso="SheetRowsDelete" onAction="Rb_DeleteStep" insertBeforeMso="Cut"/>` +
+          `<menuSeparator id="cSep${i}" insertBeforeMso="Cut"/>` +
+          "</contextMenu>"
+      )
+      .join("") +
+    "</contextMenus></customUI>";
 
   root.PFDGenerator = { buildWorkbook, DEFAULTS };
   if (typeof module !== "undefined") module.exports = root.PFDGenerator;
