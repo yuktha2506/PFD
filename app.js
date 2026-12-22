@@ -566,7 +566,10 @@
     procs.forEach((step, i) => {
       const rows = step.fmea && step.fmea.length ? step.fmea : [{}];
       const sl = slNumbers(rows);
-      const title = clean(step.desc) ? stepNo(step, i) + " - " + clean(step.desc) : stepNo(step, i);
+      // a process linked to a Process Flow step without a typed number gets that step's automatic number
+      const k = step.stepId && D.fmeaProcs ? D.steps.findIndex((x) => x.id === step.stepId) : -1;
+      const no = k >= 0 && !clean(step.no) ? stepNo(D.steps[k], k) : stepNo(step, i);
+      const title = clean(step.desc) ? no + " - " + clean(step.desc) : no;
       // A process can be split over pages: a row marked newPage starts a new page. As in the
       // format, the process number and name stay one merged cell over all the process's rows,
       // running across the page break (the name is not printed again).
