@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PFD · PFMEA · Control Plan – Excel Generator</title>
+<style>
+  :root {
+    --ink: #1d232b; --muted: #5d6673; --line: #d9dee5; --bg: #f4f6f8; --card: #fff;
+    --accent: #1f5fa8; --accent-ink: #fff; --accent-soft: #e8f0fa; --danger: #b42318;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--bg); }
+  header { background: var(--card); border-bottom: 1px solid var(--line); }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 0 20px; }
+  header .wrap { display: flex; align-items: center; gap: 14px; padding-top: 16px; padding-bottom: 16px; }
+  header img { width: 40px; height: 40px; object-fit: contain; }
+  header h1 { font-size: 19px; margin: 0; font-weight: 600; }
+  header p { margin: 0; color: var(--muted); font-size: 13px; }
+  main { padding: 24px 0 60px; }
+  .intro { color: var(--muted); margin: 0 0 20px; max-width: 760px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 20px 22px; margin-bottom: 18px; }
+  .card h2 { font-size: 16px; margin: 0 0 4px; font-weight: 600; }
+  .card .hint { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px 18px; }
+  label.field { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-weight: 500; }
+  input[type=number], input[type=text] {
+    font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); width: 100%;
+  }
+  input:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+  button { font: inherit; cursor: pointer; border-radius: 6px; padding: 7px 14px; border: 1px solid var(--line); background: #fff; color: var(--ink); }
+  button:hover { background: var(--bg); }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; padding: 10px 22px; }
+  button.primary:hover { filter: brightness(1.08); }
+  button.icon { padding: 3px 9px; color: var(--muted); }
+  button.icon:hover { color: var(--danger); border-color: var(--danger); background: #fff; }
+  .row { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
+  table { border-collapse: collapse; width: 100%; margin-top: 16px; font-size: 14px; }
+  th, td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); font-weight: 600; }
+  td input[type=number] { width: 90px; padding: 4px 8px; }
+  td.step { font-weight: 600; width: 120px; }
+  .tablewrap { max-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; margin-top: 14px; }
+  .tablewrap table { margin: 0; }
+  .tablewrap th { position: sticky; top: 0; background: var(--card); z-index: 1; }
+  .checks { display: grid; gap: 10px; }
+  .checks label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+  .checks input { margin-top: 4px; width: 16px; height: 16px; accent-color: var(--accent); }
+  .checks small { display: block; color: var(--muted); font-size: 13px; }
+  details summary { cursor: pointer; font-weight: 600; font-size: 15px; }
+  details[open] summary { margin-bottom: 14px; }
+  .download { display: flex; gap: 14px; align-items: end; flex-wrap: wrap; }
+  .download label.field { flex: 1 1 280px; }
+  .summary { color: var(--muted); font-size: 13px; margin-top: 12px; }
+  .status { margin-top: 10px; font-size: 14px; min-height: 1.5em; }
+  .status.err { color: var(--danger); }
+  .legend { display: inline-block; width: 12px; height: 12px; border: 1px solid #c9a94a; background: #fff2cc; vertical-align: -1px; margin-right: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <img id="logo" alt="">
+    <div>
+      <h1>PFD · PFMEA · Control Plan – Excel Generator</h1>
+      <p>Builds the blank workbook in the company format (F/QA/33, F/QA/34, F/QA/35)</p>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <p class="intro">
+    Set how many process steps the part has and how many rows each step needs. The downloaded Excel file has
+    the full format (logo, titles, document numbers, labels, column headers, symbol legend, borders and print
+    setup). The input areas (shown in red in the format file) are left empty for you to fill in Excel.
+  </p>
+
+  <section class="card">
+    <h2>1. Process steps</h2>
+    <p class="hint">Each step is one block in the PFD (process row + “Moving to…” row), one group in the PFMEA and one group in the Control Plan.</p>
+    <div class="row">
+      <label class="field" style="width:150px">Number of steps
+        <input type="number" id="stepCount" min="1" max="200" value="10">
+      </label>
+      <label class="field" style="width:190px">PFMEA rows per step
+        <input type="number" id="allFmea" min="1" max="100" value="5">
+      </label>
+      <label class="field" style="width:220px">Control Plan rows per step
+        <input type="number" id="allCp" min="1" max="200" value="5">
+      </label>
+      <button id="applyAll" type="button">Apply to all steps</button>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Step</th><th>PFMEA rows</th><th>Control Plan rows</th><th></th></tr></thead>
+        <tbody id="steps"></tbody>
+      </table>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button id="addStep" type="button">+ Add step</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>2. History tables</h2>
+    <p class="hint">Empty rows at the bottom of each sheet.</p>
+    <div class="grid">
+      <label class="field">PFMEA revision rows
+        <input type="number" id="pfmeaRevRows" min="1" max="50" value="5">
+      </label>
+      <label class="field">Control Plan amendment rows
+        <input type="number" id="cpAmendRows" min="1" max="50" value="6">
+      </label>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>3. Options</h2>
+    <p class="hint">Anything you type over in Excel replaces what the website filled in.</p>
+    <div class="checks">
+      <label><input type="checkbox" id="autoNumber" checked>
+        <span>Number steps and rows automatically
+          <small>Process step 10, 20, 30… in the PFD; SL # 1, 2, 3… within each step of the PFMEA and the Control Plan.</small></span></label>
+      <label><input type="checkbox" id="formulas" checked>
+        <span>RPN formulas and rating checks
+          <small>RPN = SEV × OCC × DET (and the Action Results RPN) calculate automatically; ratings must be 1–10.</small></span></label>
+      <label><input type="checkbox" id="linkSheets" checked>
+        <span>Link the PFMEA and Control Plan to the PFD sheet
+          <small>Part name, part no./rev/date, customer, team, prepared/approved by, process step names and machines, and the Control Plan appendix fill in from what you type in the PFD (and the PFMEA for the Microtech part no.).</small></span></label>
+      <label><input type="checkbox" id="shadeInputs">
+        <span>Highlight the input cells <span class="legend"></span>
+          <small>Light yellow instead of no fill, so it is clear where to type. Turn off for the final copy.</small></span></label>
+    </div>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary>Row heights (optional)</summary>
+      <div class="grid">
+        <label class="field">PFD process row (pt)
+          <input type="number" id="pfdMainHeight" min="15" max="409" value="110"></label>
+        <label class="field">PFD “Moving to…” row (pt)
+          <input type="number" id="pfdMoveHeight" min="12" max="409" value="32"></label>
+        <label class="field">PFMEA row (pt)
+          <input type="number" id="pfmeaRowHeight" min="12" max="409" value="48"></label>
+        <label class="field">Control Plan row (pt)
+          <input type="number" id="cpRowHeight" min="12" max="409" value="30"></label>
+      </div>
+    </details>
+  </section>
+
+  <section class="card">
+    <h2>4. Download</h2>
+    <div class="download">
+      <label class="field">File name
+        <input type="text" id="fileName" value="PFD, PFMEA, CP.xlsx">
+      </label>
+      <button class="primary" id="generate" type="button">Download Excel</button>
+    </div>
+    <div class="summary" id="summary"></div>
+    <div class="status" id="status" role="status"></div>
+  </section>
+</main>
+
+<script src="template-data.js"></script>
+<script src="app.js"></script>
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const STORE = "pfd-generator-settings-v1";
+  const numIds = ["pfmeaRevRows", "cpAmendRows", "pfdMainHeight", "pfdMoveHeight", "pfmeaRowHeight", "cpRowHeight"];
+  const boolIds = ["autoNumber", "formulas", "linkSheets", "shadeInputs"];
+  let steps = [];
+
+  // Logo from the format file.
+  const img = Object.keys(TEMPLATE.images)[0];
+  if (img) $("logo").src = "data:image/jpeg;base64," + TEMPLATE.images[img];
+
+  const clampInt = (v, lo, hi, dflt) => {
+    const n = parseInt(v, 10);
+    return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt;
+  };
+
+  function render() {
+    const auto = $("autoNumber").checked;
+    const tb = $("steps");
+    tb.innerHTML = "";
+    steps.forEach((s, i) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML =
+        `<td class="step">${auto ? "Step " + (i + 1) * 10 : "Step " + (i + 1)}</td>` +
+        `<td><input type="number" min="1" max="100" value="${s.pfmeaRows}" data-i="${i}" data-k="pfmeaRows" aria-label="PFMEA rows"></td>` +
+        `<td><input type="number" min="1" max="200" value="${s.cpRows}" data-i="${i}" data-k="cpRows" aria-label="Control Plan rows"></td>` +
+        `<td style="text-align:right"><button class="icon" type="button" data-del="${i}" title="Remove this step" aria-label="Remove step">✕</button></td>`;
+      tb.appendChild(tr);
+    });
+    $("stepCount").value = steps.length;
+    summarize();
+  }
+
+  function summarize() {
+    const f = steps.reduce((a, s) => a + s.pfmeaRows, 0);
+    const c = steps.reduce((a, s) => a + s.cpRows, 0);
+    $("summary").textContent =
+      `${steps.length} step${steps.length === 1 ? "" : "s"} · PFD ${steps.length * 2} rows · PFMEA ${f} rows · Control Plan ${c} rows`;
+  }
+
+  function resize(n) {
+    n = clampInt(n, 1, 200, steps.length || 1);
+    const f = clampInt($("allFmea").value, 1, 100, 5), c = clampInt($("allCp").value, 1, 200, 5);
+    while (steps.length < n) steps.push({ pfmeaRows: f, cpRows: c });
+    steps.length = n;
+    render();
+    save();
+  }
+
+  function save() {
+    const s = { steps, allFmea: $("allFmea").value, allCp: $("allCp").value, fileName: $("fileName").value };
+    numIds.forEach((id) => (s[id] = $(id).value));
+    boolIds.forEach((id) => (s[id] = $(id).checked));
+    try { localStorage.setItem(STORE, JSON.stringify(s)); } catch (e) {}
+  }
+
+  function load() {
+    let s = null;
+    try { s = JSON.parse(localStorage.getItem(STORE)); } catch (e) {}
+    if (s && Array.isArray(s.steps) && s.steps.length) {
+      steps = s.steps.map((x) => ({ pfmeaRows: clampInt(x.pfmeaRows, 1, 100, 5), cpRows: clampInt(x.cpRows, 1, 200, 5) }));
+      numIds.forEach((id) => s[id] != null && ($(id).value = s[id]));
+      boolIds.forEach((id) => typeof s[id] === "boolean" && ($(id).checked = s[id]));
+      if (s.allFmea) $("allFmea").value = s.allFmea;
+      if (s.allCp) $("allCp").value = s.allCp;
+      if (s.fileName) $("fileName").value = s.fileName;
+    } else {
+      steps = [];
+      resize(10);
+      return;
+    }
+    render();
+  }
+
+  $("stepCount").addEventListener("change", (e) => resize(e.target.value));
+  $("addStep").addEventListener("click", () => resize(steps.length + 1));
+  $("applyAll").addEventListener("click", () => {
+    const f = clampInt($("allFmea").value, 1, 100, 5), c = clampInt($("allCp").value, 1, 200, 5);
+    steps = steps.map(() => ({ pfmeaRows: f, cpRows: c }));
+    resize($("stepCount").value);
+  });
+  $("steps").addEventListener("change", (e) => {
+    const t = e.target;
+    if (t.dataset.k) {
+      const max = t.dataset.k === "cpRows" ? 200 : 100;
+      steps[+t.dataset.i][t.dataset.k] = clampInt(t.value, 1, max, 1);
+      t.value = steps[+t.dataset.i][t.dataset.k];
+      summarize();
+      save();
+    }
+  });
+  $("steps").addEventListener("click", (e) => {
+    const d = e.target.closest("[data-del]");
+    if (d && steps.length > 1) {
+      steps.splice(+d.dataset.del, 1);
+      render();
+      save();
+    }
+  });
+  document.querySelectorAll("input").forEach((el) => el.addEventListener("change", () => {
+    if (el.id === "autoNumber") render();
+    save();
+  }));
+
+  $("generate").addEventListener("click", () => {
+    const st = $("status");
+    st.className = "status";
+    try {
+      const cfg = { steps: steps.map((s) => ({ ...s })) };
+      numIds.forEach((id) => (cfg[id] = clampInt($(id).value, 1, 409, PFDGenerator.DEFAULTS[id])));
+      boolIds.forEach((id) => (cfg[id] = $(id).checked));
+      const bytes = PFDGenerator.buildWorkbook(cfg);
+      let name = ($("fileName").value || "PFD, PFMEA, CP").trim().replace(/[\\/:*?"<>|]+/g, "-");
+      if (!/\.xlsx$/i.test(name)) name += ".xlsx";
+      const blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      st.textContent = `Downloaded “${name}”.`;
+    } catch (err) {
+      st.className = "status err";
+      st.textContent = "Could not build the file: " + err.message;
+      console.error(err);
+    }
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>
