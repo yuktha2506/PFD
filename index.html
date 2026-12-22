@@ -44,7 +44,7 @@
   .f { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; color: #3a434e; }
   .f.wide { grid-column: span 2; }
   .f small { font-weight: 400; color: var(--muted); }
-  input[type=text], textarea {
+  input[type=text], textarea, select {
     font: inherit; font-weight: 400; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); width: 100%;
   }
   textarea { resize: vertical; min-height: 34px; overflow: hidden; line-height: 1.35; }
@@ -95,6 +95,8 @@
   .step-edit { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; flex-wrap: wrap; }
   .step-edit .no { width: 90px; font-weight: 600; }
   .step-edit .grow { flex: 1 1 280px; }
+  .step-edit .link { flex: 0 1 260px; }
+  .linktag { font-size: 12px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 12px; padding: 2px 10px; }
   .sub { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); }
   .sub > b { display: block; font-size: 13px; margin-bottom: 8px; }
   .syms { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -197,13 +199,16 @@
   // Each section has its own list of processes: adding or deleting in one does not touch the others.
   const newStep = () => ({ id: uid(), no: "", desc: "", machine: "", variation: "", symbols: [], moveTo: "", moveBy: "",
     moveSymbols: ["transport"], productChar: "", processChar: "" });                  // Process Flow
-  const newFmeaProc = () => ({ id: uid(), no: "", desc: "", fmea: [{}] });            // PFMEA
+  // A PFMEA process can be linked to a Process Flow step (stepId): its number and name are then kept the same in both.
+  const newFmeaProc = (step) => ({ id: uid(), stepId: step ? step.id : "", no: step ? step.no : "", desc: step ? step.desc : "", fmea: [{}] }); // PFMEA
   const newCpProc = () => ({ id: uid(), no: "", desc: "", machine: "", sample: "", control: "", resp: "", reaction: "", rows: [{}] }); // Control Plan
   const DEFAULT_STAGES = () => [{ label: "Proto type", on: false }, { label: "Pre-Launch", on: false }, { label: "Production", on: true }];
   const newCp = () => ({ stageList: DEFAULT_STAGES(), keyContact: "", cpNo: "", coreTeam: "", controlledBy: "",
     supplier: "Microtech CNC Pvt Ltd", note: DEFAULT_NOTE, amendments: [{}], procs: [newCpProc(), newCpProc(), newCpProc()] });
-  const newDoc = () => ({ header: {}, steps: [newStep(), newStep(), newStep()], fmeaProcs: [newFmeaProc(), newFmeaProc(), newFmeaProc()],
-    revisions: [{}], controlPlans: [newCp()] });
+  const newDoc = () => {
+    const steps = [newStep(), newStep(), newStep()];
+    return { header: {}, steps, fmeaProcs: steps.map((st) => newFmeaProc(st)), revisions: [{}], controlPlans: [newCp()], pfmeaLinked: true };
+  };
 
   // Older saves: a single "stage" or ticks per fixed stage -> editable list.
   function stagesFrom(c) {
@@ -217,7 +222,8 @@
     d.header = d.header || {};
     const old = d.steps || [];
     if (!Array.isArray(d.fmeaProcs)) {
-      d.fmeaProcs = old.map((s) => ({ id: uid(), no: s.no || "", desc: s.desc || "", fmeaNewPage: s.fmeaNewPage, fmea: s.fmea }));
+      d.fmeaProcs = old.map((s) => ({ id: uid(), stepId: s.id || "", no: s.no || "", desc: s.desc || "", fmeaNewPage: s.fmeaNewPage, fmea: s.fmea }));
+      d.pfmeaLinked = true;
       if (d.fmeaPagePerProcess === false) d.fmeaProcs.forEach((p) => (p.fmeaNewPage = false));
     }
     delete d.fmeaPagePerProcess;
@@ -243,6 +249,21 @@
       return t;
     });
     if (!d.steps.length) d.steps = [newStep()];
+    // Link PFMEA processes to Process Flow steps, once, for saves from before the link:
+    // same number and name, else the same name, else the same number.
+    const ids = new Set(d.steps.map((st) => st.id));
+    if (!d.pfmeaLinked) {
+      const norm = (v) => String(v || "").trim().toLowerCase();
+      d.fmeaProcs.forEach((p) => {
+        const no = norm(p.no), desc = norm(p.desc);
+        const st = (no || desc) && (d.steps.find((x) => norm(x.no) === no && norm(x.desc) === desc) ||
+          (desc && d.steps.find((x) => norm(x.desc) === desc)) || (no && d.steps.find((x) => norm(x.no) === no)));
+        p.stepId = st ? st.id : "";
+        if (st) { p.no = st.no || ""; p.desc = st.desc || ""; }
+      });
+      d.pfmeaLinked = true;
+    }
+    d.fmeaProcs.forEach((p) => { if (p.stepId && !ids.has(p.stepId)) p.stepId = ""; });
     return d;
   }
   function load() {
@@ -400,17 +421,27 @@
       </section>`;
     }).join("");
     return `<p class="intro">One card per process step, in order. The PFMEA and the Control Plan have their own lists of processes:
-      adding or deleting a step here does not change them.</p>
+      adding or deleting a step here does not change them. A step's number and name are kept the same in the PFMEA processes
+      linked to it — change them here or in the PFMEA.</p>
       ${steps}<button class="add" type="button" data-act="stepAdd" data-i="${doc.steps.length - 1}">+ Add process step</button>`;
   }
 
   // Process number + name of a PFMEA or Control Plan process (`p` = its data path).
   function stepHeader(s, i, p, extra = "") {
+    const k = s.stepId ? doc.steps.findIndex((st) => st.id === s.stepId) : -1;   // linked: the Process Flow step's number
     return `<div class="step-edit">
-        <label class="f">Process No.<input type="text" class="no" data-path="${p}.no" value="${esc(s.no)}" placeholder="${(i + 1) * 10}" title="Process number (leave empty for automatic numbering)"></label>
+        <label class="f">Process No.<input type="text" class="no" data-path="${p}.no" value="${esc(s.no)}" placeholder="${((k >= 0 ? k : i) + 1) * 10}" title="Process number (leave empty for automatic numbering)"></label>
         <label class="f grow">Process name / description<textarea data-path="${p}.desc" rows="1" placeholder="e.g. Raw Material Receiving & Inspection">${esc(s.desc)}</textarea></label>
         ${extra}
       </div>`;
+  }
+
+  // PFMEA process <-> Process Flow step: pick the step whose number and name this process shares.
+  function linkSelect(s, i) {
+    const opts = doc.steps.map((st, k) => `<option value="${esc(st.id)}"${st.id === s.stepId ? " selected" : ""}>${esc(stepNo(st, k))} – ${esc((st.desc || "").trim().split("\n")[0].slice(0, 40) || "(no name yet)")}</option>`).join("");
+    return `<label class="f link">Same as Process Flow step
+        <select data-path="fmeaProcs.${i}.stepId" title="Number and name stay the same in the Process Flow and the PFMEA">
+          <option value=""${s.stepId ? "" : " selected"}>— not linked —</option>${opts}</select></label>`;
   }
 
   // PFMEA: processes grouped into printed pages. A process starts a new page unless
@@ -482,7 +513,7 @@
             ${i > 0 ? `<label class="check" style="margin:0"><input type="checkbox" data-path="fmeaProcs.${i}.fmeaNewPage"${s.fmeaNewPage !== false ? " checked" : ""}> Starts a new page</label>` : ""}
             <span class="grow"></span>
             <button class="icon del" type="button" data-act="fmeaProcDel" data-i="${i}">Delete process</button>
-          </div>${hint}${stepHeader(s, i, "fmeaProcs." + i)}`;
+          </div>${hint}${stepHeader(s, i, "fmeaProcs." + i, linkSelect(s, i))}`;
       }
       const buttons = `<div class="row" style="margin-top:10px">
           <button class="add" type="button" data-act="fmeaAdd" data-i="${i}" data-j="${lastRow}">+ Add row</button>
@@ -520,7 +551,8 @@
           number and name stay one merged cell running across the page break (as in the format) and the SL numbers carry on. The PFMEA title block and column
           headings repeat on every page. Ratings are whole numbers 1–10; RPN is calculated.</p>
         <p class="hint" style="margin:8px 0 0">The PFMEA has its own list of processes — adding or deleting here does not change the
-          Process Flow or the Control Plan.
+          Process Flow or the Control Plan. A process linked to a Process Flow step (<b>Same as Process Flow step</b>) keeps the same
+          number and name in both: change them in either place. A process carried over several pages can be linked to the same step.
           <button type="button" data-act="copyNames" data-to="fmea">Copy process numbers and names from the Process Flow</button></p>
       </section>
       ${pagesHtml}
@@ -669,6 +701,7 @@
     }
     setPath(path, el.value);
     if (el.tagName === "TEXTAREA") grow(el);
+    if (syncName(path, el)) return;
     if (el.dataset.rating) {
       el.classList.toggle("bad", badRating(el.value));
       const rowPath = path.slice(0, path.lastIndexOf("."));
@@ -681,6 +714,35 @@
       });
     }
     save();
+  }
+  // Process number and name are shared by a Process Flow step and the PFMEA processes linked to it.
+  function syncName(path, el) {
+    let m = /^fmeaProcs\.(\d+)\.stepId$/.exec(path);
+    if (m) {
+      // linked to a step: take over its number and name
+      const p = doc.fmeaProcs[+m[1]], st = doc.steps.find((x) => x.id === p.stepId);
+      if (st) { p.no = st.no || ""; p.desc = st.desc || ""; }
+      save();
+      render();
+      return true;
+    }
+    m = /^(steps|fmeaProcs)\.(\d+)\.(no|desc)$/.exec(path);
+    if (!m) return false;
+    const field = m[3], value = el.value;
+    const stepId = m[1] === "steps" ? doc.steps[+m[2]].id : doc.fmeaProcs[+m[2]].stepId;
+    if (!stepId) return false;
+    const st = doc.steps.find((x) => x.id === stepId);
+    if (st) st[field] = value;
+    doc.fmeaProcs.forEach((p) => { if (p.stepId === stepId) p[field] = value; });
+    // other boxes on screen showing the same process
+    document.querySelectorAll(`[data-path$=".${field}"]`).forEach((box) => {
+      const pm = /^(steps|fmeaProcs)\.(\d+)\.(no|desc)$/.exec(box.dataset.path);
+      if (!pm || box === el) return;
+      const id = pm[1] === "steps" ? doc.steps[+pm[2]].id : doc.fmeaProcs[+pm[2]].stepId;
+      if (id === stepId) { box.value = value; if (box.tagName === "TEXTAREA") grow(box); }
+    });
+    save();
+    return true;
   }
   document.addEventListener("input", onEdit);
   document.addEventListener("change", onEdit);
@@ -710,6 +772,7 @@
       if (hasText(Object.assign({}, s, { id: "", symbols: [], moveSymbols: [] })) &&
         !confirm(`Delete step ${stepNo(s, i)} from the Process Flow? (The PFMEA and Control Plan are not changed.)`)) return false;
       doc.steps.splice(i, 1);
+      doc.fmeaProcs.forEach((p) => { if (p.stepId === s.id) p.stepId = ""; });   // they keep their number and name
     },
     stepMove(d) {
       const i = +d.i, j = i + +d.d;
@@ -718,7 +781,12 @@
     },
     // PFMEA processes
     fmeaProcAdd(d) {
-      const p = newFmeaProc();
+      // linked to the Process Flow step after the one of the process before it
+      const i = +d.i, used = new Set(doc.fmeaProcs.map((q) => q.stepId));
+      let k = -1;
+      for (let n = i; n >= 0 && k < 0; n--) k = doc.steps.findIndex((st) => st.id === doc.fmeaProcs[n].stepId);
+      const next = k >= 0 ? doc.steps[k + 1] : doc.steps.find((st) => !used.has(st.id));
+      const p = newFmeaProc(next && !used.has(next.id) ? next : null);
       if (d.newpage === "0") p.fmeaNewPage = false;   // same PFMEA page as the process before
       if (d.newpage === "1") p.fmeaNewPage = true;
       doc.fmeaProcs.splice(+d.i + 1, 0, p);
@@ -727,7 +795,7 @@
     fmeaProcDel(d) {
       const i = +d.i, p = doc.fmeaProcs[i];
       if (doc.fmeaProcs.length === 1) { alert("The PFMEA needs at least one process."); return false; }
-      if (hasText({ a: p.no, b: p.desc, c: p.fmea.map((r) => Object.assign({}, r, { newPage: "" })) }) &&
+      if (hasText({ c: p.fmea.map((r) => Object.assign({}, r, { newPage: "" })), d: p.stepId ? "" : p.no + p.desc }) &&
         !confirm(`Delete process ${stepNo(p, i)} and its rows from the PFMEA? (The Process Flow and Control Plan are not changed.)`)) return false;
       doc.fmeaProcs.splice(i, 1);
     },
@@ -776,6 +844,9 @@
       doc.steps.forEach((st, i) => {
         if (!list[i]) list.push(make());
         const p = list[i];
+        if (d.to === "fmea" && !p.stepId && !(p.no || "").trim() && !(p.desc || "").trim() && !doc.fmeaProcs.some((q) => q.stepId === st.id)) {
+          p.stepId = st.id;   // from now on kept the same as the Process Flow
+        }
         if (!(p.no || "").trim() && !(p.desc || "").trim() && ((st.no || "").trim() || (st.desc || "").trim())) {
           p.no = st.no || "";
           p.desc = st.desc || "";
