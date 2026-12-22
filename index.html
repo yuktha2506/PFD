@@ -54,6 +54,13 @@
   .summary { color: var(--muted); font-size: 13px; margin-top: 12px; }
   .status { margin-top: 10px; font-size: 14px; min-height: 1.5em; }
   .status.err { color: var(--danger); }
+  .colorpick { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; padding-top: 4px; }
+  .colorpick > span { font-weight: 500; width: 100%; }
+  .colorpick label { display: flex; gap: 7px; align-items: center; cursor: pointer; }
+  .colorpick input { margin: 0; accent-color: var(--accent); }
+  .howto { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+  .legend.red { background: #ff0000; border-color: #b00000; }
+  .legend.none { background: #fff; border-color: #999; }
   .legend { display: inline-block; width: 12px; height: 12px; border: 1px solid #c9a94a; background: #fff2cc; vertical-align: -1px; margin-right: 4px; }
 </style>
 </head>
@@ -70,52 +77,26 @@
 
 <main class="wrap">
   <p class="intro">
-    Set how many process steps the part has and how many rows each step needs. The downloaded Excel file has
-    the full format (logo, titles, document numbers, labels, column headers, symbol legend, borders and print
-    setup). The input areas (shown in red in the format file) are left empty for you to fill in Excel.
+    Download the blank workbook in the company format: logo, titles, document numbers, labels, column headers,
+    symbol legend, borders and print setup. The input areas (red, as in the format file) are for you to fill in Excel.
   </p>
 
   <section class="card">
-    <h2>1. Process steps</h2>
-    <p class="hint">Each step is one block in the PFD (process row + “Moving to…” row), one group in the PFMEA and one group in the Control Plan.</p>
-    <div class="row">
-      <label class="field" style="width:150px">Number of steps
-        <input type="number" id="stepCount" min="1" max="200" value="10">
-      </label>
-      <label class="field" style="width:190px">PFMEA rows per step
-        <input type="number" id="allFmea" min="1" max="100" value="5">
-      </label>
-      <label class="field" style="width:220px">Control Plan rows per step
-        <input type="number" id="allCp" min="1" max="200" value="5">
-      </label>
-      <button id="applyAll" type="button">Apply to all steps</button>
-    </div>
-    <div class="tablewrap">
-      <table>
-        <thead><tr><th>Step</th><th>PFMEA rows</th><th>Control Plan rows</th><th></th></tr></thead>
-        <tbody id="steps"></tbody>
-      </table>
-    </div>
-    <div class="row" style="margin-top:12px">
-      <button id="addStep" type="button">+ Add step</button>
-    </div>
+    <h2>Adding rows, steps and sheets in Excel</h2>
+    <p class="hint">The workbook starts with 5 process steps of 3 rows each. Make it as big as you need in Excel:</p>
+    <ul class="howto">
+      <li>Click a cell, then use the <b>PFD Tools</b> tab, or <b>right-click</b> the cell:
+        <b>Add Row</b>, <b>Delete Row</b>, <b>Add Step</b>, <b>Delete Step</b>.</li>
+      <li><b>Add Row</b> works inside a PFMEA / Control Plan step and in the revision and amendment history tables.</li>
+      <li>A step added or deleted on the <b>PFD</b> sheet is added or deleted on the PFMEA and Control Plan too.</li>
+      <li>The <b>+</b> sheet tab (or <b>New Control Plan</b>) adds a new sheet in the Control Plan format.</li>
+      <li>When Excel shows “Macros have been disabled”, click <b>Enable Content</b>. If it says macros are
+        <b>blocked</b>, close the file, right-click it → <b>Properties</b> → tick <b>Unblock</b> → OK, and open it again.</li>
+    </ul>
   </section>
 
   <section class="card">
-    <h2>2. History tables</h2>
-    <p class="hint">Empty rows at the bottom of each sheet.</p>
-    <div class="grid">
-      <label class="field">PFMEA revision rows
-        <input type="number" id="pfmeaRevRows" min="1" max="50" value="5">
-      </label>
-      <label class="field">Control Plan amendment rows
-        <input type="number" id="cpAmendRows" min="1" max="50" value="6">
-      </label>
-    </div>
-  </section>
-
-  <section class="card">
-    <h2>3. Options</h2>
+    <h2>Options</h2>
     <p class="hint">Anything you type over in Excel replaces what the website filled in.</p>
     <div class="checks">
       <label><input type="checkbox" id="autoNumber" checked>
@@ -127,38 +108,39 @@
       <label><input type="checkbox" id="linkSheets" checked>
         <span>Link the PFMEA and Control Plan to the PFD sheet
           <small>Part name, part no./rev/date, customer, team, prepared/approved by, process step names and machines, and the Control Plan appendix fill in from what you type in the PFD (and the PFMEA for the Microtech part no.).</small></span></label>
-      <label><input type="checkbox" id="shadeInputs">
-        <span>Highlight the input cells <span class="legend"></span>
-          <small>Light yellow instead of no fill, so it is clear where to type. Turn off for the final copy.</small></span></label>
+      <div class="colorpick">
+        <span>Colour of the input cells</span>
+        <label><input type="radio" name="inputColor" value="red" checked> <span class="legend red"></span>Red, as in the format</label>
+        <label><input type="radio" name="inputColor" value="yellow"> <span class="legend"></span>Light yellow</label>
+        <label><input type="radio" name="inputColor" value="none"> <span class="legend none"></span>No colour</label>
+      </div>
     </div>
   </section>
 
   <section class="card">
-    <details>
-      <summary>Row heights (optional)</summary>
-      <div class="grid">
-        <label class="field">PFD process row (pt)
-          <input type="number" id="pfdMainHeight" min="15" max="409" value="110"></label>
-        <label class="field">PFD “Moving to…” row (pt)
-          <input type="number" id="pfdMoveHeight" min="12" max="409" value="32"></label>
-        <label class="field">PFMEA row (pt)
-          <input type="number" id="pfmeaRowHeight" min="12" max="409" value="48"></label>
-        <label class="field">Control Plan row (pt)
-          <input type="number" id="cpRowHeight" min="12" max="409" value="30"></label>
-      </div>
-    </details>
-  </section>
-
-  <section class="card">
-    <h2>4. Download</h2>
+    <h2>Download</h2>
     <div class="download">
       <label class="field">File name
-        <input type="text" id="fileName" value="PFD, PFMEA, CP.xlsx">
+        <input type="text" id="fileName" value="PFD, PFMEA, CP">
       </label>
       <button class="primary" id="generate" type="button">Download Excel</button>
     </div>
-    <div class="summary" id="summary"></div>
     <div class="status" id="status" role="status"></div>
+  </section>
+
+  <section class="card">
+    <h2>Make the customer PDF</h2>
+    <p class="hint">Upload the filled-in workbook (.xlsm or .xlsx). Each sheet becomes one page of the document:
+      PFD = page 1, PFMEA = page 2, Control Plan = page 3, and any extra Control Plans 4, 5, and so on.
+      A sheet that needs more than one sheet of paper is numbered “Page 1 of 2”, “Page 2 of 2”, … with every page break
+      in Excel giving one PDF page. Hidden sheets are left out, and your file is not changed.</p>
+    <div class="download">
+      <label class="field">Edited workbook
+        <input type="file" id="pdfFile" accept=".xlsx,.xlsm">
+      </label>
+      <button class="primary" id="makePdf" type="button">Make PDF</button>
+    </div>
+    <div class="status" id="pdfStatus" role="status"></div>
   </section>
 </main>
 
@@ -168,56 +150,19 @@
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  const STORE = "pfd-generator-settings-v1";
-  const numIds = ["pfmeaRevRows", "cpAmendRows", "pfdMainHeight", "pfdMoveHeight", "pfmeaRowHeight", "cpRowHeight"];
-  const boolIds = ["autoNumber", "formulas", "linkSheets", "shadeInputs"];
-  let steps = [];
+  const STORE = "pfd-generator-settings-v4";
+  const boolIds = ["autoNumber", "formulas", "linkSheets"];
+  // Starting layout; rows and steps are added in Excel with the PFD Tools buttons.
+  const START_STEPS = 5, START_ROWS = 3;
 
   // Logo from the format file.
   const img = Object.keys(TEMPLATE.images)[0];
   if (img) $("logo").src = "data:image/jpeg;base64," + TEMPLATE.images[img];
 
-  const clampInt = (v, lo, hi, dflt) => {
-    const n = parseInt(v, 10);
-    return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt;
-  };
-
-  function render() {
-    const auto = $("autoNumber").checked;
-    const tb = $("steps");
-    tb.innerHTML = "";
-    steps.forEach((s, i) => {
-      const tr = document.createElement("tr");
-      tr.innerHTML =
-        `<td class="step">${auto ? "Step " + (i + 1) * 10 : "Step " + (i + 1)}</td>` +
-        `<td><input type="number" min="1" max="100" value="${s.pfmeaRows}" data-i="${i}" data-k="pfmeaRows" aria-label="PFMEA rows"></td>` +
-        `<td><input type="number" min="1" max="200" value="${s.cpRows}" data-i="${i}" data-k="cpRows" aria-label="Control Plan rows"></td>` +
-        `<td style="text-align:right"><button class="icon" type="button" data-del="${i}" title="Remove this step" aria-label="Remove step">✕</button></td>`;
-      tb.appendChild(tr);
-    });
-    $("stepCount").value = steps.length;
-    summarize();
-  }
-
-  function summarize() {
-    const f = steps.reduce((a, s) => a + s.pfmeaRows, 0);
-    const c = steps.reduce((a, s) => a + s.cpRows, 0);
-    $("summary").textContent =
-      `${steps.length} step${steps.length === 1 ? "" : "s"} · PFD ${steps.length * 2} rows · PFMEA ${f} rows · Control Plan ${c} rows`;
-  }
-
-  function resize(n) {
-    n = clampInt(n, 1, 200, steps.length || 1);
-    const f = clampInt($("allFmea").value, 1, 100, 5), c = clampInt($("allCp").value, 1, 200, 5);
-    while (steps.length < n) steps.push({ pfmeaRows: f, cpRows: c });
-    steps.length = n;
-    render();
-    save();
-  }
+  const inputColor = () => (document.querySelector("input[name=inputColor]:checked") || {}).value || "red";
 
   function save() {
-    const s = { steps, allFmea: $("allFmea").value, allCp: $("allCp").value, fileName: $("fileName").value };
-    numIds.forEach((id) => (s[id] = $(id).value));
+    const s = { fileName: $("fileName").value, inputColor: inputColor() };
     boolIds.forEach((id) => (s[id] = $(id).checked));
     try { localStorage.setItem(STORE, JSON.stringify(s)); } catch (e) {}
   }
@@ -225,62 +170,29 @@
   function load() {
     let s = null;
     try { s = JSON.parse(localStorage.getItem(STORE)); } catch (e) {}
-    if (s && Array.isArray(s.steps) && s.steps.length) {
-      steps = s.steps.map((x) => ({ pfmeaRows: clampInt(x.pfmeaRows, 1, 100, 5), cpRows: clampInt(x.cpRows, 1, 200, 5) }));
-      numIds.forEach((id) => s[id] != null && ($(id).value = s[id]));
-      boolIds.forEach((id) => typeof s[id] === "boolean" && ($(id).checked = s[id]));
-      if (s.allFmea) $("allFmea").value = s.allFmea;
-      if (s.allCp) $("allCp").value = s.allCp;
-      if (s.fileName) $("fileName").value = s.fileName;
-    } else {
-      steps = [];
-      resize(10);
-      return;
-    }
-    render();
+    if (!s) return;
+    boolIds.forEach((id) => typeof s[id] === "boolean" && ($(id).checked = s[id]));
+    const radio = document.querySelector(`input[name=inputColor][value="${s.inputColor}"]`);
+    if (radio) radio.checked = true;
+    if (s.fileName) $("fileName").value = s.fileName;
   }
 
-  $("stepCount").addEventListener("change", (e) => resize(e.target.value));
-  $("addStep").addEventListener("click", () => resize(steps.length + 1));
-  $("applyAll").addEventListener("click", () => {
-    const f = clampInt($("allFmea").value, 1, 100, 5), c = clampInt($("allCp").value, 1, 200, 5);
-    steps = steps.map(() => ({ pfmeaRows: f, cpRows: c }));
-    resize($("stepCount").value);
-  });
-  $("steps").addEventListener("change", (e) => {
-    const t = e.target;
-    if (t.dataset.k) {
-      const max = t.dataset.k === "cpRows" ? 200 : 100;
-      steps[+t.dataset.i][t.dataset.k] = clampInt(t.value, 1, max, 1);
-      t.value = steps[+t.dataset.i][t.dataset.k];
-      summarize();
-      save();
-    }
-  });
-  $("steps").addEventListener("click", (e) => {
-    const d = e.target.closest("[data-del]");
-    if (d && steps.length > 1) {
-      steps.splice(+d.dataset.del, 1);
-      render();
-      save();
-    }
-  });
-  document.querySelectorAll("input").forEach((el) => el.addEventListener("change", () => {
-    if (el.id === "autoNumber") render();
-    save();
-  }));
+  document.querySelectorAll("input").forEach((el) => el.addEventListener("change", save));
 
   $("generate").addEventListener("click", () => {
     const st = $("status");
     st.className = "status";
     try {
-      const cfg = { steps: steps.map((s) => ({ ...s })) };
-      numIds.forEach((id) => (cfg[id] = clampInt($(id).value, 1, 409, PFDGenerator.DEFAULTS[id])));
+      const cfg = { steps: Array.from({ length: START_STEPS }, () => ({ pfmeaRows: START_ROWS, cpRows: START_ROWS })), macros: true };
       boolIds.forEach((id) => (cfg[id] = $(id).checked));
-      const bytes = PFDGenerator.buildWorkbook(cfg);
+      cfg.inputColor = inputColor();
+      const out = PFDGenerator.buildWorkbook(cfg);
+      const ext = out.macros ? ".xlsm" : ".xlsx";
       let name = ($("fileName").value || "PFD, PFMEA, CP").trim().replace(/[\\/:*?"<>|]+/g, "-");
-      if (!/\.xlsx$/i.test(name)) name += ".xlsx";
-      const blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      name = name.replace(/\.xls[xm]$/i, "") + ext;
+      const blob = new Blob([out.bytes], {
+        type: out.macros ? "application/vnd.ms-excel.sheet.macroEnabled.12" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
       a.download = name;
@@ -292,6 +204,44 @@
       st.className = "status err";
       st.textContent = "Could not build the file: " + err.message;
       console.error(err);
+    }
+  });
+
+  // Upload an edited workbook; server.py converts it with Excel and returns the PDF.
+  $("makePdf").addEventListener("click", async () => {
+    const st = $("pdfStatus"), btn = $("makePdf");
+    const file = $("pdfFile").files[0];
+    st.className = "status";
+    if (location.protocol === "file:") {
+      st.className = "status err";
+      st.textContent = "PDF export needs the local server: run “python server.py” in this folder and open http://localhost:8000.";
+      return;
+    }
+    if (!file) { st.className = "status err"; st.textContent = "Choose the edited Excel file first."; return; }
+    if (!/\.xls[xm]$/i.test(file.name)) { st.className = "status err"; st.textContent = "Choose an .xlsx or .xlsm file."; return; }
+    btn.disabled = true;
+    st.textContent = "Making the PDF in Excel… this can take up to a minute.";
+    try {
+      const res = await fetch("/api/pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(file.name) },
+        body: file,
+      });
+      if (!res.ok) throw new Error((await res.text()) || res.statusText);
+      const blob = await res.blob();
+      const name = decodeURIComponent(res.headers.get("X-File-Name") || "") || file.name.replace(/\.xls[xm]$/i, "") + ".pdf";
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      st.textContent = `Downloaded “${name}”.`;
+    } catch (err) {
+      st.className = "status err";
+      st.textContent = "Could not make the PDF: " + err.message;
+    } finally {
+      btn.disabled = false;
     }
   });
 
