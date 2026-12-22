@@ -27,6 +27,7 @@
     formulas: true,
     linkSheets: true,
     shadeInputs: false,
+    macros: true,
   };
 
   // ---------------------------------------------------------------- helpers
@@ -195,7 +196,7 @@
         'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ' +
         'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="x14ac" ' +
         'xmlns:x14ac="http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac">' +
-        '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' +
+        `<sheetPr${opts.codeName ? ` codeName="${opts.codeName}"` : ""}><pageSetUpPr fitToPage="1"/></sheetPr>` +
         `<sheetViews><sheetView showGridLines="0"${opts.selected ? ' tabSelected="1"' : ""} zoomScale="${opts.zoom}" zoomScaleNormal="${opts.zoom}" workbookViewId="0"/></sheetViews>` +
         this.tpl.format +
         this.tpl.cols +
@@ -510,35 +511,45 @@
     const fmea = buildPFMEA(st, cfg, pfd);
     const cp = buildCP(st, cfg, pfd);
 
+    const macros = cfg.macros && !!T.vba;
+    // Hidden blank Control Plan that the macros copy for each new sheet.
+    const cpTpl = macros ? buildCP(st, Object.assign({}, cfg, { linkSheets: false }), pfd) : null;
+
     const names = [PFD_SHEET, "PFMEA", "CONTROL PLAN"];
+    if (macros) names.push("CP_TEMPLATE");
     const quote = (n) => "'" + n.replace(/'/g, "''") + "'";
-    const defined =
+    let defined =
       `<definedName name="_xlnm.Print_Area" localSheetId="0">${quote(names[0])}!$B$2:$P$${pfd.lastRow}</definedName>` +
       `<definedName name="_xlnm.Print_Area" localSheetId="1">${quote(names[1])}!$B$2:$U$${fmea.lastRow}</definedName>` +
       `<definedName name="_xlnm.Print_Area" localSheetId="2">${quote(names[2])}!$B$1:$P$${cp.lastRow}</definedName>` +
       `<definedName name="_xlnm.Print_Titles" localSheetId="1">${quote(names[1])}!$8:$9</definedName>`;
+    if (macros)
+      defined += `<definedName name="_xlnm.Print_Area" localSheetId="3">${quote(names[3])}!$B$1:$P$${cpTpl.lastRow}</definedName>`;
 
     const workbook =
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
       '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
-      '<workbookPr/><bookViews><workbookView activeTab="0"/></bookViews><sheets>' +
-      names.map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("") +
+      `<workbookPr${macros ? ' codeName="ThisWorkbook"' : ""}/><bookViews><workbookView activeTab="0"/></bookViews><sheets>` +
+      names
+        .map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}"${i === 3 ? ' state="veryHidden"' : ""} r:id="rId${i + 1}"/>`)
+        .join("") +
       `</sheets><definedNames>${defined}</definedNames><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`;
 
+    const sheetIds = names.map((n, i) => i + 1);
+    const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
     const wbRels =
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
       '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-      [1, 2, 3]
-        .map((i) => `<Relationship Id="rId${i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i}.xml"/>`)
-        .join("") +
-      '<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
-      '<Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/>' +
+      sheetIds.map((i) => `<Relationship Id="rId${i}" Type="${R}worksheet" Target="worksheets/sheet${i}.xml"/>`).join("") +
+      `<Relationship Id="rId101" Type="${R}styles" Target="styles.xml"/>` +
+      `<Relationship Id="rId102" Type="${R}theme" Target="theme/theme1.xml"/>` +
+      (macros ? '<Relationship Id="rId103" Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" Target="vbaProject.bin"/>' : "") +
       "</Relationships>";
 
     const sheetRels = (i) =>
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
       '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-      `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing${i}.xml"/>` +
+      `<Relationship Id="rId1" Type="${R}drawing" Target="../drawings/drawing${i}.xml"/>` +
       "</Relationships>";
 
     const now = new Date().toISOString().replace(/\.\d+Z$/, "Z");
@@ -556,8 +567,9 @@
       '<Default Extension="xml" ContentType="application/xml"/>' +
       '<Default Extension="jpeg" ContentType="image/jpeg"/>' +
       '<Default Extension="png" ContentType="image/png"/>' +
-      '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
-      [1, 2, 3]
+      (macros ? '<Default Extension="bin" ContentType="application/vnd.ms-office.vbaProject"/>' : "") +
+      `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.${macros ? "ms-excel.sheet.macroEnabled.main+xml" : "openxmlformats-officedocument.spreadsheetml.sheet.main+xml"}"/>` +
+      sheetIds
         .map(
           (i) =>
             `<Override PartName="/xl/worksheets/sheet${i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>` +
@@ -572,17 +584,23 @@
     const rootRels =
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
       '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>' +
+      `<Relationship Id="rId1" Type="${R}officeDocument" Target="xl/workbook.xml"/>` +
       '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>' +
+      (macros ? '<Relationship Id="rId3" Type="http://schemas.microsoft.com/office/2006/relationships/ui/extensibility" Target="customUI/customUI.xml"/>' : "") +
       "</Relationships>";
 
     // Render sheets before styles: rendering is what registers derived styles.
-    const sheet1 = pfd.sheet.render({ zoom: 70, selected: true });
-    const sheet2 = fmea.sheet.render({ zoom: 60 });
-    const sheet3 = cp.sheet.render({ zoom: 60 });
+    const code = (i) => (macros ? "Sheet" + i : null);
+    const sheets = [
+      pfd.sheet.render({ zoom: 70, selected: true, codeName: code(1) }),
+      fmea.sheet.render({ zoom: 60, codeName: code(2) }),
+      cp.sheet.render({ zoom: 60, codeName: code(3) }),
+    ];
+    if (macros) sheets.push(cpTpl.sheet.render({ zoom: 60, codeName: code(4) }));
+    const drawingKeys = ["pfd", "pfmea", "cp", "cp"];
 
     const enc = new TextEncoder();
-    const files = [
+    const text = [
       ["[Content_Types].xml", types],
       ["_rels/.rels", rootRels],
       ["docProps/core.xml", core],
@@ -590,22 +608,36 @@
       ["xl/_rels/workbook.xml.rels", wbRels],
       ["xl/styles.xml", st.render()],
       ["xl/theme/theme1.xml", T.theme],
-      ["xl/worksheets/sheet1.xml", sheet1],
-      ["xl/worksheets/sheet2.xml", sheet2],
-      ["xl/worksheets/sheet3.xml", sheet3],
-      ["xl/worksheets/_rels/sheet1.xml.rels", sheetRels(1)],
-      ["xl/worksheets/_rels/sheet2.xml.rels", sheetRels(2)],
-      ["xl/worksheets/_rels/sheet3.xml.rels", sheetRels(3)],
-      ["xl/drawings/drawing1.xml", T.drawings.pfd],
-      ["xl/drawings/drawing2.xml", T.drawings.pfmea],
-      ["xl/drawings/drawing3.xml", T.drawings.cp],
-      ["xl/drawings/_rels/drawing1.xml.rels", T.drawings.pfd_rels],
-      ["xl/drawings/_rels/drawing2.xml.rels", T.drawings.pfmea_rels],
-      ["xl/drawings/_rels/drawing3.xml.rels", T.drawings.cp_rels],
-    ].map(([n, s]) => [n, enc.encode(s)]);
+    ];
+    sheets.forEach((xml, k) => {
+      const i = k + 1;
+      text.push(["xl/worksheets/sheet" + i + ".xml", xml]);
+      text.push(["xl/worksheets/_rels/sheet" + i + ".xml.rels", sheetRels(i)]);
+      text.push(["xl/drawings/drawing" + i + ".xml", T.drawings[drawingKeys[k]]]);
+      text.push(["xl/drawings/_rels/drawing" + i + ".xml.rels", T.drawings[drawingKeys[k] + "_rels"]]);
+    });
+    if (macros) text.push(["customUI/customUI.xml", RIBBON]);
+    const files = text.map(([n, s]) => [n, enc.encode(s)]);
+    if (macros) files.push(["xl/vbaProject.bin", b64(T.vba)]);
     for (const [name, data] of Object.entries(T.images)) files.push(["xl/media/" + name, b64(data)]);
-    return zip(files);
+    return { bytes: zip(files), macros };
   }
+
+  // "PFD Tools" ribbon tab (macros in vba/PFDTools.bas).
+  const RIBBON =
+    '<customUI xmlns="http://schemas.microsoft.com/office/2006/01/customui"><ribbon><tabs>' +
+    '<tab id="pfdTools" label="PFD Tools" insertAfterMso="TabHome">' +
+    '<group id="gRows" label="Rows">' +
+    '<button id="bAddRow" label="Add Row" size="large" imageMso="SheetRowsInsert" onAction="Rb_AddRow" screentip="Add Row" supertip="PFMEA / Control Plan: adds a row below the selected row, inside the same process step."/>' +
+    '<button id="bDelRow" label="Delete Row" size="large" imageMso="SheetRowsDelete" onAction="Rb_DeleteRow" screentip="Delete Row" supertip="PFMEA / Control Plan: deletes the selected row from its process step."/>' +
+    "</group>" +
+    '<group id="gSteps" label="Process steps">' +
+    '<button id="bAddStep" label="Add Step" size="large" imageMso="SheetRowsInsert" onAction="Rb_AddStep" screentip="Add Step" supertip="Adds a process step below the selected one. On the PFD sheet the step is also added to the PFMEA and CONTROL PLAN sheets."/>' +
+    '<button id="bDelStep" label="Delete Step" size="large" imageMso="SheetRowsDelete" onAction="Rb_DeleteStep" screentip="Delete Step" supertip="Deletes the selected process step. On the PFD sheet it is also deleted from the PFMEA and CONTROL PLAN sheets."/>' +
+    "</group>" +
+    '<group id="gSheets" label="Sheets">' +
+    '<button id="bNewCP" label="New Control Plan" size="large" imageMso="SheetInsert" onAction="Rb_NewControlPlan" screentip="New Control Plan" supertip="Adds a new sheet in the Control Plan format. The + sheet tab does the same."/>' +
+    "</group></tab></tabs></ribbon></customUI>";
 
   root.PFDGenerator = { buildWorkbook, DEFAULTS };
   if (typeof module !== "undefined") module.exports = root.PFDGenerator;
