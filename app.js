@@ -403,7 +403,7 @@
           if (n === 0) {
             const l = num(/<xdr:from><xdr:col>\d+<\/xdr:col><xdr:colOff>(\d+)/, a);
             const r = num(/<xdr:to><xdr:col>\d+<\/xdr:col><xdr:colOff>(\d+)/, a);
-            nodes.push({ row0: row - 1, col, x: Math.round((l + r) / 2), l, r, top: off, bottom: off + size, mid: off + Math.round(size / 2), ht });
+            nodes.push({ key, row0: row - 1, col, x: Math.round((l + r) / 2), l, r, top: off, bottom: off + size, mid: off + Math.round(size / 2), ht });
           }
           id++;
           shapes.push(
@@ -434,23 +434,66 @@
         `<a:ln w="15875"><a:solidFill><a:srgbClr val="000000"/></a:solidFill>${arrow ? '<a:tailEnd type="triangle" w="med" len="med"/>' : ""}</a:ln></xdr:spPr>` +
         `</xdr:cxnSp><xdr:clientData/></xdr:twoCellAnchor>`;
     };
+    // A path is a list of points; the last segment gets the arrow head.
+    const path = (pts) => pts.slice(1).forEach((p, k) => shapes.push(line(pts[k], p, k === pts.length - 2)));
+    // Symbol columns F..M are all the same width (6.71 = 47 px), so x = col * width + offset.
+    const COL_W = 447675;
+    const X = (p) => p.col * COL_W + p.co;
+    const at = (col, co, row, ro) => ({ col, co, row, ro });
     for (let n = 1; n < nodes.length; n++) {
       const a = nodes[n - 1], b = nodes[n];
+      // A line leaves a symbol at its bottom and comes into the next one at its top. The
+      // transport arrow points right, so it is entered from its left side and left from its tip.
+      const aT = a.key === "transport", bT = b.key === "transport";
       if (a.row0 === b.row0) {
-        // two symbols in one row: across, from the right edge of one to the left edge of the next
-        shapes.push(line({ col: a.col, co: a.r, row: a.row0, ro: a.mid }, { col: b.col, co: b.l, row: b.row0, ro: b.mid }, true));
-      } else if (a.col === b.col) {
-        shapes.push(line({ col: a.col, co: a.x, row: a.row0, ro: a.bottom }, { col: b.col, co: b.x, row: b.row0, ro: b.top }, true));
-      } else {
-        // down, across, down: the turn goes in the larger free space, below this symbol or above the next
-        const below = a.ht * 12700 - a.bottom, above = b.top;
-        const turn = below >= above
-          ? { row: a.row0, ro: a.bottom + Math.round(below / 2) }
-          : { row: b.row0, ro: Math.round(above / 2) };
-        shapes.push(line({ col: a.col, co: a.x, row: a.row0, ro: a.bottom }, { col: a.col, co: a.x, ...turn }, false));
-        shapes.push(line({ col: a.col, co: a.x, ...turn }, { col: b.col, co: b.x, ...turn }, false));
-        shapes.push(line({ col: b.col, co: b.x, ...turn }, { col: b.col, co: b.x, row: b.row0, ro: b.top }, true));
+        // two symbols in one row: down from the bottom of the first (or out of the arrow's tip),
+        // across to the gap between them, then up over the second and down into its top
+        // (or into the arrow's left side)
+        const row = a.row0;
+        const g = Math.round((X(at(a.col, a.r)) + X(at(b.col, b.l))) / 2);
+        const gc = Math.floor(g / COL_W), gco = g - gc * COL_W;
+        // kept close to the symbols, so it never shares a level with the lines between rows
+        const yb = a.bottom + Math.round((a.ht * 12700 - a.bottom) * 0.3), ya = Math.round(b.top * 0.7);
+        const pts = aT ? [at(a.col, a.r, row, a.mid), at(gc, gco, row, a.mid)]
+          : [at(a.col, a.x, row, a.bottom), at(a.col, a.x, row, yb), at(gc, gco, row, yb)];
+        if (bT) pts.push(at(gc, gco, row, b.mid), at(b.col, b.l, row, b.mid));
+        else pts.push(at(gc, gco, row, ya), at(b.col, b.x, row, ya), at(b.col, b.x, row, b.top));
+        path(pts.filter((p, k) => !k || p.col !== pts[k - 1].col || p.co !== pts[k - 1].co || p.ro !== pts[k - 1].ro));
+        continue;
       }
+      // where to turn across: in the larger free space, below this symbol or above the next
+      const below = a.ht * 12700 - a.bottom, above = b.top;
+      // (kept away from the symbols; a loop between two symbols in one row runs closer to them)
+      const turn = below >= above ? { row: a.row0, ro: a.bottom + Math.round(below * 0.7) } : { row: b.row0, ro: Math.round(above * 0.3) };
+      const pts = [];
+      let cur;
+      if (aT) {
+        // out of the tip, a little to the right (into the next column)
+        pts.push(at(a.col, a.r, a.row0, a.mid));
+        cur = at(a.col + 1, 150000, a.row0, a.mid);
+        const straight = !bT && X(at(b.col, b.x)) >= X(cur);
+        if (straight) cur = at(b.col, b.x, a.row0, a.mid); // right until above the next symbol
+        pts.push(cur);
+      } else {
+        cur = at(a.col, a.x, a.row0, a.bottom);
+        pts.push(cur);
+      }
+      if (bT) {
+        // come down to the left of the arrow, then go right into its left side
+        const xl = at(b.col - 1, 300000);
+        if (X(cur) <= X(xl) && !aT) {
+          pts.push(at(cur.col, cur.co, b.row0, b.mid));
+        } else {
+          pts.push(at(cur.col, cur.co, turn.row, turn.ro), at(xl.col, xl.co, turn.row, turn.ro), at(xl.col, xl.co, b.row0, b.mid));
+        }
+        pts.push(at(b.col, b.l, b.row0, b.mid));
+      } else {
+        if (cur.col !== b.col || cur.co !== b.x) {
+          pts.push(at(cur.col, cur.co, turn.row, turn.ro), at(b.col, b.x, turn.row, turn.ro));
+        }
+        pts.push(at(b.col, b.x, b.row0, b.top));
+      }
+      path(pts);
     }
     return xml.replace("</xdr:wsDr>", shapes.join("") + "</xdr:wsDr>");
   }
