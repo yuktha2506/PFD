@@ -81,6 +81,11 @@ def main():
                 t = re.sub(r'\s+r:id="[^"]*"', "", m.group(0))
                 tail_parts.append(t)
         merges = re.findall(r'<mergeCell ref="([^"]+)"/>', s)
+        # How the sheet opens (e.g. the PFMEA opens in Page Break Preview, which
+        # shows the page numbers on the sheet).
+        sv = re.search(r"<sheetView ([^>]*?)/?>", s).group(1)
+        view = {k: v for k, v in re.findall(r'(\w+)="([^"]*)"', sv)
+                if k in ("view", "zoomScale", "zoomScaleNormal", "zoomScaleSheetLayoutView", "zoomScalePageLayoutView")}
 
         rows = {}
         for m in re.finditer(r"<row ([^>]*?)(?:/>|>(.*?)</row>)", s, re.S):
@@ -116,6 +121,7 @@ def main():
             "format": fmt,
             "tail": "".join(tail_parts),
             "merges": merges,
+            "view": view,
             "rows": rows,
         }
 
