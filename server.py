@@ -1,14 +1,3 @@
-"""
-Local web server for the PFD / PFMEA / Control Plan generator.
-
-    python server.py            -> http://localhost:8090
-    python server.py 8100       -> another port
-
-Serves the website and turns an uploaded, edited workbook into a customer PDF
-with Excel on this PC (export_pdf.ps1). Needs Windows with Microsoft Excel.
-Other PCs on the network can use http://<this-PC's-IP>:8090.
-Uses standard Python; pymupdf (already installed here) joins the per-sheet PDFs.
-"""
 import os
 import re
 import shutil
