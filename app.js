@@ -1,24 +1,25 @@
+/*
+ * PFD / PFMEA / Control Plan Excel generator.
+ *
+ * buildWorkbook(cfg) returns the bytes of an .xlsx file whose fixed parts
+ * (logo, titles, document numbers, labels, column headers, symbol legend,
+ * borders, column widths, print setup) come from template-data.js, which is
+ * extracted from "FORMAT PFD,FMEA,CP.xlsx". The input areas of the format are
+ * filled from the data entered on the website (cfg.doc).
+ */
 (function (root) {
   "use strict";
 
   const T = root.TEMPLATE;
-  const PFD_SHEET = "PFD";
-  const PFD_REF = "'" + PFD_SHEET + "'!"; // prefix for formulas
-  const PFMEA_REF = "PFMEA!";
 
   const DEFAULTS = {
-    steps: [], // [{pfmeaRows, cpRows}]
-    pfmeaRevRows: 5,
-    cpAmendRows: 6,
+    doc: null, // the website's data, see "document" below
+    steps: [], // without doc: blank workbook with this many steps [{pfmeaRows}]
     pfdMainHeight: 110,
     pfdMoveHeight: 32,
     pfmeaRowHeight: 48,
     cpRowHeight: 30,
-    autoNumber: true,
-    formulas: true,
-    linkSheets: true,
-    inputColor: "red", // "red" (as in the format), "yellow" or "none"
-    macros: true,
+    inputColor: "none", // "none" (white), "red" (as in the format) or "yellow"
   };
 
   // ---------------------------------------------------------------- helpers
@@ -97,6 +98,7 @@
       if (opts.noFill) {
         set("fillId", 0);
       }
+      if (opts.vertical) xf = xf.replace(/vertical="[^"]*"/, `vertical="${opts.vertical}"`);
       const id = this.xfs.length + this.newXfs.length;
       this.newXfs.push(xf);
       this.cache.set(key, id);
@@ -122,6 +124,7 @@
       this.rows = new Map(); // r -> {ht, cells: Map(col -> xml-producing obj)}
       this.merges = [];
       this.validations = [];
+      this.rowBreaks = []; // manual page breaks after these rows
     }
     row(r) {
       if (!this.rows.has(r)) this.rows.set(r, { ht: null, cells: new Map() });
@@ -173,13 +176,24 @@
         const ht = row.ht ? ` ht="${row.ht}" customHeight="1"` : "";
         data += `<row r="${r}"${ht}>` + cols.map((c) => this.cellXml(c, r, row.cells.get(c))).join("") + "</row>";
       }
-      let tail = this.tpl.tail;
-      // The format's PFD header says a fixed "Page 1 0f 1"; use real page numbers.
-      tail = tail.replace(/Page 1 0f 1/g, "Page &amp;P of &amp;N");
+      let tail = this.tpl.tail.replace(/<headerFooter\b[^>]*\/>|<headerFooter\b[\s\S]*?<\/headerFooter>/, "");
+      // Page numbers: this sheet is page `pageNo` of the document, so its sheets of
+      // paper read "Page 1 of n", "Page 2 of n", ... The Control Plan shows its first
+      // page number in cell P1 instead of the header.
+      const hdr = `<oddHeader>&amp;RPage &amp;P of ${opts.pageNo || 1}</oddHeader>`;
+      const hf = opts.firstPageInCell
+        ? `<headerFooter differentFirst="1">${hdr}<firstHeader></firstHeader></headerFooter>`
+        : `<headerFooter>${hdr}</headerFooter>`;
       // Fit to page width only, so long sheets continue on further pages.
       tail = tail.replace(/<pageSetup\b([^>]*?)\/>/, (m, a) =>
-        /fitToHeight=/.test(a) ? m : `<pageSetup${a} fitToHeight="0"/>`
+        (/fitToHeight=/.test(a) ? m : `<pageSetup${a} fitToHeight="0"/>`) + hf
       );
+      if (this.rowBreaks.length) {
+        // after the header/footer, before any column breaks
+        const rb = `<rowBreaks count="${this.rowBreaks.length}" manualBreakCount="${this.rowBreaks.length}">` +
+          this.rowBreaks.map((r) => `<brk id="${r}" max="16383" man="1"/>`).join("") + "</rowBreaks>";
+        tail = /<colBreaks/.test(tail) ? tail.replace("<colBreaks", () => rb + "<colBreaks") : tail + rb;
+      }
       const merges = this.merges.length
         ? `<mergeCells count="${this.merges.length}">` + this.merges.map((m) => `<mergeCell ref="${m}"/>`).join("") + "</mergeCells>"
         : "";
@@ -196,7 +210,7 @@
         'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ' +
         'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="x14ac" ' +
         'xmlns:x14ac="http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac">' +
-        `<sheetPr${opts.codeName ? ` codeName="${opts.codeName}"` : ""}><pageSetUpPr fitToPage="1"/></sheetPr>` +
+        '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' +
         `<sheetViews><sheetView showGridLines="0"${opts.selected ? ' tabSelected="1"' : ""}${viewAttrs} workbookViewId="0"/></sheetViews>` +
         this.tpl.format +
         this.tpl.cols +
@@ -220,92 +234,341 @@
     sh.merge(c1, r1, c2, r2);
   }
 
-  const ifBlank = (ref, expr) => `IF(${ref}="","",${expr})`;
+
+  // ------------------------------------------------------------ document
+  // The website's data (see index.html). Every field is optional.
+  //   header: customer, partName, cusPartNo, microtechPartNo, coreTeam, enactmentDate,
+  //           preparedBy, approvedBy, pfdNo, pfdRevNo, pfdRevDate,
+  //           fmeaNo, keyContact, model, teamMembers, fmeaEnactmentDate
+  //   steps:  [{no, desc, machine, variation, symbols[], moveTo, moveBy, moveSymbols[],
+  //             productChar, processChar}]                                    (Process Flow)
+  //   fmeaProcs: [{no, desc, fmeaNewPage, fmea:[{sl, newPage, fn, mode, effect, sev, cls, cause, occ,
+  //             prevention, detection, det, action, resp, taken, s, o, d}]}]    (PFMEA)
+  //   revisions:   [{no, date, details}]
+  //   controlPlans:[{stageList:[{label, on}], keyContact, cpNo, coreTeam, controlledBy, supplier, note,
+  //                  amendments:[{rev, desc, date, ecn}],
+  //                  procs:[{no, desc, machine, sample, control, resp, reaction,
+  //                          rows:[{productChar, cls, spec, method, lc, poka}]}]}]
+  // Each section has its own processes. (Older data had one shared "steps" list with
+  // steps[].fmea and controlPlans[].steps[stepId]; that is still read.)
+  const SYMBOL_COLS = { storage: 5, transport: 6, operation: 7, inspection: 8, opinsp: 9, delay: 10, rework: 11, rejection: 12 };
+
+  function blankDoc(nSteps, nRows) {
+    const steps = [];
+    for (let i = 0; i < nSteps; i++) {
+      steps.push({ id: "s" + i, fmea: Array.from({ length: nRows }, () => ({})) });
+    }
+    const cpSteps = {};
+    steps.forEach((s) => (cpSteps[s.id] = { rows: Array.from({ length: nRows }, () => ({})) }));
+    return { header: {}, steps, revisions: [{}, {}, {}, {}, {}], controlPlans: [{ steps: cpSteps, amendments: [{}, {}, {}, {}, {}, {}] }] };
+  }
+
+  const clean = (v) => (v === undefined || v === null ? "" : String(v).replace(/\r\n?/g, "\n").trim());
+  const text = (v) => (clean(v) ? { str: clean(v) } : null);
+  // Ratings are numbers in Excel; anything else is kept as text.
+  const rating = (v) => {
+    const s = clean(v);
+    if (!s) return null;
+    return /^\d+(\.\d+)?$/.test(s) ? { num: +s } : { str: s };
+  };
+  const stepNo = (step, i) => clean(step.no) || String((i + 1) * 10);
+  // SL # of each PFMEA row: what was typed, else one more than the row before (1, 2, 3 ...).
+  function slNumbers(rows) {
+    let n = 0;
+    return rows.map((row) => {
+      const t = clean(row.sl);
+      if (t) {
+        if (/^\d+$/.test(t)) n = +t;
+        return t;
+      }
+      n += 1;
+      return String(n);
+    });
+  }
+
+  // Column widths from the format, for sizing rows to their text.
+  function colWidths(tpl) {
+    const w = {};
+    const re = /<col\b([^>]*)\/?>/g;
+    let m;
+    while ((m = re.exec(tpl.cols))) {
+      const a = m[1];
+      const min = +/min="(\d+)"/.exec(a)[1], max = +/max="(\d+)"/.exec(a)[1];
+      const wd = +(/width="([\d.]+)"/.exec(a) || [0, 8.43])[1];
+      for (let c = min; c <= Math.min(max, 60); c++) w[colName(c)] = wd;
+    }
+    return (cols) => cols.reduce((s, c) => s + (w[c] || 8.43), 0);
+  }
+  // Lines a text needs in a column `width` wide (12 pt text, wrapped).
+  function lines(v, width) {
+    const s = clean(v);
+    if (!s) return 0;
+    const per = Math.max(4, Math.floor(width * 0.95) - 1);
+    return s.split("\n").reduce((n, part) => n + Math.max(1, Math.ceil(part.length / per)), 0);
+  }
+  const LINE_PT = 16.5;
+  const fitHeight = (min, nLines) => Math.max(min, Math.ceil(nLines * LINE_PT + 6));
+
+  // Put a value in a template cell, keeping its style.
+  function put(sh, c, r, v) {
+    const cell = sh.row(r).cells.get(c);
+    sh.set(c, r, cell ? cell.s : 0, v);
+  }
+
+  // Header input cell: value + taller row when the text needs more lines.
+  function putFit(sh, W, c, r, v, cols) {
+    put(sh, c, r, v);
+    if (!v || !v.str) return;
+    const need = fitHeight(0, lines(v.str, W(cols)));
+    if (need > (sh.row(r).ht || 15)) sh.height(r, need);
+  }
 
   // ------------------------------------------------------------------- PFD
-  function buildPFD(st, cfg) {
+  function buildPFD(st, cfg, D) {
     const sh = new Sheet("pfd");
     for (let r = 2; r <= 11; r++) sh.copyRow(r, r);
     sh.copyMerges(1, 11);
+    const h = D.header;
+    const W = colWidths(sh.tpl);
+    const DE = ["D", "E"], P = ["P"];
+    putFit(sh, W, "D", 4, text(h.customer), DE);
+    putFit(sh, W, "D", 5, text(h.partName), DE);
+    putFit(sh, W, "D", 6, text(h.cusPartNo), DE);
+    putFit(sh, W, "D", 7, text(h.coreTeam), DE);
+    putFit(sh, W, "D", 8, text(h.enactmentDate), DE);
+    putFit(sh, W, "P", 4, text(h.pfdNo), P);
+    putFit(sh, W, "P", 5, text(h.pfdRevNo), P);
+    putFit(sh, W, "P", 6, text(h.pfdRevDate), P);
+    putFit(sh, W, "P", 7, text(h.preparedBy), P);
+    putFit(sh, W, "P", 8, text(h.approvedBy), P);
 
-    const n = cfg.steps.length;
+    const n = D.steps.length;
+    const symbolRows = []; // {row (1-based), ht, symbols}
     let r = 12;
-    cfg.steps.forEach((step, i) => {
+    D.steps.forEach((step, i) => {
       const last = i === n - 1;
       const m = r, t = r + 1; // main row, transport ("Moving to ...") row
       const bot = last ? "medium" : "thin";
-      sh.height(m, cfg.pfdMainHeight);
-      sh.height(t, cfg.pfdMoveHeight);
+      const mainLines = Math.max(
+        lines(step.desc, W(["C"])), lines(step.machine, W(["D"])), lines(step.variation, W(["E"])),
+        lines(step.productChar, W(["N", "O"])), lines(step.processChar, W(["P"]))
+      );
+      const moveLines = Math.max(lines(step.moveTo, W(["C"])), lines(step.moveBy, W(["D"])));
+      const hm = fitHeight(cfg.pfdMainHeight, mainLines);
+      const ht = fitHeight(cfg.pfdMoveHeight, moveLines);
+      sh.height(m, hm);
+      sh.height(t, ht);
 
-      block(sh, "B", m, "B", t, st.derive(437, box({ l: "medium", b: bot })),
-        cfg.autoNumber ? { num: (i + 1) * 10 } : null);
-
-      sh.set("C", m, st.derive(68, box()));
-      sh.set("C", t, st.derive(71, box({ b: bot })));
-      sh.set("D", m, st.derive(69, box()));
-      sh.set("D", t, st.derive(72, box({ b: bot })));
-      sh.set("E", m, st.derive(70, box()));
+      block(sh, "B", m, "B", t, st.derive(437, box({ l: "medium", b: bot })), text(stepNo(step, i)));
+      sh.set("C", m, st.derive(68, box()), text(step.desc));
+      sh.set("C", t, st.derive(71, box({ b: bot })), text(step.moveTo));
+      sh.set("D", m, st.derive(69, box()), text(step.machine));
+      sh.set("D", t, st.derive(72, box({ b: bot })), text(step.moveBy));
+      sh.set("E", m, st.derive(70, box()), text(step.variation));
       sh.set("E", t, st.derive(70, box({ b: bot })));
       for (const c of colRange("F", "M")) {
         sh.set(c, m, st.derive(88, box()));
         sh.set(c, t, st.derive(88, box({ b: bot })));
       }
-      block(sh, "N", m, "O", t, st.derive(421, box({ b: bot })));
-      block(sh, "P", m, "P", t, st.derive(402, box({ r: "medium", b: bot })));
+      block(sh, "N", m, "O", t, st.derive(421, box({ b: bot })), text(step.productChar));
+      block(sh, "P", m, "P", t, st.derive(402, box({ r: "medium", b: bot })), text(step.processChar));
+      if (step.symbols && step.symbols.length) symbolRows.push({ row: m, ht: hm, symbols: step.symbols });
+      if (step.moveSymbols && step.moveSymbols.length) symbolRows.push({ row: t, ht: ht, symbols: step.moveSymbols });
       r += 2;
     });
-    return { sheet: sh, lastRow: r - 1, pfdRow: (i) => 12 + 2 * i };
+    return { sheet: sh, lastRow: r - 1, drawing: pfdDrawing(symbolRows) };
+  }
+
+  // The format's symbol legend (row 11) copied into the step rows that use each symbol.
+  function pfdDrawing(symbolRows) {
+    let xml = T.drawings.pfd;
+    const legend = {}; // column -> [anchor xml]
+    for (const a of xml.match(/<xdr:twoCellAnchor\b[\s\S]*?<\/xdr:twoCellAnchor>/g) || []) {
+      const f = /<xdr:from><xdr:col>(\d+)<\/xdr:col><xdr:colOff>\d+<\/xdr:colOff><xdr:row>(\d+)<\/xdr:row>/.exec(a);
+      if (f && +f[2] === 10 && +f[1] >= 5 && +f[1] <= 12) (legend[f[1]] = legend[f[1]] || []).push(a);
+    }
+    const num = (re, a) => +re.exec(a)[1];
+    let id = 1000;
+    const shapes = [];
+    const nodes = []; // placed symbols in flow order: {row0, col, x (colOff of centre), l, r, top, bottom}
+    for (const { row, ht, symbols } of symbolRows) {
+      const keys = [...new Set(symbols)].filter((k) => legend[SYMBOL_COLS[k]]).sort((a, b) => SYMBOL_COLS[a] - SYMBOL_COLS[b]);
+      for (const key of keys) {
+        const col = SYMBOL_COLS[key];
+        legend[col].forEach((a, n) => {
+          const fo = num(/<xdr:from>[\s\S]*?<xdr:rowOff>(\d+)<\/xdr:rowOff>/, a);
+          const to = num(/<xdr:to>[\s\S]*?<xdr:rowOff>(\d+)<\/xdr:rowOff>/, a);
+          const size = to - fo;
+          const off = Math.max(0, Math.round((ht * 12700 - size) / 2));
+          if (n === 0) {
+            const l = num(/<xdr:from><xdr:col>\d+<\/xdr:col><xdr:colOff>(\d+)/, a);
+            const r = num(/<xdr:to><xdr:col>\d+<\/xdr:col><xdr:colOff>(\d+)/, a);
+            nodes.push({ row0: row - 1, col, x: Math.round((l + r) / 2), l, r, top: off, bottom: off + size, mid: off + Math.round(size / 2), ht });
+          }
+          id++;
+          shapes.push(
+            a
+              .replace(/(<xdr:from>[\s\S]*?<xdr:row>)\d+(<\/xdr:row><xdr:rowOff>)\d+/, `$1${row - 1}$2${off}`)
+              .replace(/(<xdr:to>[\s\S]*?<xdr:row>)\d+(<\/xdr:row><xdr:rowOff>)\d+/, `$1${row - 1}$2${off + size}`)
+              .replace(/<a:extLst>[\s\S]*?<\/a:extLst>(?=<\/xdr:cNvPr>)/, "")
+              .replace(/<xdr:cNvPr id="\d+" name="([^"]*)"/, `<xdr:cNvPr id="${id}" name="Step ${key} ${id}"`)
+          );
+        });
+      }
+    }
+
+    // Flow lines joining each symbol to the next one, with an arrow head at the end.
+    // Points are (col, colOff, row, rowOff); a line is anchored from its top-left to bottom-right point.
+    const line = (p1, p2, arrow) => {
+      const before = (a, b) => a.row < b.row || (a.row === b.row && a.ro <= b.ro);
+      const left = (a, b) => a.col < b.col || (a.col === b.col && a.co <= b.co);
+      const from = { col: left(p1, p2) ? p1.col : p2.col, co: left(p1, p2) ? p1.co : p2.co, row: before(p1, p2) ? p1.row : p2.row, ro: before(p1, p2) ? p1.ro : p2.ro };
+      const to = { col: left(p1, p2) ? p2.col : p1.col, co: left(p1, p2) ? p2.co : p1.co, row: before(p1, p2) ? p2.row : p1.row, ro: before(p1, p2) ? p2.ro : p1.ro };
+      const flipH = !left(p1, p2) ? ' flipH="1"' : "";
+      const flipV = !before(p1, p2) ? ' flipV="1"' : "";
+      id++;
+      return `<xdr:twoCellAnchor><xdr:from><xdr:col>${from.col}</xdr:col><xdr:colOff>${from.co}</xdr:colOff><xdr:row>${from.row}</xdr:row><xdr:rowOff>${from.ro}</xdr:rowOff></xdr:from>` +
+        `<xdr:to><xdr:col>${to.col}</xdr:col><xdr:colOff>${to.co}</xdr:colOff><xdr:row>${to.row}</xdr:row><xdr:rowOff>${to.ro}</xdr:rowOff></xdr:to>` +
+        `<xdr:cxnSp macro=""><xdr:nvCxnSpPr><xdr:cNvPr id="${id}" name="Flow ${id}"/><xdr:cNvCxnSpPr/></xdr:nvCxnSpPr>` +
+        `<xdr:spPr><a:xfrm${flipH}${flipV}><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></a:xfrm><a:prstGeom prst="straightConnector1"><a:avLst/></a:prstGeom>` +
+        `<a:ln w="15875"><a:solidFill><a:srgbClr val="000000"/></a:solidFill>${arrow ? '<a:tailEnd type="triangle" w="med" len="med"/>' : ""}</a:ln></xdr:spPr>` +
+        `</xdr:cxnSp><xdr:clientData/></xdr:twoCellAnchor>`;
+    };
+    for (let n = 1; n < nodes.length; n++) {
+      const a = nodes[n - 1], b = nodes[n];
+      if (a.row0 === b.row0) {
+        // two symbols in one row: across, from the right edge of one to the left edge of the next
+        shapes.push(line({ col: a.col, co: a.r, row: a.row0, ro: a.mid }, { col: b.col, co: b.l, row: b.row0, ro: b.mid }, true));
+      } else if (a.col === b.col) {
+        shapes.push(line({ col: a.col, co: a.x, row: a.row0, ro: a.bottom }, { col: b.col, co: b.x, row: b.row0, ro: b.top }, true));
+      } else {
+        // down, across, down: the turn goes in the larger free space, below this symbol or above the next
+        const below = a.ht * 12700 - a.bottom, above = b.top;
+        const turn = below >= above
+          ? { row: a.row0, ro: a.bottom + Math.round(below / 2) }
+          : { row: b.row0, ro: Math.round(above / 2) };
+        shapes.push(line({ col: a.col, co: a.x, row: a.row0, ro: a.bottom }, { col: a.col, co: a.x, ...turn }, false));
+        shapes.push(line({ col: a.col, co: a.x, ...turn }, { col: b.col, co: b.x, ...turn }, false));
+        shapes.push(line({ col: b.col, co: b.x, ...turn }, { col: b.col, co: b.x, row: b.row0, ro: b.top }, true));
+      }
+    }
+    return xml.replace("</xdr:wsDr>", shapes.join("") + "</xdr:wsDr>");
   }
 
   // ----------------------------------------------------------------- PFMEA
-  function buildPFMEA(st, cfg, pfd) {
+  function buildPFMEA(st, cfg, D) {
     const sh = new Sheet("pfmea");
     for (let r = 1; r <= 9; r++) sh.copyRow(r, r);
     sh.copyMerges(1, 9);
-
-    if (cfg.linkSheets) {
-      const link = (c, r, src) => {
-        const cell = sh.row(r).cells.get(c);
-        sh.set(c, r, cell.s, { f: ifBlank(src, src) });
-      };
-      link("C", 5, PFD_REF + "D5"); // Part name
-      link("C", 7, PFD_REF + "D6"); // Cus. part no / rev / date
-      link("H", 5, PFD_REF + "D7"); // Team members
-      link("R", 5, PFD_REF + "P7"); // Prepared by
-      link("R", 6, PFD_REF + "P8"); // Approved by
-    }
+    const h = D.header;
+    const W = colWidths(sh.tpl);
+    const CE = ["C", "D", "E"], RU = ["R", "S", "T", "U"];
+    putFit(sh, W, "C", 4, text(h.keyContact), CE);
+    putFit(sh, W, "H", 4, text(h.model), ["H", "I", "J"]);
+    putFit(sh, W, "R", 4, text(h.fmeaNo), RU);
+    putFit(sh, W, "C", 5, text(h.partName), CE);
+    put(sh, "H", 5, text(clean(h.teamMembers) || h.coreTeam)); // spans rows 5-7
+    putFit(sh, W, "R", 5, text(h.preparedBy), RU);
+    putFit(sh, W, "C", 6, text(h.microtechPartNo), CE);
+    putFit(sh, W, "R", 6, text(h.approvedBy), RU);
+    putFit(sh, W, "C", 7, text(h.cusPartNo), CE);
+    putFit(sh, W, "R", 7, text(clean(h.fmeaEnactmentDate) || h.enactmentDate), RU);
 
     // column -> template base style (row 10 of the format)
     const base = { C: 126, D: 97, E: 127, F: 128, G: 129, H: 130, I: 131, J: 132, K: 133, L: 134,
       M: 135, N: 136, O: 137, P: 138, Q: 139, R: 140, S: 140, T: 140, U: 141 };
+    const field = { D: "fn", E: "mode", F: "effect", H: "cls", I: "cause", K: "prevention", L: "detection",
+      O: "action", P: "resp", Q: "taken" };
+    const ratingField = { G: "sev", J: "occ", M: "det", R: "s", S: "o", T: "d" };
 
     let r = 10;
     const first = r;
-    cfg.steps.forEach((step, i) => {
-      const k = Math.max(1, step.pfmeaRows | 0);
-      const r1 = r, r2 = r + k - 1;
-      let bValue = null;
-      if (cfg.linkSheets) {
-        const p = pfd.pfdRow(i);
-        const B = PFD_REF + "B" + p, C = PFD_REF + "C" + p;
-        // "10 - Description"; just one part if the other is still empty.
-        bValue = { f: `IF(${C}="",IF(${B}="","",${B}&""),IF(${B}="",${C},${B}&" - "&${C}))` };
+    const procs = Array.isArray(D.fmeaProcs) && D.fmeaProcs.length ? D.fmeaProcs : D.steps;
+    let group = null;
+    const closeGroup = () => {
+      if (!group) return;
+      const { first: g1, last: g2 } = group;
+      const titleH = fitHeight(0, lines(group.title, W(["B"])));
+      // The merged cell can run across page breaks. Excel centres its text over the whole cell,
+      // which can put the name right on a break line. Keep it centred only when the centre is
+      // well inside one page; otherwise pin it to the top (first page) or bottom (last page),
+      // whichever page has more of the process.
+      const segs = [];
+      for (let rr = g1; rr <= g2; rr++) {
+        if (rr === g1 || sh.rowBreaks.includes(rr - 1)) segs.push({ a: rr, b: rr, h: 0 });
+        const seg = segs[segs.length - 1];
+        seg.b = rr;
+        seg.h += sh.row(rr).ht;
       }
-      block(sh, "B", r1, "B", r2, st.derive(509, box({ l: "medium" })), bValue);
-      for (let j = 0; j < k; j++) {
-        const rr = r1 + j;
-        sh.height(rr, cfg.pfmeaRowHeight);
-        for (const c of Object.keys(base)) {
-          const s = st.derive(base[c], box({ r: c === "U" ? "medium" : "thin" }));
-          let v = null;
-          if (c === "C" && cfg.autoNumber) v = { num: j + 1 };
-          if (c === "N" && cfg.formulas) v = { f: `IF(COUNT(G${rr},J${rr},M${rr})=3,G${rr}*J${rr}*M${rr},"")` };
-          if (c === "U" && cfg.formulas) v = { f: `IF(COUNT(R${rr},S${rr},T${rr})=3,R${rr}*S${rr}*T${rr},"")` };
-          sh.set(c, rr, s, v);
+      let vertical = "center", grow = segs[segs.length - 1];
+      if (segs.length > 1) {
+        const total = segs.reduce((t, x) => t + x.h, 0);
+        let y = 0, clear = false;
+        for (const seg of segs) {
+          const mid = total / 2 - y;
+          if (mid >= titleH / 2 + 4 && seg.h - mid >= titleH / 2 + 4) clear = true;
+          y += seg.h;
+        }
+        if (!clear) {
+          const top = segs[0], bottom = segs[segs.length - 1];
+          if (top.h >= bottom.h) { vertical = "top"; grow = top; } else { vertical = "bottom"; grow = bottom; }
         }
       }
-      r = r2 + 1;
+      // the name must fit in the rows next to it (on its own page when pinned)
+      const room = vertical === "center" ? group.total : grow.h;
+      if (titleH > room) sh.height(grow.b, sh.row(grow.b).ht + (titleH - room));
+      block(sh, "B", g1, "B", g2, st.derive(509, box({ l: "medium" }), { vertical }), text(group.title));
+      group = null;
+    };
+    procs.forEach((step, i) => {
+      const rows = step.fmea && step.fmea.length ? step.fmea : [{}];
+      const sl = slNumbers(rows);
+      const title = clean(step.desc) ? stepNo(step, i) + " - " + clean(step.desc) : stepNo(step, i);
+      // A process can be split over pages: a row marked newPage starts a new page. As in the
+      // format, the process number and name stay one merged cell over all the process's rows,
+      // running across the page break (the name is not printed again).
+      const parts = [];
+      rows.forEach((row, j) => {
+        if (j === 0 || row.newPage) parts.push([]);
+        parts[parts.length - 1].push(j);
+      });
+      // A process with the same number and name as the one before it (or with no number and
+      // name and an SL that does not start at 1) is that process carried on: one merged cell.
+      const key = (clean(step.no) + "|" + clean(step.desc)).toLowerCase();
+      const firstSl = clean(rows[0] && rows[0].sl);
+      const carriesOn = group && (key === group.key || (key === "|" && firstSl && firstSl !== "1"));
+      if (!carriesOn) {
+        closeGroup();
+        group = { key, title, first: r, total: 0 };
+      }
+      parts.forEach((part, pi) => {
+        const r1 = r, r2 = r + part.length - 1;
+        const newPage = pi > 0 || (i > 0 && step.fmeaNewPage !== false && D.fmeaPagePerProcess !== false);
+        if (newPage) sh.rowBreaks.push(r1 - 1);
+        part.forEach((j, k) => {
+          const row = rows[j], rr = r1 + k;
+          let need = 0;
+          for (const c of Object.keys(base)) {
+            const s = st.derive(base[c], box({ r: c === "U" ? "medium" : "thin" }));
+            let v = null;
+            if (c === "C") v = rating(sl[j]);
+            else if (c === "N") v = { f: `IF(COUNT(G${rr},J${rr},M${rr})=3,G${rr}*J${rr}*M${rr},"")` };
+            else if (c === "U") v = { f: `IF(COUNT(R${rr},S${rr},T${rr})=3,R${rr}*S${rr}*T${rr},"")` };
+            else if (field[c]) {
+              v = text(row[field[c]]);
+              need = Math.max(need, lines(row[field[c]], W([c])));
+            } else if (ratingField[c]) v = rating(row[ratingField[c]]);
+            sh.set(c, rr, s, v);
+          }
+          const ht = fitHeight(cfg.pfmeaRowHeight, need);
+          sh.height(rr, ht);
+          group.total += ht;
+        });
+        r = r2 + 1;
+      });
+      group.last = r - 1;
     });
+    closeGroup();
     const lastBody = r - 1;
     if (lastBody >= first) {
       const ratings = ["G", "J", "M", "R", "S", "T"].map((c) => `${c}${first}:${c}${lastBody}`).join(" ");
@@ -315,62 +578,91 @@
     }
 
     // Revision table
+    const revs = D.revisions && D.revisions.length ? D.revisions : [{}];
     sh.copyRow(104, r);
     sh.merge("C", r, "D", r);
     sh.merge("E", r, "U", r);
-    for (let j = 0; j < cfg.pfmeaRevRows; j++) {
+    revs.forEach((rev, j) => {
       const rr = r + 1 + j;
       sh.copyRow(105, rr);
+      put(sh, "B", rr, text(rev.no));
+      put(sh, "C", rr, text(rev.date));
+      put(sh, "E", rr, text(rev.details));
       sh.merge("C", rr, "D", rr);
       sh.merge("E", rr, "U", rr);
-    }
-    const lastRow = r + cfg.pfmeaRevRows;
-    return { sheet: sh, lastRow };
+    });
+    return { sheet: sh, lastRow: r + revs.length };
   }
 
   // ---------------------------------------------------------- Control plan
-  function buildCP(st, cfg, pfd) {
+  const STAGES = [["B", "proto", "Proto type"], ["C", "prelaunch", "Pre-Launch"], ["D", "production", "Production"]];
+
+  function buildCP(st, cfg, D, cp, pageNo) {
     const sh = new Sheet("cp");
     for (let r = 1; r <= 9; r++) sh.copyRow(r, r);
     sh.copyMerges(1, 9);
+    const h = D.header;
+    const W = colWidths(sh.tpl);
+    const CD = ["C", "D"], GH = ["G", "H"], P = ["P"];
+    put(sh, "P", 1, { str: "Page : 1 of " + pageNo });
+    // Stages: an editable list, any number ticked. The format has three cells (B3, C3, D3);
+    // a fourth or later stage is added to D3 on a new line. (Older data: "stages" / "stage".)
+    const list = Array.isArray(cp.stageList)
+      ? cp.stageList.filter((st) => clean(st.label))
+      : STAGES.map(([, key, label]) => ({ label, on: cp.stages ? !!cp.stages[key] : cp.stage === key }));
+    const stageText = list.map((st) => (st.on ? "\u2611 " : "\u2610 ") + clean(st.label));
+    const stageCells = [stageText[0], stageText[1], stageText.slice(2).join("\n")];
+    ["B", "C", "D"].forEach((c, n) => putFit(sh, W, c, 3, stageCells[n] ? { str: stageCells[n] } : null, [c]));
+    putFit(sh, W, "G", 3, text(cp.keyContact), GH);
+    putFit(sh, W, "P", 3, text(h.preparedBy), P);
+    putFit(sh, W, "C", 4, text(cp.cpNo), CD);
+    putFit(sh, W, "G", 4, text(clean(cp.coreTeam) || h.coreTeam), GH);
+    putFit(sh, W, "P", 4, text(h.approvedBy), P);
+    putFit(sh, W, "C", 5, text(h.partName), CD);
+    putFit(sh, W, "G", 5, text(h.customer), GH);
+    putFit(sh, W, "P", 5, text(cp.controlledBy), P);
+    putFit(sh, W, "C", 6, text(h.microtechPartNo), CD);
+    putFit(sh, W, "G", 6, text(cp.supplier), GH);
+    putFit(sh, W, "C", 7, text(h.cusPartNo), CD);
 
-    if (cfg.linkSheets) {
-      const link = (c, r, src) => {
-        const cell = sh.row(r).cells.get(c);
-        sh.set(c, r, cell.s, { f: ifBlank(src, src) });
-      };
-      link("C", 5, PFD_REF + "D5"); // Part name
-      link("C", 6, PFMEA_REF + "C6"); // Microtech part #
-      link("C", 7, PFD_REF + "D6"); // Cus. part no / rev / date
-      link("G", 5, PFD_REF + "D4"); // Customer
-      link("P", 3, PFD_REF + "P7"); // Prepared by
-      link("P", 4, PFD_REF + "P8"); // Approved by
-    }
-
+    const rowField = { F: "productChar", G: "cls", H: "spec", I: "method", J: "lc", M: "poka" };
     let r = 10;
-    cfg.steps.forEach((step, i) => {
-      const k = Math.max(1, step.cpRows | 0);
+    const procs = Array.isArray(cp.procs) && cp.procs.length ? cp.procs
+      : D.steps.map((s) => Object.assign({ no: s.no, desc: s.desc, machine: s.machine }, (cp.steps && cp.steps[s.id]) || {}));
+    procs.forEach((step, i) => {
+      const data = step;
+      const rows = data.rows && data.rows.length ? data.rows : [{}];
+      const k = rows.length;
       const r1 = r, r2 = r + k - 1;
-      const p = pfd.pfdRow(i);
-      const lk = (c) => (cfg.linkSheets ? { f: ifBlank(PFD_REF + c + p, PFD_REF + c + p) } : null);
-      block(sh, "B", r1, "B", r2, st.derive(334, box({ l: "medium" })), lk("B"));
-      block(sh, "C", r1, "C", r2, st.derive(337, box()), lk("C"));
-      block(sh, "D", r1, "D", r2, st.derive(340, box()), lk("D"));
-      block(sh, "K", r1, "L", r2, st.derive(284, box()));
-      block(sh, "N", r1, "N", r2, st.derive(343, box()));
-      block(sh, "O", r1, "O", r2, st.derive(281, box()));
-      block(sh, "P", r1, "P", r2, st.derive(328, box({ r: "medium" })));
-      for (let j = 0; j < k; j++) {
+      block(sh, "B", r1, "B", r2, st.derive(334, box({ l: "medium" })), text(stepNo(step, i)));
+      block(sh, "C", r1, "C", r2, st.derive(337, box()), text(step.desc));
+      block(sh, "D", r1, "D", r2, st.derive(340, box()), text(step.machine));
+      block(sh, "K", r1, "L", r2, st.derive(284, box()), text(data.sample));
+      block(sh, "N", r1, "N", r2, st.derive(343, box()), text(data.control));
+      block(sh, "O", r1, "O", r2, st.derive(281, box()), text(data.resp));
+      block(sh, "P", r1, "P", r2, st.derive(328, box({ r: "medium" })), text(data.reaction));
+      let total = 0;
+      rows.forEach((row, j) => {
         const rr = r1 + j;
-        sh.height(rr, cfg.cpRowHeight);
-        sh.set("E", rr, st.derive(210, box()), cfg.autoNumber ? { num: j + 1 } : null);
-        sh.set("F", rr, st.derive(249, box()));
-        sh.set("G", rr, st.derive(210, box()));
-        sh.set("H", rr, st.derive(208, box()));
-        sh.set("I", rr, st.derive(250, box()));
-        sh.set("J", rr, st.derive(208, box()));
-        sh.set("M", rr, st.derive(251, box()));
-      }
+        sh.set("E", rr, st.derive(210, box()), { num: j + 1 });
+        sh.set("F", rr, st.derive(249, box()), text(row.productChar));
+        sh.set("G", rr, st.derive(210, box()), text(row.cls));
+        sh.set("H", rr, st.derive(208, box()), text(row.spec));
+        sh.set("I", rr, st.derive(250, box()), text(row.method));
+        sh.set("J", rr, st.derive(208, box()), text(row.lc));
+        sh.set("M", rr, st.derive(251, box()), text(row.poka));
+        const need = Math.max(...Object.entries(rowField).map(([c, f]) => lines(row[f], W([c]))));
+        const ht = fitHeight(cfg.cpRowHeight, need);
+        sh.height(rr, ht);
+        total += ht;
+      });
+      // merged step cells (process, machine, sample, reaction ...) must fit too
+      const blockNeed = Math.max(
+        lines(stepNo(step, i), W(["B"])), lines(step.desc, W(["C"])), lines(step.machine, W(["D"])),
+        lines(data.sample, W(["K", "L"])), lines(data.resp, W(["O"])), lines(data.reaction, W(["P"]))
+      );
+      const blockH = fitHeight(0, blockNeed);
+      if (blockH > total) sh.height(r2, sh.row(r2).ht + (blockH - total));
       r = r2 + 1;
     });
 
@@ -378,42 +670,42 @@
     const a = r;
     sh.copyRow(36, a);
     sh.merge("B", a, "P", a);
-    if (cfg.linkSheets) {
-      const cell = sh.row(a).cells.get("B");
-      sh.set("B", a, cell.s, {
-        f: `"Appendix :"&CHAR(10)&${PFD_REF}P4&"- Process Flow Diagram"&CHAR(10)&${PFMEA_REF}R4&"-Failure Mode Effects Analysis (Process FMEA)"`,
-      });
-    }
+    const appendix = ["Appendix :"];
+    appendix.push((clean(h.pfdNo) ? clean(h.pfdNo) + " - " : "") + "Process Flow Diagram");
+    appendix.push((clean(h.fmeaNo) ? clean(h.fmeaNo) + " - " : "") + "Failure Mode Effects Analysis (Process FMEA)");
+    put(sh, "B", a, { str: appendix.join("\n") });
 
     // Amendment history
-    const m = Math.max(1, cfg.cpAmendRows | 0);
-    const h = a + 1;
-    sh.copyRow(37, h);
-    sh.merge("B", h, "H", h);
-    sh.copyRow(38, h + 1);
-    sh.merge("C", h + 1, "E", h + 1);
-    for (let j = 0; j < m; j++) {
-      const rr = h + 2 + j;
-      sh.copyRow(j === 0 ? 39 : j === m - 1 ? 44 : 43, rr, 15.75);
-      // clean, consistent borders for B..H
-      sh.set("B", rr, st.derive(256, box({ l: "medium" })));
-      for (const c of ["C", "D", "E"]) sh.set(c, rr, st.derive(324, box()));
-      sh.set("F", rr, st.derive(257, box()));
-      sh.set("G", rr, st.derive(257, box()));
+    const amends = cp.amendments && cp.amendments.length ? cp.amendments : [{}];
+    const m = amends.length;
+    const hr = a + 1;
+    sh.copyRow(37, hr);
+    sh.merge("B", hr, "H", hr);
+    sh.copyRow(38, hr + 1);
+    sh.merge("C", hr + 1, "E", hr + 1);
+    amends.forEach((am, j) => {
+      const rr = hr + 2 + j;
+      sh.copyRow(j === 0 ? 39 : j === m - 1 ? 44 : 43, rr, fitHeight(15.75, lines(am.desc, W(["C", "D", "E"]))));
+      sh.set("B", rr, st.derive(256, box({ l: "medium" })), text(am.rev));
+      sh.set("C", rr, st.derive(324, box()), text(am.desc));
+      for (const c of ["D", "E"]) sh.set(c, rr, st.derive(324, box()));
+      sh.set("F", rr, st.derive(257, box()), text(am.date));
+      sh.set("G", rr, st.derive(257, box()), text(am.ecn));
       sh.set("H", rr, st.derive(257, box()));
       sh.merge("C", rr, "E", rr);
-    }
+    });
     // blank block to the right of the amendment table (I..P)
-    for (let rr = h + 1; rr <= h + 1 + m; rr++) {
+    for (let rr = hr + 1; rr <= hr + 1 + m; rr++) {
       for (const c of colRange("I", "O")) sh.set(c, rr, 279, null);
       sh.set("P", rr, 280, null);
     }
-    sh.merge("I", h, "P", h + 1 + m);
+    sh.merge("I", hr, "P", hr + 1 + m);
 
     // Note row
-    const nr = h + 2 + m;
+    const nr = hr + 2 + m;
     sh.copyRow(45, nr);
     sh.merge("B", nr, "P", nr);
+    put(sh, "B", nr, text(cp.note));
     return { sheet: sh, lastRow: nr };
   }
 
@@ -501,38 +793,41 @@
   }
 
   // -------------------------------------------------------------- workbook
+  // Every visible sheet is one "page" of the document: PFD = 1, PFMEA = 2,
+  // Control Plans 3, 4, ... A sheet printed on several sheets of paper is
+  // numbered "Page 1 of n", "Page 2 of n", ... (n = the sheet's page number).
   function buildWorkbook(userCfg) {
     const cfg = Object.assign({}, DEFAULTS, userCfg);
-    if (!cfg.steps.length) throw new Error("Add at least one process step.");
-    cfg.pfmeaRevRows = Math.max(1, cfg.pfmeaRevRows | 0);
+    let D = cfg.doc;
+    if (!D) {
+      // No data: a blank workbook with the given number of steps.
+      const n = cfg.steps.length || 5;
+      D = blankDoc(n, (cfg.steps[0] && cfg.steps[0].pfmeaRows) || 3);
+    }
+    D = Object.assign({ header: {}, steps: [], revisions: [], controlPlans: [] }, D);
+    if (!D.steps.length) throw new Error("Add at least one process step.");
+    if (!D.controlPlans.length) D.controlPlans = [{}];
 
     const st = new StyleBook(T.styles, cfg.inputColor);
-    const pfd = buildPFD(st, cfg);
-    const fmea = buildPFMEA(st, cfg, pfd);
-    const cp = buildCP(st, cfg, pfd);
+    const pfd = buildPFD(st, cfg, D);
+    const fmea = buildPFMEA(st, cfg, D);
+    const cps = D.controlPlans.map((cp, k) => buildCP(st, cfg, D, cp, 3 + k));
 
-    const macros = cfg.macros && !!T.vba;
-    // Hidden blank Control Plan that the macros copy for each new sheet.
-    const cpTpl = macros ? buildCP(st, Object.assign({}, cfg, { linkSheets: false }), pfd) : null;
-
-    const names = [PFD_SHEET, "PFMEA", "CONTROL PLAN"];
-    if (macros) names.push("CP_TEMPLATE");
+    const names = ["PFD", "PFMEA"].concat(cps.map((c, k) => (k === 0 ? "CONTROL PLAN" : "CONTROL PLAN " + (k + 1))));
     const quote = (n) => "'" + n.replace(/'/g, "''") + "'";
     let defined =
       `<definedName name="_xlnm.Print_Area" localSheetId="0">${quote(names[0])}!$B$2:$P$${pfd.lastRow}</definedName>` +
-      `<definedName name="_xlnm.Print_Area" localSheetId="1">${quote(names[1])}!$B$2:$U$${fmea.lastRow}</definedName>` +
-      `<definedName name="_xlnm.Print_Area" localSheetId="2">${quote(names[2])}!$B$1:$P$${cp.lastRow}</definedName>` +
-      `<definedName name="_xlnm.Print_Titles" localSheetId="1">${quote(names[1])}!$8:$9</definedName>`;
-    if (macros)
-      defined += `<definedName name="_xlnm.Print_Area" localSheetId="3">${quote(names[3])}!$B$1:$P$${cpTpl.lastRow}</definedName>`;
+      `<definedName name="_xlnm.Print_Area" localSheetId="1">${quote(names[1])}!$B$2:$U$${fmea.lastRow}</definedName>`;
+    cps.forEach((cp, k) => {
+      defined += `<definedName name="_xlnm.Print_Area" localSheetId="${2 + k}">${quote(names[2 + k])}!$B$1:$P$${cp.lastRow}</definedName>`;
+    });
+    defined += `<definedName name="_xlnm.Print_Titles" localSheetId="1">${quote(names[1])}!$2:$9</definedName>`;
 
     const workbook =
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
       '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
-      `<workbookPr${macros ? ' codeName="ThisWorkbook"' : ""}/><bookViews><workbookView activeTab="0"/></bookViews><sheets>` +
-      names
-        .map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}"${i === 3 ? ' state="veryHidden"' : ""} r:id="rId${i + 1}"/>`)
-        .join("") +
+      `<workbookPr/><bookViews><workbookView activeTab="0"/></bookViews><sheets>` +
+      names.map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("") +
       `</sheets><definedNames>${defined}</definedNames><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`;
 
     const sheetIds = names.map((n, i) => i + 1);
@@ -543,7 +838,6 @@
       sheetIds.map((i) => `<Relationship Id="rId${i}" Type="${R}worksheet" Target="worksheets/sheet${i}.xml"/>`).join("") +
       `<Relationship Id="rId101" Type="${R}styles" Target="styles.xml"/>` +
       `<Relationship Id="rId102" Type="${R}theme" Target="theme/theme1.xml"/>` +
-      (macros ? '<Relationship Id="rId103" Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" Target="vbaProject.bin"/>' : "") +
       "</Relationships>";
 
     const sheetRels = (i) =>
@@ -556,7 +850,7 @@
     const core =
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
       '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' +
-      "<dc:title>PFD, PFMEA, Control Plan</dc:title>" +
+      `<dc:title>${esc(clean(D.header.partName) || "PFD, PFMEA, Control Plan")}</dc:title>` +
       `<dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified>` +
       "</cp:coreProperties>";
 
@@ -567,8 +861,7 @@
       '<Default Extension="xml" ContentType="application/xml"/>' +
       '<Default Extension="jpeg" ContentType="image/jpeg"/>' +
       '<Default Extension="png" ContentType="image/png"/>' +
-      (macros ? '<Default Extension="bin" ContentType="application/vnd.ms-office.vbaProject"/>' : "") +
-      `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.${macros ? "ms-excel.sheet.macroEnabled.main+xml" : "openxmlformats-officedocument.spreadsheetml.sheet.main+xml"}"/>` +
+      '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
       sheetIds
         .map(
           (i) =>
@@ -586,21 +879,19 @@
       '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
       `<Relationship Id="rId1" Type="${R}officeDocument" Target="xl/workbook.xml"/>` +
       '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>' +
-      (macros ? '<Relationship Id="rId3" Type="http://schemas.microsoft.com/office/2007/relationships/ui/extensibility" Target="customUI/customUI14.xml"/>' : "") +
       "</Relationships>";
 
     // Render sheets before styles: rendering is what registers derived styles.
-    const code = (i) => (macros ? "Sheet" + i : null);
     const sheets = [
-      pfd.sheet.render({ zoom: 70, selected: true, codeName: code(1) }),
-      fmea.sheet.render({ zoom: 60, codeName: code(2) }),
-      cp.sheet.render({ zoom: 60, codeName: code(3) }),
-    ];
-    if (macros) sheets.push(cpTpl.sheet.render({ zoom: 60, codeName: code(4) }));
-    const drawingKeys = ["pfd", "pfmea", "cp", "cp"];
+      pfd.sheet.render({ zoom: 70, selected: true, pageNo: 1 }),
+      fmea.sheet.render({ zoom: 60, pageNo: 2 }),
+    ].concat(cps.map((cp, k) => cp.sheet.render({ zoom: 60, pageNo: 3 + k, firstPageInCell: true })));
+    const drawings = [[pfd.drawing, T.drawings.pfd_rels], [T.drawings.pfmea, T.drawings.pfmea_rels]].concat(
+      cps.map(() => [T.drawings.cp, T.drawings.cp_rels])
+    );
 
     const enc = new TextEncoder();
-    const text = [
+    const textParts = [
       ["[Content_Types].xml", types],
       ["_rels/.rels", rootRels],
       ["docProps/core.xml", core],
@@ -611,49 +902,16 @@
     ];
     sheets.forEach((xml, k) => {
       const i = k + 1;
-      text.push(["xl/worksheets/sheet" + i + ".xml", xml]);
-      text.push(["xl/worksheets/_rels/sheet" + i + ".xml.rels", sheetRels(i)]);
-      text.push(["xl/drawings/drawing" + i + ".xml", T.drawings[drawingKeys[k]]]);
-      text.push(["xl/drawings/_rels/drawing" + i + ".xml.rels", T.drawings[drawingKeys[k] + "_rels"]]);
+      textParts.push(["xl/worksheets/sheet" + i + ".xml", xml]);
+      textParts.push(["xl/worksheets/_rels/sheet" + i + ".xml.rels", sheetRels(i)]);
+      textParts.push(["xl/drawings/drawing" + i + ".xml", drawings[k][0]]);
+      textParts.push(["xl/drawings/_rels/drawing" + i + ".xml.rels", drawings[k][1]]);
     });
-    if (macros) text.push(["customUI/customUI14.xml", RIBBON]);
-    const files = text.map(([n, s]) => [n, enc.encode(s)]);
-    if (macros) files.push(["xl/vbaProject.bin", b64(T.vba)]);
+    const files = textParts.map(([n, s]) => [n, enc.encode(s)]);
     for (const [name, data] of Object.entries(T.images)) files.push(["xl/media/" + name, b64(data)]);
-    return { bytes: zip(files), macros };
+    return { bytes: zip(files), macros: false };
   }
 
-  // "PFD Tools" ribbon tab (macros in vba/PFDTools.bas).
-  const RIBBON =
-    '<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui"><ribbon><tabs>' +
-    '<tab id="pfdTools" label="PFD Tools" insertAfterMso="TabHome">' +
-    '<group id="gRows" label="Rows">' +
-    '<button id="bAddRow" label="Add Row" size="large" imageMso="SheetRowsInsert" onAction="Rb_AddRow" screentip="Add Row" supertip="Adds a row below the selected row: inside a PFMEA / Control Plan process step, or in the revision / amendment history table. Also on the right-click menu."/>' +
-    '<button id="bDelRow" label="Delete Row" size="large" imageMso="SheetRowsDelete" onAction="Rb_DeleteRow" screentip="Delete Row" supertip="Deletes the selected row (PFMEA / Control Plan step, revision or amendment table)."/>' +
-    "</group>" +
-    '<group id="gSteps" label="Process steps">' +
-    '<button id="bAddStep" label="Add Step" size="large" imageMso="SheetRowsInsert" onAction="Rb_AddStep" screentip="Add Step" supertip="Adds a process step below the selected one. On the PFD sheet the step is also added to the PFMEA and CONTROL PLAN sheets."/>' +
-    '<button id="bDelStep" label="Delete Step" size="large" imageMso="SheetRowsDelete" onAction="Rb_DeleteStep" screentip="Delete Step" supertip="Deletes the selected process step. On the PFD sheet it is also deleted from the PFMEA and CONTROL PLAN sheets."/>' +
-    "</group>" +
-    '<group id="gSheets" label="Sheets">' +
-    '<button id="bNewCP" label="New Control Plan" size="large" imageMso="SheetInsert" onAction="Rb_NewControlPlan" screentip="New Control Plan" supertip="Adds a new sheet in the Control Plan format. The + sheet tab does the same."/>' +
-    "</group></tab></tabs></ribbon>" +
-    // Same actions on the right-click menu of cells and row headers.
-    "<contextMenus>" +
-    ["ContextMenuCell", "ContextMenuRow"]
-      .map(
-        (menu, i) =>
-          `<contextMenu idMso="${menu}">` +
-          `<button id="cAddRow${i}" label="Add Row (PFD Tools)" imageMso="SheetRowsInsert" onAction="Rb_AddRow" insertBeforeMso="Cut"/>` +
-          `<button id="cDelRow${i}" label="Delete Row (PFD Tools)" imageMso="SheetRowsDelete" onAction="Rb_DeleteRow" insertBeforeMso="Cut"/>` +
-          `<button id="cAddStep${i}" label="Add Step (PFD Tools)" imageMso="SheetRowsInsert" onAction="Rb_AddStep" insertBeforeMso="Cut"/>` +
-          `<button id="cDelStep${i}" label="Delete Step (PFD Tools)" imageMso="SheetRowsDelete" onAction="Rb_DeleteStep" insertBeforeMso="Cut"/>` +
-          `<menuSeparator id="cSep${i}" insertBeforeMso="Cut"/>` +
-          "</contextMenu>"
-      )
-      .join("") +
-    "</contextMenus></customUI>";
-
-  root.PFDGenerator = { buildWorkbook, DEFAULTS };
+  root.PFDGenerator = { buildWorkbook, blankDoc, slNumbers, SYMBOL_COLS, DEFAULTS };
   if (typeof module !== "undefined") module.exports = root.PFDGenerator;
 })(typeof window !== "undefined" ? window : globalThis);
