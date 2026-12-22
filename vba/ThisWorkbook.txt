@@ -1,0 +1,21 @@
+Option Explicit
+
+' Clicking the "+" sheet tab (or Insert > Sheet) gives a new sheet in the
+' Control Plan format instead of a blank sheet.
+Private Sub Workbook_NewSheet(ByVal Sh As Object)
+    If TypeName(Sh) <> "Worksheet" Then Exit Sub
+    Dim ns As Worksheet
+    On Error GoTo Done
+    Application.EnableEvents = False
+    Set ns = PFDTools.NewControlPlan(Sh)
+    If Not ns Is Nothing Then
+        Application.DisplayAlerts = False
+        Sh.Delete
+        Application.DisplayAlerts = True
+        ns.Activate
+    End If
+Done:
+    Application.DisplayAlerts = True
+    Application.EnableEvents = True
+    Application.ScreenUpdating = True
+End Sub
