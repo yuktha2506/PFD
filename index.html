@@ -3,145 +3,170 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PFD · PFMEA · Control Plan – Excel Generator</title>
+<title>PFD · PFMEA · Control Plan</title>
 <style>
   :root {
     --ink: #1d232b; --muted: #5d6673; --line: #d9dee5; --bg: #f4f6f8; --card: #fff;
-    --accent: #1f5fa8; --accent-ink: #fff; --accent-soft: #e8f0fa; --danger: #b42318;
+    --accent: #1f5fa8; --accent-ink: #fff; --accent-soft: #e8f0fa; --danger: #b42318; --ok: #1d6f42;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--bg); }
-  header { background: var(--card); border-bottom: 1px solid var(--line); }
-  .wrap { max-width: 980px; margin: 0 auto; padding: 0 20px; }
-  header .wrap { display: flex; align-items: center; gap: 14px; padding-top: 16px; padding-bottom: 16px; }
-  header img { width: 40px; height: 40px; object-fit: contain; }
-  header h1 { font-size: 19px; margin: 0; font-weight: 600; }
-  header p { margin: 0; color: var(--muted); font-size: 13px; }
-  main { padding: 24px 0 60px; }
-  .intro { color: var(--muted); margin: 0 0 20px; max-width: 760px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 20px 22px; margin-bottom: 18px; }
-  .card h2 { font-size: 16px; margin: 0 0 4px; font-weight: 600; }
-  .card .hint { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px 18px; }
-  label.field { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-weight: 500; }
-  input[type=number], input[type=text] {
-    font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); width: 100%;
-  }
-  input:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
-  button { font: inherit; cursor: pointer; border-radius: 6px; padding: 7px 14px; border: 1px solid var(--line); background: #fff; color: var(--ink); }
-  button:hover { background: var(--bg); }
-  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; padding: 10px 22px; }
-  button.primary:hover { filter: brightness(1.08); }
-  button.icon { padding: 3px 9px; color: var(--muted); }
-  button.icon:hover { color: var(--danger); border-color: var(--danger); background: #fff; }
-  .row { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
-  table { border-collapse: collapse; width: 100%; margin-top: 16px; font-size: 14px; }
-  th, td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; }
-  th { font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); font-weight: 600; }
-  td input[type=number] { width: 90px; padding: 4px 8px; }
-  td.step { font-weight: 600; width: 120px; }
-  .tablewrap { max-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; margin-top: 14px; }
-  .tablewrap table { margin: 0; }
-  .tablewrap th { position: sticky; top: 0; background: var(--card); z-index: 1; }
-  .checks { display: grid; gap: 10px; }
-  .checks label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
-  .checks input { margin-top: 4px; width: 16px; height: 16px; accent-color: var(--accent); }
-  .checks small { display: block; color: var(--muted); font-size: 13px; }
-  details summary { cursor: pointer; font-weight: 600; font-size: 15px; }
-  details[open] summary { margin-bottom: 14px; }
-  .download { display: flex; gap: 14px; align-items: end; flex-wrap: wrap; }
-  .download label.field { flex: 1 1 280px; }
-  .summary { color: var(--muted); font-size: 13px; margin-top: 12px; }
-  .status { margin-top: 10px; font-size: 14px; min-height: 1.5em; }
+  body { margin: 0; font: 14px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--bg); }
+  .wrap { max-width: 1480px; margin: 0 auto; padding: 0 20px; }
+  .grow { flex: 1; }
+
+  /* top bar */
+  header { background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20; }
+  .top { display: flex; align-items: center; gap: 14px; padding: 12px 20px; flex-wrap: wrap; }
+  .top img { width: 38px; height: 38px; object-fit: contain; }
+  .top h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  .top p { margin: 0; color: var(--muted); font-size: 12px; }
+  .top .name { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 2px; }
+  .top .name input { width: 240px; }
+  nav.tabs { display: flex; gap: 2px; padding: 0 20px; overflow-x: auto; }
+  nav.tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; padding: 9px 16px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+  nav.tabs button:hover { color: var(--ink); background: var(--bg); }
+  nav.tabs button.on { color: var(--accent); border-bottom-color: var(--accent); }
+  .status { font-size: 13px; min-height: 1.4em; }
   .status.err { color: var(--danger); }
-  .colorpick { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; padding-top: 4px; }
-  .colorpick > span { font-weight: 500; width: 100%; }
-  .colorpick label { display: flex; gap: 7px; align-items: center; cursor: pointer; }
-  .colorpick input { margin: 0; accent-color: var(--accent); }
-  .howto { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
-  .legend.red { background: #ff0000; border-color: #b00000; }
-  .legend.none { background: #fff; border-color: #999; }
-  .legend { display: inline-block; width: 12px; height: 12px; border: 1px solid #c9a94a; background: #fff2cc; vertical-align: -1px; margin-right: 4px; }
+  .status.ok { color: var(--ok); }
+  .saved { font-size: 12px; color: var(--muted); }
+
+  main { padding: 16px 0 80px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; margin-bottom: 16px; }
+  .card h2 { font-size: 16px; margin: 0 0 4px; font-weight: 600; }
+  .card h3 { font-size: 15px; margin: 0; font-weight: 600; }
+  .hint { color: var(--muted); font-size: 13px; margin: 0 0 14px; }
+  .intro { color: var(--muted); margin: 0 0 16px; }
+
+  /* fields */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px 16px; }
+  .grid.g3 { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+  .f { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; color: #3a434e; }
+  .f.wide { grid-column: span 2; }
+  .f small { font-weight: 400; color: var(--muted); }
+  input[type=text], textarea {
+    font: inherit; font-weight: 400; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); width: 100%;
+  }
+  textarea { resize: vertical; min-height: 34px; overflow: hidden; line-height: 1.35; }
+  input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+  input.bad { border-color: var(--danger) !important; background: #fdecea; }
+  ::placeholder { color: #9aa3ad; }
+  fieldset { border: 0; padding: 0; margin: 0; }
+  .radios { display: flex; gap: 18px; flex-wrap: wrap; padding-top: 4px; font-weight: 400; }
+  .radios label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  .stages { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding-top: 4px; font-weight: 400; }
+  .stage { display: flex; align-items: center; gap: 6px; }
+  .stage input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); flex: none; }
+  .stage input[type=text] { width: 150px; }
+  .radios input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
+
+  /* buttons */
+  button { font: inherit; cursor: pointer; border-radius: 6px; padding: 6px 12px; border: 1px solid var(--line); background: #fff; color: var(--ink); }
+  button:hover { background: var(--bg); }
+  button:disabled { opacity: .55; cursor: default; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; padding: 8px 16px; }
+  button.primary:hover { filter: brightness(1.08); background: var(--accent); }
+  button.green, button.green:hover { background: var(--ok); border-color: var(--ok); }
+  button.add { border-style: dashed; color: var(--accent); font-weight: 600; background: #fff; }
+  button.add:hover { background: var(--accent-soft); }
+  button.icon { padding: 3px 8px; color: var(--muted); line-height: 1.2; }
+  button.icon:hover { color: var(--ink); }
+  button.icon.del:hover { color: var(--danger); border-color: var(--danger); background: #fff; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+  /* process steps */
+  .step { border-left: 4px solid var(--accent); }
+  .step-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+  .step-head .no { width: 80px; font-weight: 600; }
+  .step-head .title { font-weight: 600; font-size: 15px; }
+  .pfpage { border: 2px solid #c9d3df; background: #eaeff5; border-radius: 12px; padding: 12px 12px 14px; margin-bottom: 18px; }
+  .pfpage-head { display: flex; gap: 8px; align-items: baseline; margin: 0 4px 10px; font-size: 15px; }
+  .pfpage .card { margin-bottom: 12px; }
+  .pfpage > button.add { background: #fff; }
+  .card-tools { margin-bottom: 8px; }
+  .step.cont { border-left-style: dashed; }
+  .contag { font-size: 12px; font-weight: 600; color: #8a5a00; background: #fff4d6; border-radius: 12px; padding: 2px 10px; }
+  .cont-title { font-weight: 600; margin-bottom: 4px; }
+  .suggest { background: #fff4d6; border: 1px solid #f0d58a; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; font-size: 13px; }
+  .suggest button { margin-left: 8px; }
+  .pagetag { display: inline-block; font-size: 12px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 12px; padding: 2px 10px; margin-bottom: 10px; }
+  label.check { display: flex; gap: 8px; align-items: center; margin-top: 12px; cursor: pointer; font-size: 13.5px; }
+  label.check input { width: 16px; height: 16px; accent-color: var(--accent); }
+  .step-edit { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; flex-wrap: wrap; }
+  .step-edit .no { width: 90px; font-weight: 600; }
+  .step-edit .grow { flex: 1 1 280px; }
+  .sub { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); }
+  .sub > b { display: block; font-size: 13px; margin-bottom: 8px; }
+  .syms { display: flex; flex-wrap: wrap; gap: 6px; }
+  .sym { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 6px; border-radius: 20px; font-size: 12.5px; }
+  .sym svg { width: 20px; height: 20px; flex: none; }
+  .sym.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .symlabel { font-size: 12.5px; font-weight: 600; color: #3a434e; margin: 12px 0 6px; }
+
+  /* tables */
+  .tw { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; margin-top: 12px; }
+  table.t { border-collapse: collapse; width: 100%; }
+  table.t th { background: #fbe4d5; font-size: 11.5px; font-weight: 600; text-align: center; padding: 6px 5px; border: 1px solid #e8cdbb; }
+  table.t td { border: 1px solid var(--line); padding: 3px; vertical-align: top; }
+  table.t td textarea, table.t td input { border-color: transparent; border-radius: 4px; padding: 5px 6px; min-height: 30px; }
+  table.t td textarea:hover, table.t td input:hover { border-color: var(--line); }
+  table.t td.sl { text-align: center; font-weight: 600; color: var(--muted); vertical-align: middle; width: 36px; }
+  table.t td.rpn { text-align: center; font-weight: 700; vertical-align: middle; width: 48px; }
+  table.t td.rpn.hi { color: var(--danger); }
+  table.t td.acts { white-space: nowrap; vertical-align: middle; width: 72px; text-align: center; }
+  table.t input.num { text-align: center; width: 46px; padding: 5px 2px; }
+  table.t input.sln { font-weight: 600; width: 44px; }
+  table.t input.sln::placeholder { color: var(--muted); }
+  .fmea { min-width: 1900px; }
+  .fmea col.w { width: 150px; }
+  .cpt { min-width: 1150px; }
+
+  .cp-pick { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+  .cp-pick button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .muted { color: var(--muted); }
+
+  /* drop zone (edited Excel -> PDF) */
+  details.more summary { cursor: pointer; font-weight: 600; }
+  .drop { flex: 1 1 320px; position: relative; display: flex; align-items: center; gap: 14px; padding: 14px 16px;
+    border: 2px dashed #b9c6d6; border-radius: 10px; background: #f8fafc; cursor: pointer; transition: border-color .15s, background .15s; }
+  .drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  .drop input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+  .drop .ico { flex: none; width: 42px; height: 42px; border-radius: 8px; display: grid; place-items: center; background: #fff; border: 1px solid var(--line); color: var(--accent); }
+  .drop.has-file .ico { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .drop .txt { display: flex; flex-direction: column; min-width: 0; }
+  .drop .main { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .drop .sub2 { color: var(--muted); font-size: 13px; }
+  .drop .pick { margin-left: auto; flex: none; font-size: 13px; font-weight: 600; color: var(--accent); padding: 6px 12px; border: 1px solid var(--accent); border-radius: 6px; background: #fff; }
 </style>
 </head>
 <body>
 <header>
-  <div class="wrap">
+  <div class="top">
     <img id="logo" alt="">
     <div>
-      <h1>PFD · PFMEA · Control Plan – Excel Generator</h1>
-      <p>Builds the blank workbook in the company format (F/QA/33, F/QA/34, F/QA/35)</p>
+      <h1>PFD · PFMEA · Control Plan</h1>
+      <p>Fill in the document here, then download it as Excel or PDF (F/QA/33, F/QA/34, F/QA/35)</p>
     </div>
+    <div class="grow"></div>
+    <label class="name">File name <input type="text" id="fileName" value="PFD, PFMEA, CP"></label>
+    <button class="primary green" id="dlExcel" type="button">Download Excel</button>
+    <button class="primary" id="dlPdf" type="button">Download PDF</button>
   </div>
+  <nav class="tabs" id="tabs">
+    <button data-tab="details">1 · Document details</button>
+    <button data-tab="pfd">2 · Process Flow (PFD)</button>
+    <button data-tab="pfmea">3 · PFMEA</button>
+    <button data-tab="cp">4 · Control Plan</button>
+    <button data-tab="file">Project file</button>
+  </nav>
 </header>
 
 <main class="wrap">
-  <p class="intro">
-    Download the blank workbook in the company format: logo, titles, document numbers, labels, column headers,
-    symbol legend, borders and print setup. The input areas (red, as in the format file) are for you to fill in Excel.
-  </p>
-
-  <section class="card">
-    <h2>Adding rows, steps and sheets in Excel</h2>
-    <p class="hint">The workbook starts with 5 process steps of 3 rows each. Make it as big as you need in Excel:</p>
-    <ul class="howto">
-      <li>Click a cell, then use the <b>PFD Tools</b> tab, or <b>right-click</b> the cell:
-        <b>Add Row</b>, <b>Delete Row</b>, <b>Add Step</b>, <b>Delete Step</b>.</li>
-      <li><b>Add Row</b> works inside a PFMEA / Control Plan step and in the revision and amendment history tables.</li>
-      <li>A step added or deleted on the <b>PFD</b> sheet is added or deleted on the PFMEA and Control Plan too.</li>
-      <li>The <b>+</b> sheet tab (or <b>New Control Plan</b>) adds a new sheet in the Control Plan format.</li>
-      <li>When Excel shows “Macros have been disabled”, click <b>Enable Content</b>. If it says macros are
-        <b>blocked</b>, close the file, right-click it → <b>Properties</b> → tick <b>Unblock</b> → OK, and open it again.</li>
-    </ul>
-  </section>
-
-  <section class="card">
-    <h2>Options</h2>
-    <p class="hint">Anything you type over in Excel replaces what the website filled in.</p>
-    <div class="checks">
-      <label><input type="checkbox" id="autoNumber" checked>
-        <span>Number steps and rows automatically
-          <small>Process step 10, 20, 30… in the PFD; SL # 1, 2, 3… within each step of the PFMEA and the Control Plan.</small></span></label>
-      <label><input type="checkbox" id="formulas" checked>
-        <span>RPN formulas and rating checks
-          <small>RPN = SEV × OCC × DET (and the Action Results RPN) calculate automatically; ratings must be 1–10.</small></span></label>
-      <label><input type="checkbox" id="linkSheets" checked>
-        <span>Link the PFMEA and Control Plan to the PFD sheet
-          <small>Part name, part no./rev/date, customer, team, prepared/approved by, process step names and machines, and the Control Plan appendix fill in from what you type in the PFD (and the PFMEA for the Microtech part no.).</small></span></label>
-      <div class="colorpick">
-        <span>Colour of the input cells</span>
-        <label><input type="radio" name="inputColor" value="red" checked> <span class="legend red"></span>Red, as in the format</label>
-        <label><input type="radio" name="inputColor" value="yellow"> <span class="legend"></span>Light yellow</label>
-        <label><input type="radio" name="inputColor" value="none"> <span class="legend none"></span>No colour</label>
-      </div>
-    </div>
-  </section>
-
-  <section class="card">
-    <h2>Download</h2>
-    <div class="download">
-      <label class="field">File name
-        <input type="text" id="fileName" value="PFD, PFMEA, CP">
-      </label>
-      <button class="primary" id="generate" type="button">Download Excel</button>
-    </div>
+  <div class="row" style="justify-content: space-between; margin-bottom: 10px">
     <div class="status" id="status" role="status"></div>
-  </section>
-
-  <section class="card">
-    <h2>Make the customer PDF</h2>
-    <p class="hint">Upload the filled-in workbook (.xlsm or .xlsx). Each sheet becomes one page of the document:
-      PFD = page 1, PFMEA = page 2, Control Plan = page 3, and any extra Control Plans 4, 5, and so on.
-      A sheet that needs more than one sheet of paper is numbered “Page 1 of 2”, “Page 2 of 2”, … with every page break
-      in Excel giving one PDF page. Hidden sheets are left out, and your file is not changed.</p>
-    <div class="download">
-      <label class="field">Edited workbook
-        <input type="file" id="pdfFile" accept=".xlsx,.xlsm">
-      </label>
-      <button class="primary" id="makePdf" type="button">Make PDF</button>
-    </div>
-    <div class="status" id="pdfStatus" role="status"></div>
-  </section>
+    <div class="saved" id="saved"></div>
+  </div>
+  <div id="view"></div>
 </main>
 
 <script src="template-data.js"></script>
@@ -150,109 +175,808 @@
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  const STORE = "pfd-generator-settings-v4";
-  const boolIds = ["autoNumber", "formulas", "linkSheets"];
-  // Starting layout; rows and steps are added in Excel with the PFD Tools buttons.
-  const START_STEPS = 5, START_ROWS = 3;
+  const STORE = "pfd-editor-doc-v1";
+  const PREFS = "pfd-editor-prefs-v1";
+  const DEFAULT_NOTE = "1) Not Ok Parts shall be return back to supplier with identification tag.";
 
-  // Logo from the format file.
-  const img = Object.keys(TEMPLATE.images)[0];
-  if (img) $("logo").src = "data:image/jpeg;base64," + TEMPLATE.images[img];
+  // ------------------------------------------------------------ symbols
+  const SYMBOLS = [
+    ["storage", "Storage", '<polygon points="12,3 21.5,20.5 2.5,20.5" fill="#00B0F0" stroke="#000" stroke-width="1.2"/>'],
+    ["transport", "Transportation", '<path d="M2.5 8.5h11V4l8 8-8 8v-4.5h-11z" fill="#a6a6a6" stroke="#000" stroke-width="1.2"/>'],
+    ["operation", "Operation", '<circle cx="12" cy="12" r="9.5" fill="#00B050" stroke="#000" stroke-width="1.2"/>'],
+    ["inspection", "Inspection", '<rect x="2.5" y="2.5" width="19" height="19" fill="#7030A0" stroke="#000" stroke-width="1.2"/>'],
+    ["opinsp", "Operation & Inspection", '<rect x="2.5" y="2.5" width="19" height="19" fill="#7030A0" stroke="#000" stroke-width="1.2"/><circle cx="12" cy="12" r="7" fill="#00B050" stroke="#000" stroke-width="1"/>'],
+    ["delay", "Delay", '<path d="M3 2.5h8.5a9.5 9.5 0 0 1 0 19H3z" fill="#FFC000" stroke="#000" stroke-width="1.2"/>'],
+    ["rework", "Rework", '<polygon points="12,2 22,9.5 18.2,21.5 5.8,21.5 2,9.5" fill="#FFFF00" stroke="#000" stroke-width="1.2"/>'],
+    ["rejection", "Rejection", '<circle cx="12" cy="12" r="9.5" fill="#FF0000" stroke="#000" stroke-width="1.2"/><path d="M7.5 7.5l9 9M16.5 7.5l-9 9" stroke="#000" stroke-width="1.4"/>'],
+  ];
+  const svg = (inner) => `<svg viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
 
-  const inputColor = () => (document.querySelector("input[name=inputColor]:checked") || {}).value || "red";
+  // --------------------------------------------------------------- data
+  const uid = () => "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  // Each section has its own list of processes: adding or deleting in one does not touch the others.
+  const newStep = () => ({ id: uid(), no: "", desc: "", machine: "", variation: "", symbols: [], moveTo: "", moveBy: "",
+    moveSymbols: ["transport"], productChar: "", processChar: "" });                  // Process Flow
+  const newFmeaProc = () => ({ id: uid(), no: "", desc: "", fmea: [{}] });            // PFMEA
+  const newCpProc = () => ({ id: uid(), no: "", desc: "", machine: "", sample: "", control: "", resp: "", reaction: "", rows: [{}] }); // Control Plan
+  const DEFAULT_STAGES = () => [{ label: "Proto type", on: false }, { label: "Pre-Launch", on: false }, { label: "Production", on: true }];
+  const newCp = () => ({ stageList: DEFAULT_STAGES(), keyContact: "", cpNo: "", coreTeam: "", controlledBy: "",
+    supplier: "Microtech CNC Pvt Ltd", note: DEFAULT_NOTE, amendments: [{}], procs: [newCpProc(), newCpProc(), newCpProc()] });
+  const newDoc = () => ({ header: {}, steps: [newStep(), newStep(), newStep()], fmeaProcs: [newFmeaProc(), newFmeaProc(), newFmeaProc()],
+    revisions: [{}], controlPlans: [newCp()] });
 
-  function save() {
-    const s = { fileName: $("fileName").value, inputColor: inputColor() };
-    boolIds.forEach((id) => (s[id] = $(id).checked));
-    try { localStorage.setItem(STORE, JSON.stringify(s)); } catch (e) {}
+  // Older saves: a single "stage" or ticks per fixed stage -> editable list.
+  function stagesFrom(c) {
+    const keys = ["proto", "prelaunch", "production"];
+    return DEFAULT_STAGES().map((st, n) => ({ label: st.label, on: c.stages ? !!c.stages[keys[n]] : c.stage ? c.stage === keys[n] : st.on }));
   }
 
+  // Fill in anything missing (older saves, hand-edited project files).
+  // Older saves shared one process list between the sections; it is split into three here.
+  function fix(d) {
+    d.header = d.header || {};
+    const old = d.steps || [];
+    if (!Array.isArray(d.fmeaProcs)) {
+      d.fmeaProcs = old.map((s) => ({ id: uid(), no: s.no || "", desc: s.desc || "", fmeaNewPage: s.fmeaNewPage, fmea: s.fmea }));
+      if (d.fmeaPagePerProcess === false) d.fmeaProcs.forEach((p) => (p.fmeaNewPage = false));
+    }
+    delete d.fmeaPagePerProcess;
+    d.fmeaProcs = d.fmeaProcs.map((p) => Object.assign(newFmeaProc(), p, { fmea: p.fmea && p.fmea.length ? p.fmea : [{}] }));
+    if (!d.fmeaProcs.length) d.fmeaProcs = [newFmeaProc()];
+    d.revisions = d.revisions && d.revisions.length ? d.revisions : [{}];
+    d.controlPlans = (d.controlPlans && d.controlPlans.length ? d.controlPlans : [newCp()]).map((c) => {
+      if (!Array.isArray(c.procs)) {
+        c.procs = old.map((s) => Object.assign(newCpProc(), { no: s.no || "", desc: s.desc || "", machine: s.machine || "" },
+          (c.steps || {})[s.id] || {}));
+      }
+      delete c.steps;
+      c = Object.assign(newCp(), c, c.stageList ? {} : { stageList: stagesFrom(c) },
+        { amendments: c.amendments && c.amendments.length ? c.amendments : [{}] });
+      c.procs = c.procs.map((p) => Object.assign(newCpProc(), p, { rows: p.rows && p.rows.length ? p.rows : [{}] }));
+      if (!c.procs.length) c.procs = [newCpProc()];
+      return c;
+    });
+    d.steps = old.map((s) => {
+      const t = Object.assign(newStep(), s);
+      delete t.fmea;
+      delete t.fmeaNewPage;
+      return t;
+    });
+    if (!d.steps.length) d.steps = [newStep()];
+    return d;
+  }
   function load() {
-    let s = null;
-    try { s = JSON.parse(localStorage.getItem(STORE)); } catch (e) {}
-    if (!s) return;
-    boolIds.forEach((id) => typeof s[id] === "boolean" && ($(id).checked = s[id]));
-    const radio = document.querySelector(`input[name=inputColor][value="${s.inputColor}"]`);
-    if (radio) radio.checked = true;
-    if (s.fileName) $("fileName").value = s.fileName;
+    try {
+      const d = JSON.parse(localStorage.getItem(STORE));
+      if (d && Array.isArray(d.steps)) return fix(d);
+    } catch (e) {}
+    return newDoc();
+  }
+  let doc = load();
+  const prefs = (() => { try { return JSON.parse(localStorage.getItem(PREFS)) || {}; } catch (e) { return {}; } })();
+  let tab = prefs.tab || "details";
+  let cpIndex = 0;
+
+  let saveTimer = null;
+  function save() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      try {
+        localStorage.setItem(STORE, JSON.stringify(doc));
+        $("saved").textContent = "Saved in this browser · " + new Date().toLocaleTimeString();
+      } catch (e) {
+        $("saved").textContent = "Could not save in this browser: " + e.message;
+      }
+    }, 300);
+  }
+  function savePrefs() {
+    prefs.tab = tab;
+    prefs.fileName = $("fileName").value;
+    try { localStorage.setItem(PREFS, JSON.stringify(prefs)); } catch (e) {}
   }
 
-  document.querySelectorAll("input").forEach((el) => el.addEventListener("change", save));
+  // ------------------------------------------------------------ helpers
+  const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const getPath = (path) => path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), doc);
+  function setPath(path, value) {
+    const keys = path.split(".");
+    let o = doc;
+    for (let i = 0; i < keys.length - 1; i++) {
+      if (o[keys[i]] == null) o[keys[i]] = {};
+      o = o[keys[i]];
+    }
+    o[keys[keys.length - 1]] = value;
+  }
+  const stepNo = (s, i) => (s.no || "").trim() || String((i + 1) * 10);
+  function rpn(a, b, c) {
+    const v = [a, b, c].map((x) => String(x == null ? "" : x).trim());
+    if (v.some((x) => x === "" || !Number.isFinite(+x))) return "";
+    return +v[0] * +v[1] * +v[2];
+  }
+  const badRating = (v) => {
+    const s = String(v == null ? "" : v).trim();
+    return s !== "" && !(/^\d+$/.test(s) && +s >= 1 && +s <= 10);
+  };
+  const hasText = (o) => (o == null ? false : typeof o === "object" ? Object.values(o).some(hasText) : String(o).trim() !== "");
 
-  $("generate").addEventListener("click", () => {
-    const st = $("status");
-    st.className = "status";
-    try {
-      const cfg = { steps: Array.from({ length: START_STEPS }, () => ({ pfmeaRows: START_ROWS, cpRows: START_ROWS })), macros: true };
-      boolIds.forEach((id) => (cfg[id] = $(id).checked));
-      cfg.inputColor = inputColor();
-      const out = PFDGenerator.buildWorkbook(cfg);
-      const ext = out.macros ? ".xlsm" : ".xlsx";
-      let name = ($("fileName").value || "PFD, PFMEA, CP").trim().replace(/[\\/:*?"<>|]+/g, "-");
-      name = name.replace(/\.xls[xm]$/i, "") + ext;
-      const blob = new Blob([out.bytes], {
-        type: out.macros ? "application/vnd.ms-excel.sheet.macroEnabled.12" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  // field builders
+  function field(label, path, o = {}) {
+    const v = getPath(path) || "";
+    const ph = o.ph ? ` placeholder="${esc(o.ph)}"` : "";
+    const ctl = o.area
+      ? `<textarea data-path="${path}" rows="${o.rows || 1}"${ph}>${esc(v)}</textarea>`
+      : `<input type="text" data-path="${path}" value="${esc(v)}"${ph}>`;
+    return `<label class="f${o.wide ? " wide" : ""}">${esc(label)}${ctl}</label>`;
+  }
+  const cellArea = (path) => `<textarea data-path="${path}" rows="1">${esc(getPath(path) || "")}</textarea>`;
+  const cellNum = (path) => {
+    const v = getPath(path) || "";
+    return `<input type="text" inputmode="numeric" class="num${badRating(v) ? " bad" : ""}" data-path="${path}" data-rating="1" value="${esc(v)}" title="Rating 1 to 10">`;
+  };
+  const rowActs = (addAct, delAct, args) =>
+    `<button class="icon" type="button" data-act="${addAct}" ${args} title="Insert a row below">+</button> ` +
+    `<button class="icon del" type="button" data-act="${delAct}" ${args} title="Delete this row">×</button>`;
+  function symChips(path) {
+    const on = new Set(getPath(path) || []);
+    return `<div class="syms">` + SYMBOLS.map(([k, label, inner]) =>
+      `<button type="button" class="sym${on.has(k) ? " on" : ""}" data-act="sym" data-path="${path}" data-key="${k}" title="${esc(label)}">${svg(inner)}<span>${esc(label)}</span></button>`
+    ).join("") + `</div>`;
+  }
+
+  // ------------------------------------------------------------- views
+  function viewDetails() {
+    const H = (k) => "header." + k;
+    return `
+    <p class="intro">These details appear in the title blocks of the sheets. Everything you type is kept in this browser, so you can
+      stop and come back at any time.</p>
+    <section class="card">
+      <h2>Part and customer</h2><p class="hint">Used on the PFD, PFMEA and Control Plan.</p>
+      <div class="grid">
+        ${field("Name of the customer", H("customer"))}
+        ${field("Part name / description", H("partName"))}
+        ${field("Customer part no. / Rev / Date", H("cusPartNo"), { ph: "e.g. P0009848/D/04-05-2026" })}
+        ${field("Microtech part no.", H("microtechPartNo"))}
+        ${field("Core team", H("coreTeam"), { area: true, wide: true })}
+        ${field("Enactment date", H("enactmentDate"))}
+        ${field("Prepared by", H("preparedBy"))}
+        ${field("Approved by", H("approvedBy"))}
+      </div>
+    </section>
+    <section class="card">
+      <h2>Process Flow Diagram (F/QA/33)</h2>
+      <div class="grid">
+        ${field("PFD no.", H("pfdNo"))}
+        ${field("Rev no.", H("pfdRevNo"))}
+        ${field("Rev date & details", H("pfdRevDate"), { wide: true, ph: "e.g. 20-08-2026 / Customer drawing revised" })}
+      </div>
+    </section>
+    <section class="card">
+      <h2>PFMEA (F/QA/34)</h2>
+      <div class="grid">
+        ${field("FMEA no.", H("fmeaNo"))}
+        ${field("Key contact", H("keyContact"))}
+        ${field("Model(s)", H("model"))}
+        ${field("Enactment date", H("fmeaEnactmentDate"), { ph: "Same as above if left empty" })}
+        ${field("Team members", H("teamMembers"), { area: true, wide: true, ph: "Same as the core team if left empty" })}
+      </div>
+    </section>
+    <p class="muted">The Control Plan's own details (stage, control plan no., key contact…) are on the <b>Control Plan</b> tab.</p>`;
+  }
+
+  function viewPFD() {
+    const steps = doc.steps.map((s, i) => {
+      const p = "steps." + i;
+      return `
+      <section class="card step" id="step-${s.id}">
+        <div class="step-head">
+          <span class="title">Process step</span>
+          <input type="text" class="no" data-path="${p}.no" value="${esc(s.no)}" placeholder="${(i + 1) * 10}" title="Step number (leave empty for automatic numbering)">
+          <span class="grow"></span>
+          <button class="icon" type="button" data-act="stepMove" data-i="${i}" data-d="-1" ${i === 0 ? "disabled" : ""} title="Move up">↑</button>
+          <button class="icon" type="button" data-act="stepMove" data-i="${i}" data-d="1" ${i === doc.steps.length - 1 ? "disabled" : ""} title="Move down">↓</button>
+          <button type="button" data-act="stepAdd" data-i="${i}">+ Insert step below</button>
+          <button class="icon del" type="button" data-act="stepDel" data-i="${i}" title="Delete this step">Delete</button>
+        </div>
+        <div class="grid g3">
+          ${field("Process description (operation / inspection / transportation / storage)", p + ".desc", { area: true, rows: 2 })}
+          ${field("Type of machine / facility", p + ".machine", { area: true, rows: 2 })}
+          ${field("Incoming sources of variation", p + ".variation", { area: true, rows: 2 })}
+        </div>
+        <div class="symlabel">Symbol(s) for this step</div>
+        ${symChips(p + ".symbols")}
+        <div class="grid g3" style="margin-top:12px">
+          ${field("Key product characteristics", p + ".productChar", { area: true, rows: 2 })}
+          ${field("Key process characteristics", p + ".processChar", { area: true, rows: 2 })}
+        </div>
+        <div class="sub">
+          <b>Moving to the next step</b>
+          <div class="grid g3">
+            ${field("Moving to", p + ".moveTo", { area: true, ph: "e.g. Moving to Milling & Drilling-2" })}
+            ${field("Moved by", p + ".moveBy", { ph: "e.g. Trolley, Truck" })}
+          </div>
+          <div class="symlabel">Symbol(s) for the move</div>
+          ${symChips(p + ".moveSymbols")}
+        </div>
+      </section>`;
+    }).join("");
+    return `<p class="intro">One card per process step, in order. The PFMEA and the Control Plan have their own lists of processes:
+      adding or deleting a step here does not change them.</p>
+      ${steps}<button class="add" type="button" data-act="stepAdd" data-i="${doc.steps.length - 1}">+ Add process step</button>`;
+  }
+
+  // Process number + name of a PFMEA or Control Plan process (`p` = its data path).
+  function stepHeader(s, i, p, extra = "") {
+    return `<div class="step-edit">
+        <label class="f">Process No.<input type="text" class="no" data-path="${p}.no" value="${esc(s.no)}" placeholder="${(i + 1) * 10}" title="Process number (leave empty for automatic numbering)"></label>
+        <label class="f grow">Process name / description<textarea data-path="${p}.desc" rows="1" placeholder="e.g. Raw Material Receiving & Inspection">${esc(s.desc)}</textarea></label>
+        ${extra}
+      </div>`;
+  }
+
+  // PFMEA: processes grouped into printed pages. A process starts a new page unless
+  // its "fmeaNewPage" is false (then it prints on the same page as the one before).
+  // A process can also continue on the next page: the row marked "newPage" starts a
+  // "continued" part with the same process number and name and continuing SL numbers.
+  function viewPFMEA() {
+    const heads = ["SL #", "Process function / Requirement", "Potential failure mode", "Potential effect(s) of failure", "SEV", "Class",
+      "Potential cause(s) / Mechanism(s) of failure", "OCC", "Current process controls – Prevention", "Current process controls – Detection",
+      "DET", "RPN", "Recommended action(s)", "Responsibility & target completion date", "Actions taken", "S", "O", "D", "RPN", ""];
+    const colgroup = `<colgroup><col><col class="w"><col class="w"><col class="w"><col><col style="width:60px"><col class="w"><col><col class="w"><col class="w"><col><col><col class="w"><col style="width:130px"><col style="width:130px"><col><col><col><col><col style="width:100px"></colgroup>`;
+
+    // parts: {i, rows:[j...], cont} in print order; pages: [[part...]]
+    const parts = [];
+    doc.fmeaProcs.forEach((s, i) => {
+      s.fmea.forEach((r, j) => {
+        if (j === 0 || r.newPage) parts.push({ i, rows: [], cont: j > 0 });
+        parts[parts.length - 1].rows.push(j);
       });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = name;
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-      st.textContent = `Downloaded “${name}”.`;
+    });
+    const pages = [];
+    parts.forEach((pt, n) => {
+      const s = doc.fmeaProcs[pt.i];
+      if (n === 0 || pt.cont || s.fmeaNewPage !== false) pages.push([]);
+      pages[pages.length - 1].push(pt);
+    });
+    const pageOf = new Map();
+    pages.forEach((pg, n) => pg.forEach((pt) => pageOf.set(pt, n + 1)));
+
+    const tableRows = (pt, sl) => pt.rows.map((j, k) => {
+      const s = doc.fmeaProcs[pt.i], r = s.fmea[j], p = `fmeaProcs.${pt.i}.fmea.${j}`;
+      const r1 = rpn(r.sev, r.occ, r.det), r2 = rpn(r.s, r.o, r.d);
+      const split = k > 0 ? ` <button class="icon" type="button" data-act="fmeaSplit" data-i="${pt.i}" data-j="${j}" title="Start a new page from this row (the process continues there)">⤓</button>` : "";
+      return `<tr>
+        <td class="sl"><input type="text" class="num sln" data-path="${p}.sl" value="${esc(r.sl || "")}" placeholder="${esc(sl[j])}" title="SL # (leave empty for automatic numbering)"></td>
+        <td>${cellArea(p + ".fn")}</td><td>${cellArea(p + ".mode")}</td><td>${cellArea(p + ".effect")}</td>
+        <td>${cellNum(p + ".sev")}</td><td>${cellArea(p + ".cls")}</td><td>${cellArea(p + ".cause")}</td>
+        <td>${cellNum(p + ".occ")}</td><td>${cellArea(p + ".prevention")}</td><td>${cellArea(p + ".detection")}</td>
+        <td>${cellNum(p + ".det")}</td><td class="rpn${r1 >= 100 ? " hi" : ""}" data-rpn="${p}|sev|occ|det">${r1}</td>
+        <td>${cellArea(p + ".action")}</td><td>${cellArea(p + ".resp")}</td><td>${cellArea(p + ".taken")}</td>
+        <td>${cellNum(p + ".s")}</td><td>${cellNum(p + ".o")}</td><td>${cellNum(p + ".d")}</td>
+        <td class="rpn${r2 >= 100 ? " hi" : ""}" data-rpn="${p}|s|o|d">${r2}</td>
+        <td class="acts">${rowActs("fmeaAdd", "fmeaDel", `data-i="${pt.i}" data-j="${j}"`)}${split}</td></tr>`;
+    }).join("");
+
+    const card = (pt) => {
+      const i = pt.i, s = doc.fmeaProcs[i], sl = PFDGenerator.slNumbers(s.fmea);
+      const lastRow = pt.rows[pt.rows.length - 1];
+      const isLastPart = lastRow === s.fmea.length - 1;
+      let head;
+      if (pt.cont) {
+        const from = pageOf.get(parts.find((q) => q.i === i && !q.cont));
+        head = `<div class="row card-tools">
+            <span class="contag">Continued from PFMEA page ${from}</span>
+            <span class="grow"></span>
+            <button class="icon" type="button" data-act="fmeaJoin" data-i="${i}" data-j="${pt.rows[0]}" title="Put these rows back on the previous page">Join with the previous page</button>
+          </div>
+          <div class="cont-title">Process ${esc(stepNo(s, i))} – ${esc((s.desc || "").trim() || "(no name yet)")}
+            <span class="muted">· the number and name cell runs on from the previous page; edit them in the first part</span></div>`;
+      } else {
+        // a process left without number and name whose SL does not start at 1 looks like a continuation
+        const looksCont = i > 0 && !(s.no || "").trim() && !(s.desc || "").trim() &&
+          (s.fmea[0].sl || "").trim() !== "" && (s.fmea[0].sl || "").trim() !== "1";
+        const prev = doc.fmeaProcs[i - 1];
+        const hint = looksCont ? `<div class="suggest">SL starts at ${esc(s.fmea[0].sl)} and the process has no number or name — is this the
+            continuation of process <b>${esc(stepNo(prev, i - 1))} – ${esc((prev.desc || "").trim() || "(no name)")}</b> from the previous page?
+            <button type="button" data-act="fmeaProcJoin" data-i="${i}">Yes, continue process ${esc(stepNo(prev, i - 1))} here</button></div>` : "";
+        head = `<div class="row card-tools">
+            ${i > 0 ? `<label class="check" style="margin:0"><input type="checkbox" data-path="fmeaProcs.${i}.fmeaNewPage"${s.fmeaNewPage !== false ? " checked" : ""}> Starts a new page</label>` : ""}
+            <span class="grow"></span>
+            <button class="icon del" type="button" data-act="fmeaProcDel" data-i="${i}">Delete process</button>
+          </div>${hint}${stepHeader(s, i, "fmeaProcs." + i)}`;
+      }
+      const buttons = `<div class="row" style="margin-top:10px">
+          <button class="add" type="button" data-act="fmeaAdd" data-i="${i}" data-j="${lastRow}">+ Add row</button>
+          ${isLastPart ? `<button class="add" type="button" data-act="fmeaContinue" data-i="${i}">+ Continue this process on a new page</button>` : ""}
+        </div>`;
+      return `<section class="card step${pt.cont ? " cont" : ""}">
+        ${head}
+        <div class="tw"><table class="t fmea">${colgroup}
+          <thead><tr>${heads.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead>
+          <tbody>${tableRows(pt, sl)}</tbody></table></div>
+        ${buttons}
+      </section>`;
+    };
+
+    const pagesHtml = pages.map((pg, n) => {
+      const last = pg[pg.length - 1];
+      const lastStep = doc.fmeaProcs[last.i];
+      const canAdd = last.rows[last.rows.length - 1] === lastStep.fmea.length - 1; // the page ends with the end of a process
+      const count = new Set(pg.map((pt) => pt.i)).size;
+      return `<div class="pfpage">
+        <div class="pfpage-head"><b>PFMEA page ${n + 1}</b><span class="muted">· ${count} process${count > 1 ? "es" : ""}${n === pages.length - 1 ? " · the revision history prints below" : ""}</span></div>
+        ${pg.map(card).join("")}
+        ${canAdd ? `<button class="add" type="button" data-act="fmeaProcAdd" data-i="${last.i}" data-newpage="0">+ Add process to page ${n + 1}</button>` : ""}
+      </div>`;
+    }).join("");
+    const revs = doc.revisions.map((r, j) => `<tr>
+      <td>${cellArea(`revisions.${j}.no`)}</td><td>${cellArea(`revisions.${j}.date`)}</td><td>${cellArea(`revisions.${j}.details`)}</td>
+      <td class="acts">${rowActs("revAdd", "revDel", `data-j="${j}"`)}</td></tr>`).join("");
+    return `<section class="card">
+        <h2>Pages and processes</h2>
+        <p class="hint" style="margin:0">Each grey box is one printed PFMEA page; it can hold one or more processes. Use
+          <b>+ Add process to page …</b> to put another process on the same page, or <b>+ Add new page</b> to start a new page.
+          The tick box <b>Starts a new page</b> moves a process to the page before or to a new page.
+          <b>+ Continue this process on a new page</b> (or ⤓ on a row) carries a long process over to the next page: the process
+          number and name stay one merged cell running across the page break (as in the format) and the SL numbers carry on. The PFMEA title block and column
+          headings repeat on every page. Ratings are whole numbers 1–10; RPN is calculated.</p>
+        <p class="hint" style="margin:8px 0 0">The PFMEA has its own list of processes — adding or deleting here does not change the
+          Process Flow or the Control Plan.
+          <button type="button" data-act="copyNames" data-to="fmea">Copy process numbers and names from the Process Flow</button></p>
+      </section>
+      ${pagesHtml}
+      <div class="row" style="margin-bottom:18px">
+        <button class="add" type="button" data-act="fmeaProcAdd" data-i="${doc.fmeaProcs.length - 1}" data-newpage="1">+ Add new page</button>
+      </div>
+      <section class="card"><h2>Revision history</h2>
+        <div class="tw"><table class="t"><colgroup><col style="width:140px"><col style="width:160px"><col><col style="width:72px"></colgroup>
+        <thead><tr><th>Revision no.</th><th>Revision date</th><th>Revision details</th><th></th></tr></thead><tbody>${revs}</tbody></table></div>
+        <div class="row" style="margin-top:10px"><button class="add" type="button" data-act="revAdd" data-j="${doc.revisions.length - 1}">+ Add revision</button></div>
+      </section>`;
+  }
+
+  const cpName = (k) => (k === 0 ? "CONTROL PLAN" : "CONTROL PLAN " + (k + 1));
+
+  function viewCP() {
+    if (cpIndex >= doc.controlPlans.length) cpIndex = 0;
+    const k = cpIndex, cp = doc.controlPlans[k], P = "controlPlans." + k;
+    const pick = doc.controlPlans.map((c, i) =>
+      `<button type="button" class="${i === k ? "on" : ""}" data-act="cpPick" data-k="${i}">${cpName(i)}</button>`).join("") +
+      `<button class="add" type="button" data-act="cpAdd">+ Add another control plan</button>` +
+      (doc.controlPlans.length > 1 ? `<span class="grow"></span><button class="icon del" type="button" data-act="cpDel" data-k="${k}">Delete ${cpName(k)}</button>` : "");
+    const stage = cp.stageList.map((st, n) => `<div class="stage">
+        <input type="checkbox" data-path="${P}.stageList.${n}.on"${st.on ? " checked" : ""} title="Tick to mark this stage">
+        <input type="text" data-path="${P}.stageList.${n}.label" value="${esc(st.label)}" placeholder="Stage name">
+        <button class="icon del" type="button" data-act="stageDel" data-n="${n}" title="Remove this stage">×</button>
+      </div>`).join("") + `<button class="add" type="button" data-act="stageAdd">+ Add stage</button>`;
+    const heads = ["SL #", "Product characteristics", "Spl. char. class", "Product / process specification / tolerance",
+      "Methods – evaluation / measurement technique", "Least count", "Poka-yoke (mistake proofing)", ""];
+    const sections = cp.procs.map((d, i) => {
+      const p = `${P}.procs.${i}`;
+      const rows = d.rows.map((r, j) => `<tr>
+        <td class="sl">${j + 1}</td><td>${cellArea(`${p}.rows.${j}.productChar`)}</td><td>${cellArea(`${p}.rows.${j}.cls`)}</td>
+        <td>${cellArea(`${p}.rows.${j}.spec`)}</td><td>${cellArea(`${p}.rows.${j}.method`)}</td><td>${cellArea(`${p}.rows.${j}.lc`)}</td>
+        <td>${cellArea(`${p}.rows.${j}.poka`)}</td>
+        <td class="acts">${rowActs("cpRowAdd", "cpRowDel", `data-i="${i}" data-j="${j}"`)}</td></tr>`).join("");
+      return `<section class="card step" id="cpstep-${d.id}">
+        <div class="row card-tools">
+          <span class="grow"></span>
+          <button type="button" data-act="cpProcAdd" data-i="${i}">+ Insert process below</button>
+          <button class="icon del" type="button" data-act="cpProcDel" data-i="${i}" title="Delete this process">Delete process</button>
+        </div>
+        ${stepHeader(d, i, p, `<label class="f grow">Machine, device, jig, tools<textarea data-path="${p}.machine" rows="1">${esc(d.machine)}</textarea></label>`)}
+        <p class="hint" style="margin:4px 0 8px">These four boxes apply to <b>all rows of this process</b> — in the Control Plan they are
+          one merged cell next to the rows (Sample size / freq, Control method, Resp, Reaction plan).</p>
+        <div class="grid">
+          ${field("Sample size / frequency", p + ".sample", { area: true })}
+          ${field("Control method", p + ".control", { area: true })}
+          ${field("Responsibility", p + ".resp", { area: true })}
+          ${field("Reaction plan", p + ".reaction", { area: true })}
+        </div>
+        <div class="tw"><table class="t cpt"><colgroup><col><col><col style="width:90px"><col><col><col style="width:110px"><col><col></colgroup>
+          <thead><tr>${heads.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>
+        <div class="row" style="margin-top:10px"><button class="add" type="button" data-act="cpRowAdd" data-i="${i}" data-j="${d.rows.length - 1}">+ Add row</button></div>
+      </section>`;
+    }).join("") + `<div class="row" style="margin-bottom:16px"><button class="add" type="button" data-act="cpProcAdd" data-i="${cp.procs.length - 1}">+ Add process</button></div>`;
+    const amends = cp.amendments.map((a, j) => `<tr>
+      <td>${cellArea(`${P}.amendments.${j}.rev`)}</td><td>${cellArea(`${P}.amendments.${j}.desc`)}</td>
+      <td>${cellArea(`${P}.amendments.${j}.date`)}</td><td>${cellArea(`${P}.amendments.${j}.ecn`)}</td>
+      <td class="acts">${rowActs("amAdd", "amDel", `data-j="${j}"`)}</td></tr>`).join("");
+    return `
+      <div class="cp-pick">${pick}</div>
+      <section class="card">
+        <h2>${cpName(k)} – details</h2>
+        <p class="hint">Part name, part numbers, customer and prepared / approved by come from <b>Document details</b>.
+          This Control Plan has its own list of processes — adding or deleting here does not change the Process Flow, the PFMEA
+          or the other Control Plans.
+          <button type="button" data-act="copyNames" data-to="cp">Copy process numbers, names and machines from the Process Flow</button></p>
+        <fieldset class="f" style="margin-bottom:12px"><span>Stage <span class="muted" style="font-weight:400">(tick one or more; the names can be changed)</span></span><div class="stages">${stage}</div></fieldset>
+        <div class="grid">
+          ${field("Control plan no.", P + ".cpNo")}
+          ${field("Key contact", P + ".keyContact")}
+          ${field("Controlled by", P + ".controlledBy")}
+          ${field("Supplier", P + ".supplier")}
+          ${field("Core team", P + ".coreTeam", { area: true, wide: true, ph: "Same as the core team in Document details if left empty" })}
+        </div>
+      </section>
+      ${sections}
+      <section class="card"><h2>Amendment history</h2>
+        <div class="tw"><table class="t"><colgroup><col style="width:110px"><col><col style="width:150px"><col style="width:170px"><col style="width:72px"></colgroup>
+        <thead><tr><th>Rev #</th><th>Description of change</th><th>Eff. date</th><th>ECN / Ref no.</th><th></th></tr></thead><tbody>${amends}</tbody></table></div>
+        <div class="row" style="margin-top:10px"><button class="add" type="button" data-act="amAdd" data-j="${cp.amendments.length - 1}">+ Add amendment</button></div>
+      </section>
+      <section class="card"><h2>Note</h2>
+        ${field("Printed at the bottom of the Control Plan", P + ".note", { area: true, wide: true })}
+      </section>`;
+  }
+
+  function viewFile() {
+    return `
+      <section class="card">
+        <h2>Save or open a project</h2>
+        <p class="hint">Your work is kept in this browser automatically. To continue on another PC, or to keep a copy for a later
+          revision, save it as a project file and open it here again.</p>
+        <div class="row">
+          <button type="button" data-act="projSave">Save project file</button>
+          <button type="button" data-act="projOpen">Open project file…</button>
+          <input type="file" id="projFile" accept=".json,application/json" hidden>
+          <span class="grow"></span>
+          <button class="icon del" type="button" data-act="projNew">Start a new, empty document</button>
+        </div>
+      </section>
+      <section class="card">
+        <details class="more">
+          <summary>Already have an edited Excel file? Make its PDF</summary>
+          <p class="hint" style="margin-top:8px">For workbooks filled in directly in Excel. Each sheet becomes one page of the document
+            (PFD = page 1, PFMEA = page 2, Control Plan = page 3, …) and every page break in Excel gives one PDF page.</p>
+          <div class="row">
+            <label class="drop" id="drop">
+              <input type="file" id="pdfFile" accept=".xlsx,.xlsm">
+              <span class="ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="M9 15l3-3 3 3"/></svg></span>
+              <span class="txt"><span class="main" id="dropMain">Choose the edited workbook</span><span class="sub2" id="dropSub">or drag the .xlsm / .xlsx file here</span></span>
+              <span class="pick" id="dropPick">Browse…</span>
+            </label>
+            <button class="primary" id="makePdf" type="button" data-act="uploadPdf">Make PDF</button>
+          </div>
+        </details>
+      </section>`;
+  }
+
+  const VIEWS = { details: viewDetails, pfd: viewPFD, pfmea: viewPFMEA, cp: viewCP, file: viewFile };
+
+  function render(keepScroll = true) {
+    const y = window.scrollY;
+    $("view").innerHTML = VIEWS[tab]();
+    document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
+    document.querySelectorAll("#view textarea").forEach(grow);
+    if (tab === "file") wireUpload();
+    if (keepScroll) window.scrollTo(0, y);
+  }
+  function grow(t) {
+    t.style.height = "auto";
+    t.style.height = t.scrollHeight + 2 + "px";
+  }
+
+  // -------------------------------------------------------------- editing
+  function onEdit(e) {
+    const el = e.target, path = el.dataset && el.dataset.path;
+    if (!path) return;
+    if (el.type === "radio" && !el.checked) return;
+    if (el.type === "checkbox") {
+      setPath(path, el.checked);
+      save();
+      if (e.type === "change") render();
+      return;
+    }
+    setPath(path, el.value);
+    if (el.tagName === "TEXTAREA") grow(el);
+    if (el.dataset.rating) {
+      el.classList.toggle("bad", badRating(el.value));
+      const rowPath = path.slice(0, path.lastIndexOf("."));
+      document.querySelectorAll(`[data-rpn^="${rowPath}|"]`).forEach((td) => {
+        const [p, a, b, c] = td.dataset.rpn.split("|");
+        const row = getPath(p) || {};
+        const v = rpn(row[a], row[b], row[c]);
+        td.textContent = v;
+        td.classList.toggle("hi", v >= 100);
+      });
+    }
+    save();
+  }
+  document.addEventListener("input", onEdit);
+  document.addEventListener("change", onEdit);
+
+  // After adding a process: scroll to its card and put the cursor in it.
+  const focusCard = (id, index) => () => {
+    const el = (id && $(id)) || [...document.querySelectorAll("#view .step:not(.cont)")][index];
+    if (el) { el.scrollIntoView({ block: "center" }); (el.querySelector("textarea") || el.querySelector("input")).focus(); }
+  };
+
+  const ACTIONS = {
+    sym(d) {
+      const list = (getPath(d.path) || []).slice();
+      const i = list.indexOf(d.key);
+      if (i >= 0) list.splice(i, 1); else list.push(d.key);
+      setPath(d.path, list);
+    },
+    // Process Flow steps
+    stepAdd(d) {
+      const s = newStep();
+      doc.steps.splice(+d.i + 1, 0, s);
+      return focusCard("step-" + s.id);
+    },
+    stepDel(d) {
+      const i = +d.i, s = doc.steps[i];
+      if (doc.steps.length === 1) { alert("The Process Flow needs at least one step."); return false; }
+      if (hasText(Object.assign({}, s, { id: "", symbols: [], moveSymbols: [] })) &&
+        !confirm(`Delete step ${stepNo(s, i)} from the Process Flow? (The PFMEA and Control Plan are not changed.)`)) return false;
+      doc.steps.splice(i, 1);
+    },
+    stepMove(d) {
+      const i = +d.i, j = i + +d.d;
+      if (j < 0 || j >= doc.steps.length) return false;
+      [doc.steps[i], doc.steps[j]] = [doc.steps[j], doc.steps[i]];
+    },
+    // PFMEA processes
+    fmeaProcAdd(d) {
+      const p = newFmeaProc();
+      if (d.newpage === "0") p.fmeaNewPage = false;   // same PFMEA page as the process before
+      if (d.newpage === "1") p.fmeaNewPage = true;
+      doc.fmeaProcs.splice(+d.i + 1, 0, p);
+      return focusCard(null, doc.fmeaProcs.indexOf(p));
+    },
+    fmeaProcDel(d) {
+      const i = +d.i, p = doc.fmeaProcs[i];
+      if (doc.fmeaProcs.length === 1) { alert("The PFMEA needs at least one process."); return false; }
+      if (hasText({ a: p.no, b: p.desc, c: p.fmea.map((r) => Object.assign({}, r, { newPage: "" })) }) &&
+        !confirm(`Delete process ${stepNo(p, i)} and its rows from the PFMEA? (The Process Flow and Control Plan are not changed.)`)) return false;
+      doc.fmeaProcs.splice(i, 1);
+    },
+    fmeaAdd(d) { doc.fmeaProcs[+d.i].fmea.splice(+d.j + 1, 0, {}); },
+    fmeaDel(d) {
+      const rows = doc.fmeaProcs[+d.i].fmea, j = +d.j;
+      if (hasText(Object.assign({}, rows[j], { newPage: "" })) && !confirm("Delete this PFMEA row?")) return false;
+      // keep the page break when the first row of a continued part is deleted
+      if (rows[j].newPage && rows[j + 1] && !rows[j + 1].newPage) rows[j + 1].newPage = true;
+      rows.splice(j, 1);
+      if (!rows.length) rows.push({});
+      delete rows[0].newPage;
+    },
+    fmeaContinue(d) {
+      doc.fmeaProcs[+d.i].fmea.push({ newPage: true });
+      return () => { const c = [...document.querySelectorAll("#view .step.cont")].pop(); if (c) c.scrollIntoView({ block: "center" }); };
+    },
+    fmeaSplit(d) { doc.fmeaProcs[+d.i].fmea[+d.j].newPage = true; },
+    fmeaJoin(d) { delete doc.fmeaProcs[+d.i].fmea[+d.j].newPage; },
+    // A nameless process whose SL does not start at 1: move its rows into the process before, on a new page.
+    fmeaProcJoin(d) {
+      const i = +d.i, p = doc.fmeaProcs[i], prev = doc.fmeaProcs[i - 1];
+      const rows = p.fmea.map((r) => Object.assign({}, r));
+      rows[0].newPage = true;
+      prev.fmea.push(...rows);
+      doc.fmeaProcs.splice(i, 1);
+    },
+    // Control Plan processes (of the Control Plan shown)
+    cpProcAdd(d) {
+      const procs = doc.controlPlans[cpIndex].procs, p = newCpProc();
+      procs.splice(+d.i + 1, 0, p);
+      return focusCard("cpstep-" + p.id);
+    },
+    cpProcDel(d) {
+      const procs = doc.controlPlans[cpIndex].procs, i = +d.i, p = procs[i];
+      if (procs.length === 1) { alert("The Control Plan needs at least one process."); return false; }
+      if (hasText(Object.assign({}, p, { id: "" })) &&
+        !confirm(`Delete process ${stepNo(p, i)} from ${cpName(cpIndex)}? (The Process Flow, PFMEA and other Control Plans are not changed.)`)) return false;
+      procs.splice(i, 1);
+    },
+    // Fill empty process numbers / names (and machines) from the Process Flow; adds processes if there are fewer.
+    copyNames(d) {
+      const list = d.to === "fmea" ? doc.fmeaProcs : doc.controlPlans[cpIndex].procs;
+      const make = d.to === "fmea" ? newFmeaProc : newCpProc;
+      let filled = 0;
+      doc.steps.forEach((st, i) => {
+        if (!list[i]) list.push(make());
+        const p = list[i];
+        if (!(p.no || "").trim() && !(p.desc || "").trim() && ((st.no || "").trim() || (st.desc || "").trim())) {
+          p.no = st.no || "";
+          p.desc = st.desc || "";
+          filled++;
+        }
+        if (d.to === "cp" && !(p.machine || "").trim()) p.machine = st.machine || "";
+      });
+      status(filled ? `Copied ${filled} process name${filled > 1 ? "s" : ""} from the Process Flow (processes that already had a name were left as they are).`
+        : "Every process already has a number or name, so nothing was copied.", "ok");
+    },
+    revAdd(d) { doc.revisions.splice(+d.j + 1, 0, {}); },
+    revDel(d) {
+      if (hasText(doc.revisions[+d.j]) && !confirm("Delete this revision?")) return false;
+      doc.revisions.splice(+d.j, 1);
+      if (!doc.revisions.length) doc.revisions.push({});
+    },
+    cpPick(d) { cpIndex = +d.k; },
+    stageAdd() { doc.controlPlans[cpIndex].stageList.push({ label: "", on: false }); },
+    stageDel(d) {
+      const list = doc.controlPlans[cpIndex].stageList;
+      if (list.length === 1) { alert("Keep at least one stage."); return false; }
+      list.splice(+d.n, 1);
+    },
+    cpAdd() {
+      const c = newCp(), first = doc.controlPlans[0];
+      ["keyContact", "controlledBy", "supplier", "coreTeam", "note"].forEach((k) => (c[k] = first[k]));
+      c.stageList = first.stageList.map((st) => ({ label: st.label, on: st.on }));
+      c.procs = first.procs.map((p) => Object.assign(newCpProc(), { no: p.no, desc: p.desc, machine: p.machine }));
+      doc.controlPlans.push(c);
+      cpIndex = doc.controlPlans.length - 1;
+    },
+    cpDel(d) {
+      if (!confirm(`Delete ${cpName(+d.k)} and everything in it?`)) return false;
+      doc.controlPlans.splice(+d.k, 1);
+      cpIndex = 0;
+    },
+    cpRowAdd(d) { doc.controlPlans[cpIndex].procs[+d.i].rows.splice(+d.j + 1, 0, {}); },
+    cpRowDel(d) {
+      const rows = doc.controlPlans[cpIndex].procs[+d.i].rows, j = +d.j;
+      if (hasText(rows[j]) && !confirm("Delete this Control Plan row?")) return false;
+      rows.splice(j, 1);
+      if (!rows.length) rows.push({});
+    },
+    amAdd(d) { doc.controlPlans[cpIndex].amendments.splice(+d.j + 1, 0, {}); },
+    amDel(d) {
+      const a = doc.controlPlans[cpIndex].amendments, j = +d.j;
+      if (hasText(a[j]) && !confirm("Delete this amendment?")) return false;
+      a.splice(j, 1);
+      if (!a.length) a.push({});
+    },
+    projSave() {
+      const blob = new Blob([JSON.stringify({ app: "pfd-pfmea-cp", version: 1, doc }, null, 1)], { type: "application/json" });
+      download(blob, baseName() + ".pfd.json");
+      status("Saved the project file “" + baseName() + ".pfd.json”.", "ok");
+      return false;
+    },
+    projOpen() { $("projFile").click(); return false; },
+    projNew() {
+      if (!confirm("Clear everything and start a new, empty document? Save a project file first if you want to keep this one.")) return false;
+      doc = newDoc();
+      cpIndex = 0;
+    },
+    uploadPdf() { uploadPdf(); return false; },
+  };
+
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-tab]");
+    if (t) {
+      tab = t.dataset.tab;
+      savePrefs();
+      render(false);
+      window.scrollTo(0, 0);
+      return;
+    }
+    const b = e.target.closest("[data-act]");
+    if (!b || !ACTIONS[b.dataset.act]) return;
+    const after = ACTIONS[b.dataset.act](b.dataset);
+    if (after === false) return;
+    save();
+    render();
+    if (typeof after === "function") after();
+  });
+
+  document.addEventListener("change", (e) => {
+    if (e.target.id !== "projFile" || !e.target.files[0]) return;
+    const f = e.target.files[0];
+    f.text().then((txt) => {
+      const data = JSON.parse(txt);
+      const d = data && data.doc ? data.doc : data;
+      if (!d || !Array.isArray(d.steps)) throw new Error("this is not a project file from this website");
+      doc = fix(d);
+      cpIndex = 0;
+      save();
+      render(false);
+      status("Opened “" + f.name + "”.", "ok");
+    }).catch((err) => status("Could not open the project file: " + err.message, "err"));
+  });
+
+  // ---------------------------------------------------------- downloads
+  function status(msg, cls) {
+    const st = $("status");
+    st.className = "status" + (cls ? " " + cls : "");
+    st.textContent = msg;
+  }
+  const baseName = () =>
+    ($("fileName").value || "").trim().replace(/[\\/:*?"<>|]+/g, "-").replace(/\.(xlsx|xlsm|pdf)$/i, "") || "PFD, PFMEA, CP";
+  function download(blob, name) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+  function checkRatings() {
+    const bad = [];
+    doc.fmeaProcs.forEach((s, i) => s.fmea.forEach((r, j) => ["sev", "occ", "det", "s", "o", "d"].forEach((k) => {
+      if (badRating(r[k])) bad.push(`process ${stepNo(s, i)} row ${j + 1}`);
+    })));
+    const list = [...new Set(bad)];
+    if (list.length && !confirm(`Some PFMEA ratings are not whole numbers from 1 to 10 (${list.slice(0, 4).join(", ")}${list.length > 4 ? ", …" : ""}). Continue anyway?`)) return false;
+    return true;
+  }
+  const xlsxBlob = () => new Blob([PFDGenerator.buildWorkbook({ doc }).bytes], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+
+  $("dlExcel").addEventListener("click", () => {
+    if (!checkRatings()) return;
+    try {
+      download(xlsxBlob(), baseName() + ".xlsx");
+      status("Downloaded “" + baseName() + ".xlsx”.", "ok");
     } catch (err) {
-      st.className = "status err";
-      st.textContent = "Could not build the file: " + err.message;
+      status("Could not build the Excel file: " + err.message, "err");
       console.error(err);
     }
   });
 
-  // Upload an edited workbook; server.py converts it with Excel and returns the PDF.
-  $("makePdf").addEventListener("click", async () => {
-    const st = $("pdfStatus"), btn = $("makePdf");
-    const file = $("pdfFile").files[0];
-    st.className = "status";
+  async function toPdf(blob, name, btn) {
     if (location.protocol === "file:") {
-      st.className = "status err";
-      st.textContent = "PDF export needs the local server: run “python server.py” in this folder and open http://localhost:8090.";
+      status("PDF needs the local server: run “python server.py” in the PFD folder and open http://localhost:8090.", "err");
       return;
     }
-    if (!file) { st.className = "status err"; st.textContent = "Choose the edited Excel file first."; return; }
-    if (!/\.xls[xm]$/i.test(file.name)) { st.className = "status err"; st.textContent = "Choose an .xlsx or .xlsm file."; return; }
     btn.disabled = true;
-    st.textContent = "Making the PDF in Excel… this can take up to a minute.";
+    status("Making the PDF in Excel… this can take up to a minute.");
     try {
       const res = await fetch("/api/pdf", {
         method: "POST",
-        headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(file.name) },
-        body: file,
+        headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(name) },
+        body: blob,
       });
       if (!res.ok) {
         const text = await res.text();
-        // Another server (e.g. "python -m http.server") cannot accept uploads.
         if (res.status === 501 || res.status === 405 || /<html/i.test(text))
-          throw new Error("this page is not running from the PDF server. Close the current server window, run " +
-            "“python server.py” in the PFD folder and open the address it shows (http://localhost:8090).");
+          throw new Error("this page is not running from the PDF server. Close the current server window, run “python server.py” in the PFD folder and open the address it shows (http://localhost:8090).");
         throw new Error(text || res.statusText);
       }
-      const blob = await res.blob();
-      const name = decodeURIComponent(res.headers.get("X-File-Name") || "") || file.name.replace(/\.xls[xm]$/i, "") + ".pdf";
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = name;
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-      st.textContent = `Downloaded “${name}”.`;
+      const pdfName = decodeURIComponent(res.headers.get("X-File-Name") || "") || name.replace(/\.xls[xm]$/i, "") + ".pdf";
+      download(await res.blob(), pdfName);
+      status("Downloaded “" + pdfName + "”.", "ok");
     } catch (err) {
-      st.className = "status err";
-      st.textContent = "Could not make the PDF: " + err.message;
+      status("Could not make the PDF: " + err.message, "err");
     } finally {
       btn.disabled = false;
     }
+  }
+  $("dlPdf").addEventListener("click", () => {
+    if (!checkRatings()) return;
+    let blob;
+    try { blob = xlsxBlob(); } catch (err) { status("Could not build the document: " + err.message, "err"); return; }
+    toPdf(blob, baseName() + ".xlsx", $("dlPdf"));
   });
 
-  load();
+  // Upload an Excel file edited outside the website.
+  function wireUpload() {
+    const drop = $("drop"), input = $("pdfFile");
+    const show = () => {
+      const f = input.files[0];
+      drop.classList.toggle("has-file", !!f);
+      $("dropMain").textContent = f ? f.name : "Choose the edited workbook";
+      $("dropSub").textContent = f ? (f.size / 1024 / 1024).toFixed(2) + " MB · ready to convert" : "or drag the .xlsm / .xlsx file here";
+      $("dropPick").textContent = f ? "Change…" : "Browse…";
+    };
+    input.addEventListener("change", show);
+    ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+    ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+    drop.addEventListener("drop", (e) => { if (e.dataTransfer.files.length) { input.files = e.dataTransfer.files; show(); } });
+  }
+  function uploadPdf() {
+    const f = $("pdfFile").files[0];
+    if (!f) return status("Choose the edited Excel file first.", "err");
+    if (!/\.xls[xm]$/i.test(f.name)) return status("Choose an .xlsx or .xlsm file.", "err");
+    toPdf(f, f.name, $("makePdf"));
+  }
+
+  // ---------------------------------------------------------------- start
+  const img = Object.keys(TEMPLATE.images)[0];
+  if (img) $("logo").src = "data:image/jpeg;base64," + TEMPLATE.images[img];
+  if (prefs.fileName) $("fileName").value = prefs.fileName;
+  $("fileName").addEventListener("change", savePrefs);
+  render(false);
 })();
 </script>
 </body>
