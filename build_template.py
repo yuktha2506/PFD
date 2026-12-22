@@ -1,3 +1,18 @@
+r"""
+Extracts the fixed (non-red) formatting from "FORMAT PFD,FMEA,CP.xlsx" into
+template-data.js, which the website (index.html) uses to build the Excel file.
+
+It also packs the Excel macros (vba\PFDTools.bas, vba\ThisWorkbook.txt) into a
+VBA project with vba_project.py; no Excel needed.
+
+Run this again if the format workbook changes (new logo, document number,
+header wording, column widths, ...) or after editing the macro files:
+
+    python build_template.py
+
+Red-filled cells in the format are treated as "user input" cells: their
+formatting is kept, their contents are dropped.
+"""
 import base64
 import json
 import re
@@ -9,7 +24,7 @@ HERE = Path(__file__).resolve().parent
 SRC = HERE / "FORMAT PFD,FMEA,CP.xlsx"
 OUT = HERE / "template-data.js"
 
-RED_FILLS = None  # filled in from styles.xml
+RED_FILLS = None
 
 
 def col_to_num(col):
