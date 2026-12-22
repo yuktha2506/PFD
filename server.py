@@ -1,13 +1,13 @@
 """
 Local web server for the PFD / PFMEA / Control Plan generator.
 
-    python server.py            -> http://localhost:8000
-    python server.py 8080       -> another port
+    python server.py            -> http://localhost:8090
+    python server.py 8100       -> another port
 
 Serves the website and turns an uploaded, edited workbook into a customer PDF
 with Excel on this PC (export_pdf.ps1). Needs Windows with Microsoft Excel.
-Other PCs on the network can use http://<this-PC's-IP>:8000.
-Only standard Python is used; nothing to install.
+Other PCs on the network can use http://<this-PC's-IP>:8090.
+Uses standard Python; pymupdf (already installed here) joins the per-sheet PDFs.
 """
 import os
 import re
@@ -151,8 +151,11 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def main():
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
-    httpd = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8090
+    try:
+        httpd = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    except OSError:
+        sys.exit(f"Port {port} is already in use. Close the other program or run: python server.py <another port>")
     try:
         ip = socket.gethostbyname(socket.gethostname())
     except OSError:
