@@ -99,9 +99,9 @@ Fail:
     ShowError "Could not delete the step: " & Err.Description
 End Sub
 
-' New sheet in the Control Plan format, placed after `after` (or at the end).
-Public Function NewControlPlan(Optional after As Object = Nothing) As Worksheet
-    Dim wb As Workbook, t As Worksheet, ns As Worksheet, prevEvents As Boolean
+' New sheet in the Control Plan format, always added as the last tab.
+Public Function NewControlPlan(Optional ByVal blankSheet As Object = Nothing) As Worksheet
+    Dim wb As Workbook, t As Worksheet, ns As Worksheet, prevEvents As Boolean, lastSh As Object
     Set wb = ThisWorkbook
     On Error Resume Next
     Set t = wb.Worksheets(TEMPLATE_NAME)
@@ -110,13 +110,15 @@ Public Function NewControlPlan(Optional after As Object = Nothing) As Worksheet
         MsgBox "The Control Plan template sheet is missing from this workbook.", vbExclamation, "PFD Tools"
         Exit Function
     End If
-    If after Is Nothing Then Set after = wb.Sheets(wb.Sheets.Count)
+    ' Always add the new Control Plan as the last tab, whichever tab was
+    ' active (the blank sheet Excel just inserted is ignored).
+    Set lastSh = LastVisibleSheet(wb, blankSheet)
     prevEvents = Application.EnableEvents
     Application.EnableEvents = False
     Application.ScreenUpdating = False
     t.Visible = xlSheetVisible
-    t.Copy after:=after
-    Set ns = wb.Sheets(after.Index + 1)
+    t.Copy after:=lastSh
+    Set ns = wb.Sheets(lastSh.Index + 1)
     t.Visible = xlSheetVeryHidden
     ns.Name = UniqueName(wb, CP_NAME)
     ns.Activate
@@ -124,6 +126,20 @@ Public Function NewControlPlan(Optional after As Object = Nothing) As Worksheet
     Application.ScreenUpdating = True
     Application.EnableEvents = prevEvents
     Set NewControlPlan = ns
+End Function
+
+Private Function LastVisibleSheet(wb As Workbook, skip As Object) As Object
+    Dim i As Long
+    For i = wb.Sheets.Count To 1 Step -1
+        If wb.Sheets(i).Visible = xlSheetVisible Then
+            If skip Is Nothing Then
+                Set LastVisibleSheet = wb.Sheets(i): Exit Function
+            ElseIf Not wb.Sheets(i) Is skip Then
+                Set LastVisibleSheet = wb.Sheets(i): Exit Function
+            End If
+        End If
+    Next i
+    Set LastVisibleSheet = wb.Sheets(wb.Sheets.Count)
 End Function
 
 ' ------------------------------------------------------------ row actions
