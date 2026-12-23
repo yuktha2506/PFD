@@ -549,7 +549,9 @@
           The tick box <b>Starts a new page</b> moves a process to the page before or to a new page.
           <b>+ Continue this process on a new page</b> (or ⤓ on a row) carries a long process over to the next page: the process
           number and name stay one merged cell running across the page break (as in the format) and the SL numbers carry on. The PFMEA title block and column
-          headings repeat on every page. Ratings are whole numbers 1–10; RPN is calculated.</p>
+          headings repeat on every page. Ratings are whole numbers 1–10; RPN is calculated.
+          If a row's <b>Process function / Requirement</b> is the same as in a row already filled in, its empty boxes are
+          filled from that row when you leave the box — change them as needed.</p>
         <p class="hint" style="margin:8px 0 0">The PFMEA has its own list of processes — adding or deleting here does not change the
           Process Flow or the Control Plan. A process linked to a Process Flow step (<b>Same as Process Flow step</b>) keeps the same
           number and name in both: change them in either place. A process carried over several pages can be linked to the same step.
@@ -621,6 +623,8 @@
           This Control Plan has its own list of processes — adding or deleting here does not change the Process Flow, the PFMEA
           or the other Control Plans.
           <button type="button" data-act="copyNames" data-to="cp">Copy process numbers, names and machines from the Process Flow</button></p>
+        <p class="hint">If a row's <b>Methods – evaluation / measurement technique</b> is the same as in another row, its empty
+          <b>Least count</b> is filled from that row when you leave the box — change it as needed.</p>
         <fieldset class="f" style="margin-bottom:12px"><span>Stage <span class="muted" style="font-weight:400">(tick one or more; the names can be changed)</span></span><div class="stages">${stage}</div></fieldset>
         <div class="grid">
           ${field("Control plan no.", P + ".cpNo")}
@@ -744,8 +748,60 @@
     save();
     return true;
   }
+  // Auto-fill: a PFMEA row whose "Process function / Requirement" is the same as another row's
+  // gets that row's other columns; a Control Plan row whose "Methods – evaluation / measurement
+  // technique" is the same as another row's gets its least count. Only empty boxes are filled,
+  // and everything filled stays editable. Runs when the user leaves the box.
+  const FMEA_COPY = ["mode", "effect", "sev", "cls", "cause", "occ", "prevention", "detection", "det",
+    "action", "resp", "taken", "s", "o", "d"];
+  const sameText = (a, b) => String(a || "").trim().replace(/\s+/g, " ").toLowerCase() === String(b || "").trim().replace(/\s+/g, " ").toLowerCase();
+  const filled = (v) => String(v == null ? "" : v).trim() !== "";
+  function autoFill(path) {
+    let rows = [], self, key, fields;
+    let m = /^fmeaProcs\.(\d+)\.fmea\.(\d+)\.fn$/.exec(path);
+    if (m) {
+      doc.fmeaProcs.forEach((p, i) => p.fmea.forEach((r, j) => rows.push({ r, p: `fmeaProcs.${i}.fmea.${j}` })));
+      self = doc.fmeaProcs[+m[1]].fmea[+m[2]];
+      key = "fn";
+      fields = FMEA_COPY;
+    } else if ((m = /^(controlPlans\.\d+)\.procs\.(\d+)\.rows\.(\d+)\.method$/.exec(path))) {
+      doc.controlPlans.forEach((c, k) => c.procs.forEach((d, i) => d.rows.forEach((r, j) =>
+        rows.push({ r, p: `controlPlans.${k}.procs.${i}.rows.${j}` }))));
+      self = getPath(path.slice(0, path.lastIndexOf(".")));
+      key = "method";
+      fields = ["lc"];
+    } else return;
+    if (!filled(self[key]) || !fields.some((f) => !filled(self[f]))) return;
+    // the nearest row above with the same text (and something to copy), else the nearest below
+    const at = rows.findIndex((x) => x.r === self);
+    const match = (x) => x.r !== self && sameText(x.r[key], self[key]) && fields.some((f) => filled(x.r[f]));
+    const src = rows.slice(0, at).reverse().find(match) || rows.slice(at + 1).find(match);
+    if (!src) return;
+    const selfPath = rows[at].p;
+    fields.forEach((f) => {
+      if (filled(self[f]) || !filled(src.r[f])) return;
+      self[f] = src.r[f];
+      const box = document.querySelector(`[data-path="${selfPath}.${f}"]`);
+      if (box) {
+        box.value = src.r[f];
+        if (box.tagName === "TEXTAREA") grow(box);
+        if (box.dataset.rating) box.classList.toggle("bad", badRating(box.value));
+      }
+    });
+    document.querySelectorAll(`[data-rpn^="${selfPath}|"]`).forEach((td) => {
+      const [, a, b, c] = td.dataset.rpn.split("|");
+      const v = rpn(self[a], self[b], self[c]);
+      td.textContent = v;
+      td.classList.toggle("hi", v >= 100);
+    });
+    save();
+  }
   document.addEventListener("input", onEdit);
   document.addEventListener("change", onEdit);
+  document.addEventListener("change", (e) => {
+    const path = e.target.dataset && e.target.dataset.path;
+    if (path) autoFill(path);
+  });
 
   // After adding a process: scroll to its card and put the cursor in it.
   const focusCard = (id, index) => () => {
