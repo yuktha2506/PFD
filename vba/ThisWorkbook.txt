@@ -1,5 +1,11 @@
 Option Explicit
 
+' Events must be on for the "+" tab to give a Control Plan sheet; switch them
+' back on in case an earlier macro error left them off.
+Private Sub Workbook_Open()
+    Application.EnableEvents = True
+End Sub
+
 ' Clicking the "+" sheet tab (or Insert > Sheet) gives a new sheet in the
 ' Control Plan format instead of a blank sheet.
 Private Sub Workbook_NewSheet(ByVal Sh As Object)
