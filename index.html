@@ -497,8 +497,8 @@
           <option value=""${s.stepId ? "" : " selected"}>— not linked —</option>${opts}</select></label>`;
   }
 
-  // PFMEA: processes grouped into printed pages. A process starts a new page unless
-  // its "fmeaNewPage" is false (then it prints on the same page as the one before).
+  // PFMEA: as in the format, the processes follow one another and Excel starts a new page when one
+  // is full. A process with "fmeaNewPage" true is forced onto a new page.
   // A process can also continue on the next page: the row marked "newPage" starts a
   // "continued" part with the same process number and name and continuing SL numbers.
   function viewPFMEA() {
@@ -518,7 +518,7 @@
     const pages = [];
     parts.forEach((pt, n) => {
       const s = doc.fmeaProcs[pt.i];
-      if (n === 0 || pt.cont || s.fmeaNewPage !== false) pages.push([]);
+      if (n === 0 || pt.cont || s.fmeaNewPage === true) pages.push([]);
       pages[pages.length - 1].push(pt);
     });
     const pageOf = new Map();
@@ -563,7 +563,7 @@
             continuation of process <b>${esc(stepNo(prev, i - 1))} – ${esc((prev.desc || "").trim() || "(no name)")}</b> from the previous page?
             <button type="button" data-act="fmeaProcJoin" data-i="${i}">Yes, continue process ${esc(stepNo(prev, i - 1))} here</button></div>` : "";
         head = `<div class="row card-tools">
-            ${i > 0 ? `<label class="check" style="margin:0"><input type="checkbox" data-path="fmeaProcs.${i}.fmeaNewPage"${s.fmeaNewPage !== false ? " checked" : ""}> Starts a new page</label>` : ""}
+            ${i > 0 ? `<label class="check" style="margin:0"><input type="checkbox" data-path="fmeaProcs.${i}.fmeaNewPage"${s.fmeaNewPage === true ? " checked" : ""}> Starts a new page</label>` : ""}
             <span class="grow"></span>
             <button class="icon del" type="button" data-act="fmeaProcDel" data-i="${i}">Delete process</button>
           </div>${hint}${stepHeader(s, i, "fmeaProcs." + i, linkSelect(s, i))}`;
@@ -587,9 +587,9 @@
       const canAdd = last.rows[last.rows.length - 1] === lastStep.fmea.length - 1; // the page ends with the end of a process
       const count = new Set(pg.map((pt) => pt.i)).size;
       return `<div class="pfpage">
-        <div class="pfpage-head"><b>PFMEA page ${n + 1}</b><span class="muted">· ${count} process${count > 1 ? "es" : ""}${n === pages.length - 1 ? " · the revision history prints below" : ""}</span></div>
+        <div class="pfpage-head"><b>${pages.length > 1 ? "From page break " + n : "PFMEA"}</b><span class="muted">· ${count} process${count > 1 ? "es" : ""}${n === 0 ? " · title block at the top" : " · starts a new page"}${n === pages.length - 1 ? " · the revision history follows" : ""}</span></div>
         ${pg.map(card).join("")}
-        ${canAdd ? `<button class="add" type="button" data-act="fmeaProcAdd" data-i="${last.i}" data-newpage="0">+ Add process to page ${n + 1}</button>` : ""}
+        ${canAdd ? `<button class="add" type="button" data-act="fmeaProcAdd" data-i="${last.i}" data-newpage="0">+ Add process</button>` : ""}
       </div>`;
     }).join("");
     const revs = doc.revisions.map((r, j) => `<tr>
@@ -597,13 +597,12 @@
       <td class="acts">${rowActs("revAdd", "revDel", `data-j="${j}"`)}</td></tr>`).join("");
     return `<section class="card">
         <h2>Pages and processes</h2>
-        <p class="hint" style="margin:0">Each grey box is one printed PFMEA page; it can hold one or more processes. Use
-          <b>+ Add process to page …</b> to put another process on the same page, or <b>+ Add new page</b> to start a new page.
-          The tick box <b>Starts a new page</b> moves a process to the page before or to a new page.
-          <b>+ Continue this process on a new page</b> (or ⤓ on a row) carries a long process over to the next page: the process
-          number and name are shown again next to its rows there and the SL numbers carry on. A page that starts a new process
-          begins with the PFMEA title block and the column headings; a page where a process carries on (also when a process is
-          too long for one page) begins with the column headings only. Ratings are whole numbers 1–10; RPN is calculated.
+        <p class="hint" style="margin:0">As in the format: the PFMEA title block is printed once at the top, the processes
+          follow one another, Excel starts a new page when a page is full, and the column headings are printed at the top of
+          every page. A process's number and name are one merged cell next to its rows, also across a page break (the PDF shows
+          them on each page). To force a new page, tick <b>Starts a new page</b> on a process or use <b>+ Add new page</b>;
+          <b>+ Continue this process on a new page</b> (or ⤓ on a row) carries a process over to a new page with its SL numbers
+          carrying on. Ratings are whole numbers 1–10; RPN is calculated.
           If a row's <b>Process function / Requirement</b> is the same as in a row already filled in, its empty boxes are
           filled from that row when you leave the box — change them as needed.</p>
         <p class="hint" style="margin:8px 0 0">The PFMEA has its own list of processes — adding or deleting here does not change the
