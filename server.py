@@ -17,6 +17,15 @@ Running under IIS: the PDF is made by desktop Excel on the PC that runs this fil
     http://127.0.0.1:8090/{R:1}). If IIS starts Python itself (HttpPlatformHandler / FastCGI), set the
     application pool's Identity to that user and "Load User Profile" to True.
 
+Saved projects (the "Project file" tab) are kept as JSON files in the "projects" folder next to
+this file, so everyone using the site sees the same list:
+    GET    /api/projects        -> [{"id", "name", "savedAt", "customer", "partName", ...}]
+    GET    /api/projects/<id>   -> {"id", "name", "savedAt", "doc"}
+    POST   /api/projects        -> body {"name", "doc"} (+ "id" and "baseSavedAt" to save over one);
+                                   409 when someone else saved it after baseSavedAt (unless "force")
+    DELETE /api/projects/<id>
+Back up the "projects" folder to keep them safe.
+
 POST /api/pdf with the workbook as the body (header X-File-Name) returns the PDF. With the
 header "X-Split: 1" it returns JSON instead: {"name", "pdf"} for the whole document plus
 "parts": one PDF each for the PFD, the PFMEA and the Control Plan (all its sheets), as
@@ -32,6 +41,8 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
+import uuid
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote, urlparse
@@ -57,6 +68,10 @@ MAX_UPLOAD = 50 * 1024 * 1024
 TIMEOUT = 180  # seconds for one export
 GROUPS = [("pfd", "PFD"), ("pfmea", "PFMEA"), ("cp", "Control Plan")]
 excel_lock = threading.Lock()  # one Excel export at a time
+PROJECTS = HERE / "projects"
+MAX_PROJECT = 20 * 1024 * 1024
+project_lock = threading.Lock()
+PROJECT_ID = re.compile(r"^[a-z0-9]{6,32}$")
 
 try:  # joins the per-sheet PDFs; without it Excel exports the workbook in one go
     import pymupdf
@@ -77,6 +92,8 @@ class Handler(SimpleHTTPRequestHandler):
     # Only the website files are served; the format file and scripts are not.
     def do_GET(self):
         path = urlparse(self.path).path
+        if path == "/api/projects" or path.startswith("/api/projects/"):
+            return self.projects("GET", path)
         if path not in PUBLIC:
             self.send_error(404)
             return
@@ -90,7 +107,15 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
+    def do_DELETE(self):
+        path = urlparse(self.path).path
+        if path.startswith("/api/projects/"):
+            return self.projects("DELETE", path)
+        self.send_error(404)
+
     def do_POST(self):
+        if urlparse(self.path).path == "/api/projects":
+            return self.projects("POST", "/api/projects")
         if urlparse(self.path).path != "/api/pdf":
             self.send_error(404)
             return
@@ -197,6 +222,84 @@ class Handler(SimpleHTTPRequestHandler):
             out.append((label, merged.tobytes(garbage=3, deflate=True)))
             merged.close()
         return out
+
+    # ------------------------------------------------------------ saved projects
+    def projects(self, method, path):
+        pid = path[len("/api/projects/"):] if path.startswith("/api/projects/") else ""
+        if pid and not PROJECT_ID.match(pid):
+            return self.send_json(404, {"error": "No such project."})
+        try:
+            if method == "GET" and not pid:
+                return self.send_json(200, self.project_list())
+            if method == "GET":
+                f = PROJECTS / (pid + ".json")
+                if not f.exists():
+                    return self.send_json(404, {"error": "This project is no longer on the server."})
+                return self.send_json(200, json.loads(f.read_text(encoding="utf-8")))
+            if method == "DELETE":
+                with project_lock:
+                    (PROJECTS / (pid + ".json")).unlink(missing_ok=True)
+                return self.send_json(200, {"ok": True})
+            # POST: save
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = 0
+            if length <= 0 or length > MAX_PROJECT:
+                return self.send_json(400, {"error": "The project is empty or larger than 20 MB."})
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            doc = body.get("doc")
+            if not isinstance(doc, dict) or not isinstance(doc.get("steps"), list):
+                return self.send_json(400, {"error": "That is not a project from this website."})
+            name = re.sub(r"[\r\n\t]+", " ", str(body.get("name") or "")).strip()[:120] or "Untitled"
+            pid = str(body.get("id") or "")
+            with project_lock:
+                PROJECTS.mkdir(exist_ok=True)
+                if pid:
+                    if not PROJECT_ID.match(pid):
+                        return self.send_json(400, {"error": "Bad project id."})
+                    f = PROJECTS / (pid + ".json")
+                    if f.exists() and not body.get("force"):
+                        old = json.loads(f.read_text(encoding="utf-8"))
+                        if body.get("baseSavedAt") and old.get("savedAt") != body.get("baseSavedAt"):
+                            return self.send_json(409, {"error": "Someone else saved this project after you opened it.",
+                                                        "savedAt": old.get("savedAt"), "name": old.get("name")})
+                else:
+                    pid = uuid.uuid4().hex[:12]
+                    f = PROJECTS / (pid + ".json")
+                saved_at = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()) + ".%03d" % (int(time.time() * 1000) % 1000)
+                data = {"app": "pfd-pfmea-cp", "version": 1, "id": pid, "name": name, "savedAt": saved_at, "doc": doc}
+                tmp = f.with_suffix(".tmp")
+                tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+                os.replace(tmp, f)
+            return self.send_json(200, {"id": pid, "name": name, "savedAt": saved_at})
+        except (ValueError, OSError) as e:
+            return self.send_json(500, {"error": "Could not use the projects folder: " + str(e)})
+
+    @staticmethod
+    def project_list():
+        out = []
+        if not PROJECTS.exists():
+            return out
+        for f in PROJECTS.glob("*.json"):
+            try:
+                d = json.loads(f.read_text(encoding="utf-8"))
+            except (ValueError, OSError):
+                continue
+            h = (d.get("doc") or {}).get("header") or {}
+            out.append({"id": d.get("id") or f.stem, "name": d.get("name") or f.stem, "savedAt": d.get("savedAt") or "",
+                        "customer": h.get("customer") or "", "partName": h.get("partName") or "",
+                        "partNo": h.get("microtechPartNo") or h.get("cusPartNo") or ""})
+        out.sort(key=lambda x: x["savedAt"], reverse=True)
+        return out
+
+    def send_json(self, code, obj):
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     @staticmethod
     def stop_excel(pid_file):
