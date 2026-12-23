@@ -240,10 +240,9 @@
         data += `<row r="${r}"${ht}>` + cols.map((c) => this.cellXml(c, r, row.cells.get(c), opts.st)).join("") + "</row>";
       }
       let tail = this.tpl.tail.replace(/<headerFooter\b[^>]*\/>|<headerFooter\b[\s\S]*?<\/headerFooter>/, "");
-      // Page numbers: this sheet is page `pageNo` of the document, so its sheets of
-      // paper read "Page 1 of n", "Page 2 of n", ... The Control Plan shows its first
-      // page number in cell P1 instead of the header.
-      const hdr = `<oddHeader>&amp;RPage &amp;P of ${opts.pageNo || 1}</oddHeader>`;
+      // Page numbers "Page 1 of n", "Page 2 of n", ... (n = &N, the pages printed). The Control
+      // Plan shows its page number in cell P1 instead of the header on its first page.
+      const hdr = `<oddHeader>&amp;RPage &amp;P of ${opts.pageNo || "&amp;N"}</oddHeader>`;
       const hf = opts.firstPageInCell
         ? `<headerFooter differentFirst="1">${hdr}<firstHeader></firstHeader></headerFooter>`
         : `<headerFooter>${hdr}</headerFooter>`;
@@ -276,7 +275,9 @@
         '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' +
         `<sheetViews><sheetView showGridLines="0"${opts.selected ? ' tabSelected="1"' : ""}${viewAttrs} workbookViewId="0"/></sheetViews>` +
         this.tpl.format +
-        this.tpl.cols +
+        // Control Plan: the format's column styles have left/right borders, which drew lines down
+        // every empty row below the sheet; empty rows use the same style without borders (10).
+        (this.key === "cp" ? this.tpl.cols.replace(/style="2[0-5]"/g, 'style="10"') : this.tpl.cols) +
         `<sheetData>${data}</sheetData>` +
         // Protected without a password (Review > Unprotect Sheet): only the input cells
         // can be typed in; row heights and column widths can still be changed.
@@ -735,20 +736,25 @@
       sh.merge("E", rr, "U", rr);
       sh.input("B", rr, "U", rr);
     });
+    // optional signature row below the revision history
+    if (D.header.signPfmea !== false) {
+      signRow(sh, st, r + revs.length + 1, [["B", "F"], ["G", "L"], ["M", "U"]]);
+      return { sheet: sh, lastRow: r + revs.length + 1 };
+    }
     return { sheet: sh, lastRow: r + revs.length };
   }
 
   // ---------------------------------------------------------- Control plan
   const STAGES = [["B", "proto", "Proto type"], ["C", "prelaunch", "Pre-Launch"], ["D", "production", "Production"]];
 
-  function buildCP(st, cfg, D, cp, pageNo, isLast) {
+  function buildCP(st, cfg, D, cp, pageNo, isLast, pages) {
     const sh = new Sheet("cp");
     for (let r = 1; r <= 9; r++) sh.copyRow(r, r);
     sh.copyMerges(1, 9);
     const h = D.header;
     const W = colWidths(sh.tpl);
     const CD = ["C", "D"], GH = ["G", "H"], P = ["P"];
-    put(sh, "P", 1, { str: "Page : 1 of " + pageNo }, true);
+    put(sh, "P", 1, { str: "Page : " + pageNo + " of " + pages }, true);
     sh.input("O", 2); // Document # / revision / revision date
     // Stages: an editable list, any number ticked. The format has three cells (B3, C3, D3);
     // a fourth or later stage is added to D3 on a new line. (Older data: "stages" / "stage".)
@@ -781,7 +787,8 @@
     let r = 10;
     const procs = Array.isArray(cp.procs) && cp.procs.length ? cp.procs
       : D.steps.map((s) => Object.assign({ no: s.no, desc: s.desc, machine: s.machine }, (cp.steps && cp.steps[s.id]) || {}));
-    procs.forEach((step, i) => {
+    procs.forEach((step, n) => {
+      const i = cp.procIndex != null ? cp.procIndex : n; // automatic number: the sheet's place among the Control Plan sheets
       const data = step;
       const rows = data.rows && data.rows.length ? data.rows : [{}];
       const k = rows.length;
@@ -862,11 +869,14 @@
     }
     sh.merge("I", hr, "P", hr + 1 + m);
 
-    // Note row
-    const nr = hr + 2 + m;
-    sh.copyRow(45, nr);
-    sh.merge("B", nr, "P", nr);
-    put(sh, "B", nr, text(cp.note));
+    // Note row: optional (left out when switched off or empty)
+    let nr = hr + 1 + m;
+    if (cp.showNote !== false && clean(cp.note)) {
+      nr++;
+      sh.copyRow(45, nr);
+      sh.merge("B", nr, "P", nr);
+      put(sh, "B", nr, text(cp.note));
+    }
     // signature row: only on the last Control Plan sheet
     if (isLast && h.signCp !== false) {
       signRow(sh, st, nr + 1, [["B", "E"], ["F", "I"], ["J", "P"]]);
@@ -959,9 +969,8 @@
   }
 
   // -------------------------------------------------------------- workbook
-  // Every visible sheet is one "page" of the document: PFD = 1, PFMEA = 2,
-  // Control Plans 3, 4, ... A sheet printed on several sheets of paper is
-  // numbered "Page 1 of n", "Page 2 of n", ... (n = the sheet's page number).
+  // Three documents: the PFD, the PFMEA and the Control Plan (one sheet per process, numbered
+  // "Page : 1 of n", "Page : 2 of n", ... in cell P1). The PDF export renumbers them per document.
   function buildWorkbook(userCfg) {
     const cfg = Object.assign({}, DEFAULTS, userCfg);
     let D = cfg.doc;
@@ -977,7 +986,20 @@
     const st = new StyleBook(T.styles, cfg.inputColor);
     const pfd = buildPFD(st, cfg, D);
     const fmea = buildPFMEA(st, cfg, D);
-    const cps = D.controlPlans.map((cp, k) => buildCP(st, cfg, D, cp, 3 + k, k === D.controlPlans.length - 1));
+    // One Control Plan sheet per process: each process of each Control Plan gets its own sheet,
+    // with that Control Plan's title block, appendix, amendment history and note.
+    // Processes left completely empty are skipped (a Control Plan keeps at least one sheet).
+    const filledIn = (o) => o != null && (typeof o === "object" ? Object.values(o).some(filledIn) : String(o).trim() !== "");
+    const cpSheets = [];
+    D.controlPlans.forEach((cp) => {
+      const procs = Array.isArray(cp.procs) && cp.procs.length ? cp.procs
+        : D.steps.map((s) => Object.assign({ no: s.no, desc: s.desc, machine: s.machine }, (cp.steps && cp.steps[s.id]) || {}));
+      let used = procs.map((p, i) => ({ p, i })).filter(({ p }) => filledIn(Object.assign({}, p, { id: "" })));
+      if (!used.length) used = [{ p: procs[0] || {}, i: 0 }];
+      used.forEach(({ p }) => cpSheets.push(Object.assign({}, cp, { procs: [p], procIndex: cpSheets.length })));
+    });
+    // The Control Plan is a document of its own: its sheets are pages 1 of n, 2 of n, ...
+    const cps = cpSheets.map((cp, k) => buildCP(st, cfg, D, cp, k + 1, k === cpSheets.length - 1, cpSheets.length));
 
     const names = ["PFD", "PFMEA"].concat(cps.map((c, k) => (k === 0 ? "CONTROL PLAN" : "CONTROL PLAN " + (k + 1))));
     const quote = (n) => "'" + n.replace(/'/g, "''") + "'";
@@ -1049,9 +1071,9 @@
 
     // Render sheets before styles: rendering is what registers derived styles.
     const sheets = [
-      pfd.sheet.render({ st, zoom: 70, selected: true, pageNo: 1 }),
-      fmea.sheet.render({ st, zoom: 60, pageNo: 2 }),
-    ].concat(cps.map((cp, k) => cp.sheet.render({ st, zoom: 60, pageNo: 3 + k, firstPageInCell: true })));
+      pfd.sheet.render({ st, zoom: 70, selected: true }),
+      fmea.sheet.render({ st, zoom: 60 }),
+    ].concat(cps.map((cp, k) => cp.sheet.render({ st, zoom: 60, firstPageInCell: true })));
     // the format's pictures (logo ...) are locked with the sheet
     const lockPics = (xml) => xml.replace(/<xdr:clientData fLocksWithSheet="0"\/>/g, "<xdr:clientData/>");
     const drawings = [[pfd.drawing, T.drawings.pfd_rels], [lockPics(T.drawings.pfmea), T.drawings.pfmea_rels]].concat(
