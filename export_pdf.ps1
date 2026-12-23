@@ -1,3 +1,17 @@
+# Converts an edited PFD / PFMEA / Control Plan workbook to a customer PDF
+# using Excel on this PC. Called by server.py; can also be run by hand:
+#
+#   powershell -ExecutionPolicy Bypass -File export_pdf.ps1 -InFile "C:\path\file.xlsm" -OutFile "C:\path\file.pdf"
+#
+# The sheets form three documents: the PFD, the PFMEA and the Control Plan (every
+# CONTROL PLAN sheet). Each document numbers its own pages "Page 1 of N", "Page 2 of N", ...
+# (N = that document's number of pages); the Control Plan shows it in cell P1.
+# Every sheet prints on its format's paper (A3 or A4), fitted to the page width, so nothing
+# is cut off at the side; a long sheet continues on more pages. On the PFD and the Control
+# Plan a page never starts in the middle of a process step: the break moves up to the step.
+# Red input cells are printed white, and a merged cell that runs across a page break
+# is printed on each page. The uploaded file itself is never changed.
+
 param(
     [Parameter(Mandatory = $true)][string]$InFile,
     [Parameter(Mandatory = $true)][string]$OutFile,
@@ -130,7 +144,19 @@ $wb = $null
 $xlPid = [uint32]0
 $failed = $false
 try {
-    $xl = New-Object -ComObject Excel.Application
+    try { $xl = New-Object -ComObject Excel.Application }
+    catch {
+        # The name "Excel.Application" is not registered for this process (e.g. a 32-bit process with
+        # 64-bit Office): try Excel's class id directly before giving up.
+        try { $xl = [Activator]::CreateInstance([Type]::GetTypeFromCLSID([Guid]"00024500-0000-0000-C000-000000000046")) }
+        catch {
+            $bits = if ([Environment]::Is64BitProcess) { "64" } else { "32" }
+            throw ("Excel could not be started by this server (" + $_.Exception.Message.Split([char]10)[0].Trim() + "). " +
+                "Account: " + [Environment]::UserDomainName + "\" + [Environment]::UserName + ", " + $bits + "-bit PowerShell. " +
+                "Desktop Excel must be installed on the server PC and started once by this account; " +
+                "see 'Running under IIS' in server.py.")
+        }
+    }
     [void][XlPid]::GetWindowThreadProcessId([IntPtr]$xl.Hwnd, [ref]$xlPid)
     if ($PidFile) { Set-Content -Path $PidFile -Value $xlPid }   # lets server.py stop this Excel if it hangs
     $xl.Visible = $false
