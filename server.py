@@ -1,3 +1,21 @@
+"""
+Local web server for the PFD / PFMEA / Control Plan generator.
+
+    python server.py            -> http://localhost:8090
+    python server.py 8100       -> another port
+
+Serves the website and turns an uploaded, edited workbook into a customer PDF
+with Excel on this PC (export_pdf.ps1). Needs Windows with Microsoft Excel.
+Other PCs on the network can use http://<this-PC's-IP>:8090.
+Uses standard Python; pymupdf (already installed here) joins the per-sheet PDFs.
+
+POST /api/pdf with the workbook as the body (header X-File-Name) returns the PDF. With the
+header "X-Split: 1" it returns JSON instead: {"name", "pdf"} for the whole document plus
+"parts": one PDF each for the PFD, the PFMEA and the Control Plan (all its sheets), as
+{"name", "pdf"} with the PDF in base64.
+"""
+import base64
+import json
 import os
 import re
 import shutil
@@ -15,6 +33,7 @@ EXPORT_SCRIPT = HERE / "export_pdf.ps1"
 PUBLIC = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/template-data.js": "template-data.js"}
 MAX_UPLOAD = 50 * 1024 * 1024
 TIMEOUT = 180  # seconds for one export
+GROUPS = [("pfd", "PFD"), ("pfmea", "PFMEA"), ("cp", "Control Plan")]
 excel_lock = threading.Lock()  # one Excel export at a time
 
 try:  # joins the per-sheet PDFs; without it Excel exports the workbook in one go
@@ -78,6 +97,16 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.fail(500, msg)
             pdf = out.read_bytes()
             base = re.sub(r'[\\/:*?"<>|\r\n]+', "-", os.path.splitext(os.path.basename(name))[0]) or "document"
+            if self.headers.get("X-Split") == "1":
+                b64 = lambda b: base64.b64encode(b).decode("ascii")
+                parts = [{"name": f"{base} - {label}.pdf", "pdf": b64(data)} for label, data in self.split(work / "parts", base)]
+                body = json.dumps({"name": base + ".pdf", "pdf": b64(pdf), "parts": parts}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             self.send_response(200)
             self.send_header("Content-Type", "application/pdf")
             self.send_header("Content-Length", str(len(pdf)))
@@ -120,6 +149,32 @@ class Handler(SimpleHTTPRequestHandler):
             return True, ""
         finally:
             excel_lock.release()
+
+    @staticmethod
+    def split(parts_dir, base):
+        """The per-sheet PDFs joined per document: [(label, pdf bytes)] for the PFD, PFMEA,
+        Control Plan, then any other sheet on its own."""
+        lst = parts_dir / "parts.txt"
+        if not pymupdf or not lst.exists():
+            return []
+        docs = {}  # label -> [files], in order
+        for line in lst.read_text(encoding="utf-8-sig").splitlines():
+            bits = line.strip().split("|", 2)
+            if len(bits) < 2:
+                continue
+            file, group = bits[0], bits[1]
+            label = dict(GROUPS).get(group) or re.sub(r'[\\/:*?"<>|]+', "-", bits[2] if len(bits) > 2 else file)
+            docs.setdefault(label, []).append(parts_dir / file)
+        order = [label for _, label in GROUPS if label in docs] + [l for l in docs if l not in dict(GROUPS).values()]
+        out = []
+        for label in order:
+            merged = pymupdf.open()
+            for f in docs[label]:
+                with pymupdf.open(f) as d:
+                    merged.insert_pdf(d)
+            out.append((label, merged.tobytes(garbage=3, deflate=True)))
+            merged.close()
+        return out
 
     @staticmethod
     def stop_excel(pid_file):
