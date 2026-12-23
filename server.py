@@ -9,6 +9,14 @@ with Excel on this PC (export_pdf.ps1). Needs Windows with Microsoft Excel.
 Other PCs on the network can use http://<this-PC's-IP>:8090.
 Uses standard Python; pymupdf (already installed here) joins the per-sheet PDFs.
 
+Running under IIS: the PDF is made by desktop Excel on the PC that runs this file, so
+  - Microsoft Excel (desktop, activated) must be installed on that PC;
+  - the account that runs this file must be able to start Excel. Best: run "python server.py" as a
+    normal Windows user who has opened Excel once (e.g. a scheduled task "At log on" of that user),
+    and let IIS forward the site to it (URL Rewrite + Application Request Routing, rewrite to
+    http://127.0.0.1:8090/{R:1}). If IIS starts Python itself (HttpPlatformHandler / FastCGI), set the
+    application pool's Identity to that user and "Load User Profile" to True.
+
 POST /api/pdf with the workbook as the body (header X-File-Name) returns the PDF. With the
 header "X-Split: 1" it returns JSON instead: {"name", "pdf"} for the whole document plus
 "parts": one PDF each for the PFD, the PFMEA and the Control Plan (all its sheets), as
@@ -30,6 +38,20 @@ from urllib.parse import quote, unquote, urlparse
 
 HERE = Path(__file__).resolve().parent
 EXPORT_SCRIPT = HERE / "export_pdf.ps1"
+
+
+def _powershell():
+    """The 64-bit PowerShell when Windows is 64-bit, also when this Python (or the IIS application pool
+    running it) is 32-bit: a 32-bit PowerShell does not find a 64-bit Excel ("Class not registered")."""
+    windir = os.environ.get("SystemRoot") or os.environ.get("windir") or r"C:\Windows"
+    for sub in ("Sysnative", "System32"):  # Sysnative = the real System32, seen from a 32-bit process
+        exe = os.path.join(windir, sub, "WindowsPowerShell", "v1.0", "powershell.exe")
+        if os.path.exists(exe):
+            return exe
+    return "powershell"
+
+
+POWERSHELL = _powershell()
 PUBLIC = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/template-data.js": "template-data.js"}
 MAX_UPLOAD = 50 * 1024 * 1024
 TIMEOUT = 180  # seconds for one export
@@ -121,7 +143,7 @@ class Handler(SimpleHTTPRequestHandler):
             return False, "Excel is busy with another PDF. Try again in a minute."
         try:
             parts = src.parent / "parts"
-            cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(EXPORT_SCRIPT),
+            cmd = [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(EXPORT_SCRIPT),
                    "-InFile", str(src), "-OutFile", str(out), "-PidFile", str(pid_file)]
             if pymupdf:
                 parts.mkdir()
