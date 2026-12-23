@@ -1,12 +1,3 @@
-/*
- * PFD / PFMEA / Control Plan Excel generator.
- *
- * buildWorkbook(cfg) returns the bytes of an .xlsx file whose fixed parts
- * (logo, titles, document numbers, labels, column headers, symbol legend,
- * borders, column widths, print setup) come from template-data.js, which is
- * extracted from "FORMAT PFD,FMEA,CP.xlsx". The input areas of the format are
- * filled from the data entered on the website (cfg.doc).
- */
 (function (root) {
   "use strict";
 
