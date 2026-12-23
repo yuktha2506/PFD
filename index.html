@@ -177,7 +177,7 @@
 
 <main class="wrap">
   <div class="row" style="justify-content: space-between; margin-bottom: 10px">
-    <div class="status" id="status" role="status"></div>
+    <div class="row"><div class="status" id="status" role="status"></div><span class="row" id="pdfLinks"></span></div>
     <div class="saved" id="saved"></div>
   </div>
   <div id="view"></div>
@@ -189,7 +189,8 @@
       <span class="muted" id="pvNote">As Excel will print it: one sheet after another (PFD, PFMEA, Control Plan…)</span>
       <span class="grow"></span>
       <button class="primary green" id="pvExcel" type="button" disabled>Download Excel</button>
-      <button class="primary" id="pvPdf" type="button" disabled title="Three PDFs: PFD, PFMEA and Control Plan">Download PDF</button>
+      <span class="row" id="pvParts"></span>
+      <button class="primary" id="pvPdf" type="button" disabled title="Three PDFs: PFD, PFMEA and Control Plan">Download all 3 PDFs</button>
       <button id="pvClose" type="button">Close</button>
     </div>
     <div class="pv-body"><div class="pv-wait" id="pvWait"></div><iframe id="pvFrame" title="Preview of the document" hidden></iframe></div>
@@ -1122,22 +1123,42 @@
       const j = await res.json();
       return { pdf: b64Blob(j.pdf), pdfName: j.name, parts: (j.parts || []).map((x) => ({ pdf: b64Blob(x.pdf), name: x.name })) };
     }
+    // a server started before the split into three PDFs sends one PDF
     const pdfName = decodeURIComponent(res.headers.get("X-File-Name") || "") || name.replace(/\.xls[xm]$/i, "") + ".pdf";
-    return { pdf: await res.blob(), pdfName, parts: [] };
+    return { pdf: await res.blob(), pdfName, parts: [], oldServer: true };
+  }
+  const OLD_SERVER = " Only one PDF came back because the PDF server is still running an older version: close the " +
+    "“python server.py” window, start it again, refresh this page and try again to get three PDFs (PFD, PFMEA, Control Plan).";
+  // One button per PDF (PFD, PFMEA, Control Plan), to save any file again, e.g. if the browser
+  // stopped the second and third automatic download.
+  function partButtons(r, box) {
+    box.innerHTML = "";
+    (r.parts || []).forEach((f) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = "⭳ " + f.name.replace(/^.* - /, "").replace(/\.pdf$/i, "");
+      b.title = "Download “" + f.name + "”";
+      b.addEventListener("click", () => download(f.pdf, f.name));
+      box.appendChild(b);
+    });
   }
   // Download the PFD, PFMEA and Control Plan PDFs one after the other (else the whole document).
   function downloadPdfs(r) {
     const files = r.parts && r.parts.length ? r.parts : [{ pdf: r.pdf, name: r.pdfName }];
     files.forEach((f, i) => setTimeout(() => download(f.pdf, f.name), i * 600));
+    partButtons(r, $("pdfLinks"));
+    if (r.oldServer) return "Downloaded “" + files[0].name + "”." + OLD_SERVER;
     return files.length > 1 ? `Downloaded ${files.length} PDFs: ${files.map((f) => "“" + f.name + "”").join(", ")}.` +
-      " (If only one arrived, allow this site to download multiple files in the browser.)" : "Downloaded “" + files[0].name + "”.";
+      " If one is missing, save it with its button here (or allow this site to download multiple files)." : "Downloaded “" + files[0].name + "”.";
   }
   async function toPdf(blob, name, btn) {
     if (location.protocol === "file:") { status(NEED_SERVER, "err"); return; }
     btn.disabled = true;
-    status("Making the PDF in Excel… this can take up to a minute.");
+    $("pdfLinks").innerHTML = "";
+    status("Making the PDFs in Excel… this can take up to a minute.");
     try {
-      status(downloadPdfs(await fetchPdf(blob, name)), "ok");
+      const r = await fetchPdf(blob, name);
+      status(downloadPdfs(r), r.oldServer ? "err" : "ok");
     } catch (err) {
       status("Could not make the PDF: " + err.message, "err");
     } finally {
@@ -1175,6 +1196,8 @@
     $("pvWait").textContent = "Making the preview in Excel… this can take up to a minute.";
     $("pvExcel").disabled = false;
     $("pvPdf").disabled = true;
+    $("pvParts").innerHTML = "";
+    $("pvNote").textContent = "As Excel will print it: PFD, PFMEA, then the Control Plan sheets";
     $("pvClose").focus();
     try {
       const r = await fetchPdf(xlsx, baseName() + ".xlsx");
@@ -1184,6 +1207,9 @@
       $("pvFrame").hidden = false;
       $("pvWait").textContent = "";
       $("pvPdf").disabled = false;
+      $("pvPdf").textContent = r.parts.length > 1 ? `Download all ${r.parts.length} PDFs` : "Download PDF";
+      partButtons(r, $("pvParts"));
+      $("pvNote").textContent = r.oldServer ? OLD_SERVER.trim() : "Downloads as separate PDFs: " + r.parts.map((f) => f.name.replace(/^.* - /, "").replace(/\.pdf$/i, "")).join(", ") + ".";
     } catch (err) {
       if (!pv || pv.run !== run) return;
       $("pvWait").textContent = "Could not make the preview: " + err.message;
@@ -1200,7 +1226,7 @@
   });
   $("pvPdf").addEventListener("click", () => {
     if (!pv || !pv.pdf) return;
-    status(downloadPdfs(pv), "ok");
+    status(downloadPdfs(pv), pv.oldServer ? "err" : "ok");
   });
 
   // Upload an Excel file edited outside the website.
