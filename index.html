@@ -234,7 +234,7 @@
   function cpLike(from, header) {
     const c = newCp();
     if (from) {
-      ["keyContact", "cpNo", "controlledBy", "supplier", "coreTeam", "note"].forEach((k) => (c[k] = from[k]));
+      ["keyContact", "cpNo", "controlledBy", "supplier", "coreTeam", "note", "showNote"].forEach((k) => (c[k] = from[k]));
       c.stageList = (from.stageList || DEFAULT_STAGES()).map((st) => ({ label: st.label, on: st.on }));
     }
     c.amendments[0].date = (header && header.enactmentDate) || "";
@@ -430,6 +430,7 @@
       <h2>Signature row</h2>
       <p class="hint">An optional row <b>PREPARED BY: · CHECKED BY: · APPROVED BY :</b> printed at the very end, for signatures.</p>
       <label class="check"><input type="checkbox" data-path="header.signPfd"${doc.header.signPfd !== false ? " checked" : ""}> At the end of the Process Flow Diagram</label>
+      <label class="check"><input type="checkbox" data-path="header.signPfmea"${doc.header.signPfmea !== false ? " checked" : ""}> At the end of the PFMEA (below the revision history)</label>
       <label class="check"><input type="checkbox" data-path="header.signCp"${doc.header.signCp !== false ? " checked" : ""}> At the end of the last Control Plan sheet</label>
     </section>
     <p class="muted">The Control Plan's own details (stage, control plan no., key contact…) are on the <b>Control Plan</b> tab.</p>`;
@@ -691,7 +692,8 @@
         <div class="row" style="margin-top:10px"><button class="add" type="button" data-act="amAdd" data-j="${cp.amendments.length - 1}">+ Add amendment</button></div>
       </section>
       <section class="card"><h2>Note</h2>
-        ${field("Printed at the bottom of the Control Plan", P + ".note", { area: true, wide: true })}
+        <label class="check" style="margin:0 0 10px"><input type="checkbox" data-path="${P}.showNote"${cp.showNote !== false ? " checked" : ""}> Print the note at the bottom of ${cpName(k)}</label>
+        ${cp.showNote !== false ? field("Note", P + ".note", { area: true, wide: true }) : `<p class="muted" style="margin:0">No note row is printed on this sheet.</p>`}
       </section>`;
   }
 
