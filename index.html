@@ -601,8 +601,9 @@
           <b>+ Add process to page …</b> to put another process on the same page, or <b>+ Add new page</b> to start a new page.
           The tick box <b>Starts a new page</b> moves a process to the page before or to a new page.
           <b>+ Continue this process on a new page</b> (or ⤓ on a row) carries a long process over to the next page: the process
-          number and name stay one merged cell running across the page break (as in the format) and the SL numbers carry on. The PFMEA title block and column
-          headings repeat on every page. Ratings are whole numbers 1–10; RPN is calculated.
+          number and name are shown again next to its rows there and the SL numbers carry on. A page that starts a new process
+          begins with the PFMEA title block and the column headings; a page where a process carries on (also when a process is
+          too long for one page) begins with the column headings only. Ratings are whole numbers 1–10; RPN is calculated.
           If a row's <b>Process function / Requirement</b> is the same as in a row already filled in, its empty boxes are
           filled from that row when you leave the box — change them as needed.</p>
         <p class="hint" style="margin:8px 0 0">The PFMEA has its own list of processes — adding or deleting here does not change the
@@ -623,7 +624,10 @@
 
   const cpName = (k) => (k === 0 ? "CONTROL PLAN" : "CONTROL PLAN " + (k + 1));
   // "20 – Turning": the process of a Control Plan, for its button
-  const cpLabel = (c, k) => { const p = c.procs[0] || {}; return stepNo(p, k) + " – " + ((p.desc || "").trim().split("\n")[0].slice(0, 28) || "(no name yet)"); };
+  const cpKey = (c) => { const p = c.procs[0] || {}; return (p.desc || "").trim() ? ((p.no || "").trim() + "|" + p.desc.trim()).toLowerCase() : null; };
+  // continues the process of the Control Plan before it (same number and name): no title block in Excel
+  const cpCont = (k) => k > 0 && cpKey(doc.controlPlans[k]) !== null && cpKey(doc.controlPlans[k]) === cpKey(doc.controlPlans[k - 1]);
+  const cpLabel = (c, k) => { const p = c.procs[0] || {}; return (cpCont(k) ? "↳ continued: " : stepNo(p, k) + " – ") + ((p.desc || "").trim().split("\n")[0].slice(0, 28) || "(no name yet)"); };
 
   function viewCP() {
     if (cpIndex >= doc.controlPlans.length) cpIndex = 0;
@@ -631,6 +635,7 @@
     const pick = doc.controlPlans.map((c, i) =>
       `<button type="button" class="${i === k ? "on" : ""}" data-act="cpPick" data-k="${i}" title="${esc(cpLabel(c, i))}">${cpName(i)}<span class="pick-sub">${esc(cpLabel(c, i))}</span></button>`).join("") +
       `<button class="add" type="button" data-act="cpAdd" data-k="${k}">+ Add control plan (next process)</button>` +
+      `<button class="add" type="button" data-act="cpContinue" data-k="${k}" title="More rows for this process on a new sheet, without the title block">+ Continue this process on a new sheet</button>` +
       (doc.controlPlans.length > 1 ? `<span class="grow"></span><button class="icon del" type="button" data-act="cpDel" data-k="${k}">Delete ${cpName(k)}</button>` : "");
     const stage = cp.stageList.map((st, n) => `<div class="stage">
         <input type="checkbox" data-path="${P}.stageList.${n}.on"${st.on ? " checked" : ""} title="Tick to mark this stage">
@@ -670,9 +675,14 @@
       <div class="cp-pick">${pick}</div>
       <section class="card">
         <h2>${cpName(k)} – details</h2>
+        ${cpCont(k) ? `<p class="suggest">This sheet carries on the process of ${cpName(k - 1)} (same process number and name): in Excel it has
+          no title block, only the column headings and the rows, and the appendix, amendment history and note print after the last part.
+          The details below are used only when the process changes.</p>` : ""}
         <p class="hint">Part name, part numbers, customer and prepared / approved by come from <b>Document details</b>.
           <b>Each Control Plan is one process and one sheet</b> in Excel. For the next process use
           <b>+ Add control plan (next process)</b>: it copies this title block, stages and note, which can then be changed.
+          For more rows of the same process on another sheet use <b>+ Continue this process on a new sheet</b>: that sheet has no
+          title block, only the column headings.
           Control Plans do not change the Process Flow or the PFMEA.
           <button type="button" data-act="copyNames" data-to="cp">Make one Control Plan per Process Flow step</button></p>
         <p class="hint">If a row's <b>Methods – evaluation / measurement technique</b> is the same as in another row, its empty
@@ -977,6 +987,17 @@
       const list = doc.controlPlans[cpIndex].stageList;
       if (list.length === 1) { alert("Keep at least one stage."); return false; }
       list.splice(+d.n, 1);
+    },
+    // The process of the Control Plan shown carried on on a new sheet: same number, name, machine and
+    // the four merged boxes, new empty rows. In Excel it has no title block (only the column headings).
+    cpContinue(d) {
+      const k = +d.k, cur = doc.controlPlans[k], c = cpLike(cur, doc.header), p = cur.procs[0];
+      if (!(p.desc || "").trim()) { alert("Type the process name first: a sheet carries on the process with the same number and name."); return false; }
+      ["no", "desc", "machine", "sample", "control", "resp", "reaction"].forEach((f) => (c.procs[0][f] = p[f]));
+      c.amendments = JSON.parse(JSON.stringify(cur.amendments));
+      doc.controlPlans.splice(k + 1, 0, c);
+      cpIndex = k + 1;
+      return () => window.scrollTo(0, 0);
     },
     // A new Control Plan (= the next process) after the one shown. Its process number, name and machine
     // come from the Process Flow step after the current process's step, if that one has no Control Plan yet.
