@@ -98,7 +98,42 @@
       if (opts.noFill) {
         set("fillId", 0);
       }
+      if (opts.font !== undefined) {
+        set("fontId", opts.font);
+        set("applyFont", "1");
+      }
       if (opts.vertical) xf = xf.replace(/vertical="[^"]*"/, `vertical="${opts.vertical}"`);
+      if (opts.horizontal) xf = xf.replace(/horizontal="[^"]*"/, `horizontal="${opts.horizontal}"`);
+      const id = this.xfs.length + this.newXfs.length;
+      this.newXfs.push(xf);
+      this.cache.set(key, id);
+      return id;
+    }
+    // Style `s` with the orange fill of the format (fill 7, as in the Amendment History header):
+    // a selected Control Plan stage. Text centred.
+    highlight(s) {
+      return this.withFill(s, 7, true);
+    }
+    // A solid fill of colour `rgb` (e.g. "FFFFFF00"), added to the style sheet once.
+    solidFill(rgb) {
+      const key = "fill#" + rgb;
+      if (this.cache.has(key)) return this.cache.get(key);
+      this.newFills = this.newFills || [];
+      const fills = /<fills count="(\d+)">/.exec(this.xml);
+      const id = +fills[1] + this.newFills.length;
+      this.newFills.push(`<fill><patternFill patternType="solid"><fgColor rgb="${rgb}"/><bgColor indexed="64"/></patternFill></fill>`);
+      this.cache.set(key, id);
+      return id;
+    }
+    // Style `s` with fill `fillId` (and text centred if `center`).
+    withFill(s, fillId, center) {
+      const key = s + "#fill" + fillId + (center ? "c" : "");
+      if (this.cache.has(key)) return this.cache.get(key);
+      let xf = s < this.xfs.length ? this.xfs[s] : this.newXfs[s - this.xfs.length];
+      xf = xf.replace(/\sfillId="[^"]*"/, ` fillId="${fillId}"`);
+      if (!/applyFill=/.test(xf)) xf = xf.replace(/^<xf\b/, '<xf applyFill="1"');
+      if (center)
+        xf = /horizontal="/.test(xf) ? xf.replace(/horizontal="[^"]*"/, 'horizontal="center"') : xf.replace(/<alignment\b/, '<alignment horizontal="center"');
       const id = this.xfs.length + this.newXfs.length;
       this.newXfs.push(xf);
       this.cache.set(key, id);
@@ -125,6 +160,9 @@
     }
     render() {
       let xml = this.xml;
+      if (this.newFills && this.newFills.length)
+        xml = xml.replace(/<fills count="(\d+)">([\s\S]*?)<\/fills>/, (m, n, inner) =>
+          `<fills count="${+n + this.newFills.length}">${inner}${this.newFills.join("")}</fills>`);
       xml = xml.replace(/<borders count="\d+">([\s\S]*?)<\/borders>/, (m, inner) =>
         `<borders count="${this.borders.length + this.newBorders.length}">${inner}${this.newBorders.join("")}</borders>`
       );
@@ -354,6 +392,24 @@
     if (need > (sh.row(r).ht || 15)) sh.height(r, need);
   }
 
+  // ------------------------------------------------------- signature row
+  // Optional "PREPARED BY / CHECKED BY / APPROVED BY" row at the end of a sheet.
+  // groups: [[firstCol, lastCol] x 3]. Bold 12 pt Cambria (font 15 of the format).
+  const SIGN_LABELS = ["PREPARED  BY:", "CHECKED BY:", "APPROVED BY :"];
+  function signRow(sh, st, r, groups) {
+    sh.height(r, 30);
+    const left = groups[0][0], right = groups[groups.length - 1][1];
+    groups.forEach(([c1, c2], g) => {
+      const s = st.derive(284, box({ l: c1 === left ? "medium" : "thin", r: c2 === right ? "medium" : "thin", t: "medium", b: "medium" }),
+        { font: 15, noFill: true, horizontal: "left", vertical: "center" });
+      // inner cells of the block: only the top / bottom lines
+      const inner = st.derive(284, { t: "medium", b: "medium", r: c2 === right ? "medium" : undefined }, { font: 15, noFill: true });
+      for (const c of colRange(c1, c2)) sh.set(c, r, c === c1 ? s : c === c2 ? s : inner, null);
+      sh.set(c1, r, s, { str: SIGN_LABELS[g] });
+      sh.merge(c1, r, c2, r);
+    });
+  }
+
   // ------------------------------------------------------------------- PFD
   function buildPFD(st, cfg, D) {
     const sh = new Sheet("pfd");
@@ -409,6 +465,10 @@
       if (step.moveSymbols && step.moveSymbols.length) symbolRows.push({ row: t, ht: ht, symbols: step.moveSymbols });
       r += 2;
     });
+    if (h.signPfd !== false) {
+      signRow(sh, st, r, [["B", "D"], ["E", "M"], ["N", "P"]]);
+      r += 1;
+    }
     return { sheet: sh, lastRow: r - 1, drawing: pfdDrawing(symbolRows) };
   }
 
@@ -681,7 +741,7 @@
   // ---------------------------------------------------------- Control plan
   const STAGES = [["B", "proto", "Proto type"], ["C", "prelaunch", "Pre-Launch"], ["D", "production", "Production"]];
 
-  function buildCP(st, cfg, D, cp, pageNo) {
+  function buildCP(st, cfg, D, cp, pageNo, isLast) {
     const sh = new Sheet("cp");
     for (let r = 1; r <= 9; r++) sh.copyRow(r, r);
     sh.copyMerges(1, 9);
@@ -695,9 +755,16 @@
     const list = Array.isArray(cp.stageList)
       ? cp.stageList.filter((st) => clean(st.label))
       : STAGES.map(([, key, label]) => ({ label, on: cp.stages ? !!cp.stages[key] : cp.stage === key }));
-    const stageText = list.map((st) => (st.on ? "\u2611 " : "\u2610 ") + clean(st.label));
-    const stageCells = [stageText[0], stageText[1], stageText.slice(2).join("\n")];
-    ["B", "C", "D"].forEach((c, n) => putFit(sh, W, c, 3, stageCells[n] ? { str: stageCells[n] } : null, [c]));
+    // Every stage is shown; the selected ones are filled orange (as in the format).
+    const groups = [list.slice(0, 1), list.slice(1, 2), list.slice(2)];
+    ["B", "C", "D"].forEach((c, n) => {
+      const g = groups[n];
+      putFit(sh, W, c, 3, g.length ? { str: g.map((x) => clean(x.label)).join("\n") } : null, [c]);
+      if (g.some((x) => x.on)) {
+        const cell = sh.row(3).cells.get(c);
+        cell.s = st.highlight(cell.s);
+      }
+    });
     putFit(sh, W, "G", 3, text(cp.keyContact), GH);
     putFit(sh, W, "P", 3, text(h.preparedBy), P);
     putFit(sh, W, "C", 4, text(cp.cpNo), CD);
@@ -757,6 +824,12 @@
     const a = r;
     sh.copyRow(36, a);
     sh.merge("B", a, "P", a);
+    // yellow background, as in the format
+    const yellow = st.solidFill("FFFFFF00");
+    for (const c of colRange("B", "P")) {
+      const cell = sh.row(a).cells.get(c);
+      if (cell) cell.s = st.withFill(cell.s, yellow);
+    }
     const appendix = ["Appendix :"];
     appendix.push((clean(h.pfdNo) ? clean(h.pfdNo) + " - " : "") + "Process Flow Diagram");
     appendix.push((clean(h.fmeaNo) ? clean(h.fmeaNo) + " - " : "") + "Failure Mode Effects Analysis (Process FMEA)");
@@ -794,6 +867,11 @@
     sh.copyRow(45, nr);
     sh.merge("B", nr, "P", nr);
     put(sh, "B", nr, text(cp.note));
+    // signature row: only on the last Control Plan sheet
+    if (isLast && h.signCp !== false) {
+      signRow(sh, st, nr + 1, [["B", "E"], ["F", "I"], ["J", "P"]]);
+      return { sheet: sh, lastRow: nr + 1 };
+    }
     return { sheet: sh, lastRow: nr };
   }
 
@@ -899,7 +977,7 @@
     const st = new StyleBook(T.styles, cfg.inputColor);
     const pfd = buildPFD(st, cfg, D);
     const fmea = buildPFMEA(st, cfg, D);
-    const cps = D.controlPlans.map((cp, k) => buildCP(st, cfg, D, cp, 3 + k));
+    const cps = D.controlPlans.map((cp, k) => buildCP(st, cfg, D, cp, 3 + k, k === D.controlPlans.length - 1));
 
     const names = ["PFD", "PFMEA"].concat(cps.map((c, k) => (k === 0 ? "CONTROL PLAN" : "CONTROL PLAN " + (k + 1))));
     const quote = (n) => "'" + n.replace(/'/g, "''") + "'";
