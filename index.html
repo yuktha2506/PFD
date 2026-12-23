@@ -358,7 +358,7 @@
         ${field("Customer part no. / Rev / Date", H("cusPartNo"), { ph: "e.g. P0009848/D/04-05-2026" })}
         ${field("Microtech part no.", H("microtechPartNo"))}
         ${field("Core team", H("coreTeam"), { area: true, wide: true })}
-        ${field("Enactment date", H("enactmentDate"))}
+        ${field("Enactment date", H("enactmentDate"), { ph: "Also the Eff. date of the first amendment in the Control Plan" })}
         ${field("Prepared by", H("preparedBy"))}
         ${field("Approved by", H("approvedBy"))}
       </div>
@@ -380,6 +380,12 @@
         ${field("Enactment date", H("fmeaEnactmentDate"), { ph: "Same as above if left empty" })}
         ${field("Team members", H("teamMembers"), { area: true, wide: true, ph: "Same as the core team if left empty" })}
       </div>
+    </section>
+    <section class="card">
+      <h2>Signature row</h2>
+      <p class="hint">An optional row <b>PREPARED BY: · CHECKED BY: · APPROVED BY :</b> printed at the very end, for signatures.</p>
+      <label class="check"><input type="checkbox" data-path="header.signPfd"${doc.header.signPfd !== false ? " checked" : ""}> At the end of the Process Flow Diagram</label>
+      <label class="check"><input type="checkbox" data-path="header.signCp"${doc.header.signCp !== false ? " checked" : ""}> At the end of the last Control Plan sheet</label>
     </section>
     <p class="muted">The Control Plan's own details (stage, control plan no., key contact…) are on the <b>Control Plan</b> tab.</p>`;
   }
@@ -625,7 +631,7 @@
           <button type="button" data-act="copyNames" data-to="cp">Copy process numbers, names and machines from the Process Flow</button></p>
         <p class="hint">If a row's <b>Methods – evaluation / measurement technique</b> is the same as in another row, its empty
           <b>Least count</b> is filled from that row when you leave the box — change it as needed.</p>
-        <fieldset class="f" style="margin-bottom:12px"><span>Stage <span class="muted" style="font-weight:400">(tick one or more; the names can be changed)</span></span><div class="stages">${stage}</div></fieldset>
+        <fieldset class="f" style="margin-bottom:12px"><span>Stage <span class="muted" style="font-weight:400">(tick one or more; the names can be changed. In Excel all stages are shown and the ticked ones are coloured orange)</span></span><div class="stages">${stage}</div></fieldset>
         <div class="grid">
           ${field("Control plan no.", P + ".cpNo")}
           ${field("Key contact", P + ".keyContact")}
@@ -703,6 +709,7 @@
       if (e.type === "change") render();
       return;
     }
+    if (path === "header.enactmentDate") syncEffDate(doc.header.enactmentDate, el.value);
     setPath(path, el.value);
     if (el.tagName === "TEXTAREA") grow(el);
     if (syncName(path, el)) return;
@@ -718,6 +725,15 @@
       });
     }
     save();
+  }
+  // The enactment date is also the effective date of the first amendment (the first issue) in every
+  // Control Plan, unless a different date was typed there (that one is kept; it stays editable).
+  function syncEffDate(oldValue, value) {
+    doc.controlPlans.forEach((c) => {
+      if (!c.amendments.length) c.amendments.push({});
+      const a = c.amendments[0], cur = (a.date || "").trim();
+      if (!cur || cur === (oldValue || "").trim()) a.date = value;
+    });
   }
   // Process number and name are shared by a Process Flow step and the PFMEA processes linked to it.
   function syncName(path, el) {
@@ -931,6 +947,7 @@
       ["keyContact", "controlledBy", "supplier", "coreTeam", "note"].forEach((k) => (c[k] = first[k]));
       c.stageList = first.stageList.map((st) => ({ label: st.label, on: st.on }));
       c.procs = first.procs.map((p) => Object.assign(newCpProc(), { no: p.no, desc: p.desc, machine: p.machine }));
+      c.amendments[0].date = doc.header.enactmentDate || "";
       doc.controlPlans.push(c);
       cpIndex = doc.controlPlans.length - 1;
     },
