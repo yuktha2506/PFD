@@ -158,8 +158,6 @@ def main():
     out["images"] = images
     out["source"] = SRC.name
 
-    # Macros (vba\PFDTools.bas + vba\ThisWorkbook.txt) packed as xl/vbaProject.bin.
-    # Sheet code names Sheet1..Sheet4 = PFD, PFMEA, CONTROL PLAN, hidden CP_TEMPLATE.
     import vba_project
     vba_dir = HERE / "vba"
     tools = (vba_dir / "PFDTools.bas").read_text(encoding="cp1252")
