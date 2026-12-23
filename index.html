@@ -139,6 +139,16 @@
   .drop .main { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .drop .sub2 { color: var(--muted); font-size: 13px; }
   .drop .pick { margin-left: auto; flex: none; font-size: 13px; font-weight: 600; color: var(--accent); padding: 6px 12px; border: 1px solid var(--accent); border-radius: 6px; background: #fff; }
+
+  /* preview window */
+  .pv { position: fixed; inset: 0; z-index: 50; background: rgba(20, 26, 34, .55); display: flex; padding: 24px; }
+  .pv[hidden] { display: none; }
+  .pv-box { flex: 1; display: flex; flex-direction: column; background: var(--card); border-radius: 10px; overflow: hidden; box-shadow: 0 12px 40px rgba(0,0,0,.3); }
+  .pv-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .pv-head b { font-size: 15px; }
+  .pv-body { flex: 1; position: relative; background: #525659; }
+  .pv-body iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .pv-wait { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: 15px; text-align: center; padding: 20px; }
 </style>
 </head>
 <body>
@@ -151,6 +161,7 @@
     </div>
     <div class="grow"></div>
     <label class="name">File name <input type="text" id="fileName" value="PFD, PFMEA, CP"></label>
+    <button id="preview" type="button" title="See the document as it will print, before downloading">Preview</button>
     <button class="primary green" id="dlExcel" type="button">Download Excel</button>
     <button class="primary" id="dlPdf" type="button">Download PDF</button>
   </div>
@@ -170,6 +181,19 @@
   </div>
   <div id="view"></div>
 </main>
+<div class="pv" id="pv" hidden role="dialog" aria-modal="true" aria-labelledby="pvTitle">
+  <div class="pv-box">
+    <div class="pv-head">
+      <b id="pvTitle">Preview</b>
+      <span class="muted" id="pvNote">As Excel will print it: one sheet after another (PFD, PFMEA, Control Plan…)</span>
+      <span class="grow"></span>
+      <button class="primary green" id="pvExcel" type="button" disabled>Download Excel</button>
+      <button class="primary" id="pvPdf" type="button" disabled>Download PDF</button>
+      <button id="pvClose" type="button">Close</button>
+    </div>
+    <div class="pv-body"><div class="pv-wait" id="pvWait"></div><iframe id="pvFrame" title="Preview of the document" hidden></iframe></div>
+  </div>
+</div>
 
 <script src="template-data.js"></script>
 <script src="app.js"></script>
@@ -1058,27 +1082,31 @@
     }
   });
 
-  async function toPdf(blob, name, btn) {
-    if (location.protocol === "file:") {
-      status("PDF needs the local server: run “python server.py” in the PFD folder and open http://localhost:8090.", "err");
-      return;
+  const NEED_SERVER = "PDF needs the local server: run “python server.py” in the PFD folder and open http://localhost:8090.";
+  // The workbook turned into a PDF by Excel on the server: {pdf, pdfName}.
+  async function fetchPdf(blob, name) {
+    if (location.protocol === "file:") throw new Error(NEED_SERVER);
+    const res = await fetch("/api/pdf", {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(name) },
+      body: blob,
+    });
+    if (!res.ok) {
+      const text = await res.text();
+      if (res.status === 501 || res.status === 405 || /<html/i.test(text))
+        throw new Error("this page is not running from the PDF server. Close the current server window, run “python server.py” in the PFD folder and open the address it shows (http://localhost:8090).");
+      throw new Error(text || res.statusText);
     }
+    const pdfName = decodeURIComponent(res.headers.get("X-File-Name") || "") || name.replace(/\.xls[xm]$/i, "") + ".pdf";
+    return { pdf: await res.blob(), pdfName };
+  }
+  async function toPdf(blob, name, btn) {
+    if (location.protocol === "file:") { status(NEED_SERVER, "err"); return; }
     btn.disabled = true;
     status("Making the PDF in Excel… this can take up to a minute.");
     try {
-      const res = await fetch("/api/pdf", {
-        method: "POST",
-        headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(name) },
-        body: blob,
-      });
-      if (!res.ok) {
-        const text = await res.text();
-        if (res.status === 501 || res.status === 405 || /<html/i.test(text))
-          throw new Error("this page is not running from the PDF server. Close the current server window, run “python server.py” in the PFD folder and open the address it shows (http://localhost:8090).");
-        throw new Error(text || res.statusText);
-      }
-      const pdfName = decodeURIComponent(res.headers.get("X-File-Name") || "") || name.replace(/\.xls[xm]$/i, "") + ".pdf";
-      download(await res.blob(), pdfName);
+      const { pdf, pdfName } = await fetchPdf(blob, name);
+      download(pdf, pdfName);
       status("Downloaded “" + pdfName + "”.", "ok");
     } catch (err) {
       status("Could not make the PDF: " + err.message, "err");
@@ -1091,6 +1119,59 @@
     let blob;
     try { blob = xlsxBlob(); } catch (err) { status("Could not build the document: " + err.message, "err"); return; }
     toPdf(blob, baseName() + ".xlsx", $("dlPdf"));
+  });
+
+  // Preview: the workbook as Excel prints it (the same PDF as "Download PDF"), shown in a window
+  // over the page, with the Excel and PDF of exactly what is shown ready to download.
+  let pv = null; // {xlsx, pdf, pdfName, url, run}
+  function closePreview() {
+    if (pv && pv.url) URL.revokeObjectURL(pv.url);
+    pv = null;
+    $("pv").hidden = true;
+    $("pvFrame").hidden = true;
+    $("pvFrame").removeAttribute("src");
+    document.body.style.overflow = "";
+  }
+  async function openPreview() {
+    if (!checkRatings()) return;
+    let xlsx;
+    try { xlsx = xlsxBlob(); } catch (err) { status("Could not build the document: " + err.message, "err"); return; }
+    closePreview();
+    const run = {};
+    pv = { xlsx, run };
+    $("pv").hidden = false;
+    document.body.style.overflow = "hidden";
+    $("pvTitle").textContent = "Preview – " + baseName();
+    $("pvWait").textContent = "Making the preview in Excel… this can take up to a minute.";
+    $("pvExcel").disabled = false;
+    $("pvPdf").disabled = true;
+    $("pvClose").focus();
+    try {
+      const { pdf, pdfName } = await fetchPdf(xlsx, baseName() + ".xlsx");
+      if (!pv || pv.run !== run) return; // closed or started again meanwhile
+      Object.assign(pv, { pdf, pdfName, url: URL.createObjectURL(pdf) });
+      $("pvFrame").src = pv.url + "#view=FitH";
+      $("pvFrame").hidden = false;
+      $("pvWait").textContent = "";
+      $("pvPdf").disabled = false;
+    } catch (err) {
+      if (!pv || pv.run !== run) return;
+      $("pvWait").textContent = "Could not make the preview: " + err.message;
+    }
+  }
+  $("preview").addEventListener("click", openPreview);
+  $("pvClose").addEventListener("click", closePreview);
+  $("pv").addEventListener("click", (e) => { if (e.target === $("pv")) closePreview(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && pv) closePreview(); });
+  $("pvExcel").addEventListener("click", () => {
+    if (!pv) return;
+    download(pv.xlsx, baseName() + ".xlsx");
+    status("Downloaded “" + baseName() + ".xlsx”.", "ok");
+  });
+  $("pvPdf").addEventListener("click", () => {
+    if (!pv || !pv.pdf) return;
+    download(pv.pdf, pv.pdfName);
+    status("Downloaded “" + pv.pdfName + "”.", "ok");
   });
 
   // Upload an Excel file edited outside the website.
