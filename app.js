@@ -1,3 +1,12 @@
+/*
+ * PFD / PFMEA / Control Plan Excel generator.
+ *
+ * buildWorkbook(cfg) returns the bytes of an .xlsx file whose fixed parts
+ * (logo, titles, document numbers, labels, column headers, symbol legend,
+ * borders, column widths, print setup) come from template-data.js, which is
+ * extracted from "FORMAT PFD,FMEA,CP.xlsx". The input areas of the format are
+ * filled from the data entered on the website (cfg.doc).
+ */
 (function (root) {
   "use strict";
 
@@ -11,6 +20,8 @@
     pfmeaRowHeight: 48,
     cpRowHeight: 30,
     inputColor: "none", // "none" (white), "red" (as in the format) or "yellow"
+    protect: false, // true: sheets protected (no password), only the input cells can be typed in.
+                    // Excel turns off Merge & Center (and inserting rows etc.) on a protected sheet.
   };
 
   // ---------------------------------------------------------------- helpers
@@ -270,9 +281,10 @@
         // every empty row below the sheet; empty rows use the same style without borders (10).
         (this.key === "cp" ? this.tpl.cols.replace(/style="2[0-5]"/g, 'style="10"') : this.tpl.cols) +
         `<sheetData>${data}</sheetData>` +
-        // Protected without a password (Review > Unprotect Sheet): only the input cells
-        // can be typed in; row heights and column widths can still be changed.
-        '<sheetProtection sheet="1" objects="1" scenarios="1" formatColumns="0" formatRows="0"/>' +
+        // Optionally protected without a password (Review > Unprotect Sheet): only the input cells
+        // can be typed in; row heights and column widths can still be changed. Unprotected, everything
+        // can be edited and merged in Excel.
+        (opts.protect ? '<sheetProtection sheet="1" objects="1" scenarios="1" formatColumns="0" formatRows="0"/>' : "") +
         merges +
         dv +
         tail +
@@ -306,8 +318,10 @@
   //   revisions:   [{no, date, details}]
   //   controlPlans:[{stageList:[{label, on}], keyContact, cpNo, coreTeam, controlledBy, supplier, note,
   //                  amendments:[{rev, desc, date, ecn}],
-  //                  procs:[{no, desc, machine, sample, control, resp, reaction,
-  //                          rows:[{productChar, cls, spec, method, lc, poka}]}]}]
+  //                  procs:[{no, desc, machine, control, resp, reaction,
+  //                          rows:[{productChar, cls, spec, method, lc, size, freq, poka}]}]}]
+  //                  (sample size and frequency per row, not merged: the user merges in Excel if needed;
+  //                  older data had one "sample" per process, still printed merged when no row has its own)
   // Each section has its own processes. (Older data had one shared "steps" list with
   // steps[].fmea and controlPlans[].steps[stepId]; that is still read.)
   const SYMBOL_COLS = { storage: 5, transport: 6, operation: 7, inspection: 8, opinsp: 9, delay: 10, rework: 11, rejection: 12 };
@@ -586,77 +600,30 @@
   }
 
   // ----------------------------------------------------------------- PFMEA
-  // Page layout. A page that starts a new process begins with the title block (format rows 2-7)
-  // and the column headings (rows 8-9); a page where a process carries on (chosen on the website,
-  // or because the process is too long for the page) begins with the column headings only.
-  // The page breaks are set here, so Excel never breaks a page by itself: the height that fits
-  // on an A3 landscape page at the scale "fit to page width" gives is worked out below.
-  const PT_PER_CHAR = 5.507; // Excel column width (characters) -> points, measured with the format's font
-  function pageRoom(sheetKey, firstCol, lastCol) {
-    const t = T.sheets[sheetKey], W = colWidths(t);
-    const width = W(colRange(firstCol, lastCol)) * PT_PER_CHAR;
-    const ps = /<pageSetup\b([^>]*)\/>/.exec(t.tail)[1], pm = /<pageMargins\b([^>]*)\/>/.exec(t.tail)[1];
-    const num = (a, k) => +(new RegExp(k + '="([\\d.]+)"').exec(a) || [0, 0])[1];
-    const paper = num(ps, "paperSize") === 8 ? [841.89, 1190.55] : [595.28, 841.89]; // A3 / A4, portrait
-    const [pw, ph] = /landscape/.test(ps) ? [paper[1], paper[0]] : paper;
-    const scale = Math.min(1, Math.floor(((pw - (num(pm, "left") + num(pm, "right")) * 72) / width) * 100) / 100);
-    return ((ph - (num(pm, "top") + num(pm, "bottom")) * 72) / scale) * 0.96; // a little spare
-  }
-
+  // As in the format's PFMEA sheet: the title block (rows 2-7) once at the top, the column headings
+  // (rows 8-9) repeated at the top of every printed page (print titles), the processes one after
+  // another with Excel starting a new page when one is full, each process's number and name one
+  // merged cell next to its rows, and the revision history straight after the last row.
+  // A new page is forced only where the website asks for one ("Starts a new page", or a process
+  // continued on a new page).
   function buildPFMEA(st, cfg, D) {
     const sh = new Sheet("pfmea");
+    for (let r = 1; r <= 9; r++) sh.copyRow(r, r);
+    sh.copyMerges(1, 9);
     const h = D.header;
     const W = colWidths(sh.tpl);
-    const ROOM = pageRoom("pfmea", "B", "U");
-    const titles = []; // first row (0-based offset from the format's row 2) of every title block, for the logo
-    const tplHt = (r) => sh.tpl.rows[r].ht || 15;
-
-    // Title block (format rows 2-7) from row r0; returns its height.
-    const titleBlock = (r0) => {
-      const off = r0 - 2;
-      for (let r = 2; r <= 7; r++) sh.copyRow(r, r + off);
-      sh.copyMerges(2, 7, off);
-      const CE = ["C", "D", "E"], RU = ["R", "S", "T", "U"];
-      putFit(sh, W, "C", 4 + off, text(h.keyContact), CE);
-      putFit(sh, W, "H", 4 + off, text(h.model), ["H", "I", "J"]);
-      putFit(sh, W, "R", 4 + off, text(h.fmeaNo), RU);
-      putFit(sh, W, "C", 5 + off, text(h.partName), CE);
-      put(sh, "H", 5 + off, text(clean(h.teamMembers) || h.coreTeam)); // spans rows 5-7
-      putFit(sh, W, "R", 5 + off, text(h.preparedBy), RU);
-      putFit(sh, W, "C", 6 + off, text(h.microtechPartNo), CE);
-      putFit(sh, W, "R", 6 + off, text(h.approvedBy), RU);
-      putFit(sh, W, "C", 7 + off, text(h.cusPartNo), CE);
-      putFit(sh, W, "R", 7 + off, text(clean(h.fmeaEnactmentDate) || h.enactmentDate), RU);
-      sh.input("R", 2 + off); // Document # / revision / revision date
-      titles.push(off);
-      let t = 0;
-      for (let r = 2; r <= 7; r++) t += sh.row(r + off).ht || 15;
-      return t;
-    };
-    // Column headings (format rows 8-9) from row r0; returns their height.
-    const headings = (r0) => {
-      sh.copyRow(8, r0);
-      sh.copyRow(9, r0 + 1);
-      sh.copyMerges(8, 9, r0 - 8);
-      return tplHt(8) + tplHt(9);
-    };
-
-    sh.copyRow(1, 1);
-    let r = 2;
-    let used = titleBlock(2);
-    used += headings(8);
-    r = 10;
-    let bodyOnPage = false;
-    // A new page from row r: with the title block (a new process) or the headings only (carried on).
-    const newPage = (withTitle) => {
-      closeSeg();
-      sh.rowBreaks.push(r - 1);
-      used = 0;
-      if (withTitle) { used += titleBlock(r); r += 6; }
-      used += headings(r);
-      r += 2;
-      bodyOnPage = false;
-    };
+    const CE = ["C", "D", "E"], RU = ["R", "S", "T", "U"];
+    putFit(sh, W, "C", 4, text(h.keyContact), CE);
+    putFit(sh, W, "H", 4, text(h.model), ["H", "I", "J"]);
+    putFit(sh, W, "R", 4, text(h.fmeaNo), RU);
+    putFit(sh, W, "C", 5, text(h.partName), CE);
+    put(sh, "H", 5, text(clean(h.teamMembers) || h.coreTeam)); // spans rows 5-7
+    putFit(sh, W, "R", 5, text(h.preparedBy), RU);
+    putFit(sh, W, "C", 6, text(h.microtechPartNo), CE);
+    putFit(sh, W, "R", 6, text(h.approvedBy), RU);
+    putFit(sh, W, "C", 7, text(h.cusPartNo), CE);
+    putFit(sh, W, "R", 7, text(clean(h.fmeaEnactmentDate) || h.enactmentDate), RU);
+    sh.input("R", 2); // Document # / revision / revision date
 
     // column -> template base style (row 10 of the format)
     const base = { C: 126, D: 97, E: 127, F: 128, G: 129, H: 130, I: 131, J: 132, K: 133, L: 134,
@@ -665,85 +632,72 @@
       O: "action", P: "resp", Q: "taken" };
     const ratingField = { G: "sev", J: "occ", M: "det", R: "s", S: "o", T: "d" };
 
-    // The process number and name: one merged cell next to the process's rows on each page
-    // (repeated on a page where the process carries on).
-    let seg = null; // {title, first, total}
-    const bodyRows = [];
-    function closeSeg() {
-      if (!seg) return;
+    let r = 10;
+    const first = r;
+    // The process number and name: one merged cell over all the process's rows (as in the format,
+    // also across a page break; the PDF repeats it on each page).
+    let group = null; // {key, title, first, total}
+    const closeGroup = () => {
+      if (!group) return;
       const last = r - 1;
-      if (last >= seg.first) {
-        const need = fitHeight(0, lines(seg.title, W(["B"])));
-        if (need > seg.total) { sh.height(last, sh.row(last).ht + need - seg.total); used += need - seg.total; }
-        block(sh, "B", seg.first, "B", last, st.derive(509, box({ l: "medium" })), text(seg.title));
-      }
-      seg = null;
-    }
+      const need = fitHeight(0, lines(group.title, W(["B"])));
+      if (need > group.total) sh.height(last, sh.row(last).ht + need - group.total);
+      block(sh, "B", group.first, "B", last, st.derive(509, box({ l: "medium" })), text(group.title));
+      group = null;
+    };
 
     const procs = Array.isArray(D.fmeaProcs) && D.fmeaProcs.length ? D.fmeaProcs : D.steps;
-    let prevKey = null, prevTitle = null;
     procs.forEach((step, i) => {
       const rows = step.fmea && step.fmea.length ? step.fmea : [{}];
       const sl = slNumbers(rows);
       // a process linked to a Process Flow step without a typed number gets that step's automatic number
       const k = step.stepId && D.fmeaProcs ? D.steps.findIndex((x) => x.id === step.stepId) : -1;
       const no = k >= 0 && !clean(step.no) ? stepNo(D.steps[k], k) : stepNo(step, i);
+      const title = clean(step.desc) ? no + " - " + clean(step.desc) : no;
       // A process with the same number and name as the one before it (or with no number and
-      // name and an SL that does not start at 1) is that process carried on.
+      // name and an SL that does not start at 1) is that process carried on: one merged cell.
       const key = (clean(step.no) + "|" + clean(step.desc)).toLowerCase();
       const firstSl = clean(rows[0] && rows[0].sl);
-      const carriesOn = prevKey !== null && (key === prevKey || (key === "|" && firstSl && firstSl !== "1"));
-      const title = carriesOn ? prevTitle : clean(step.desc) ? no + " - " + clean(step.desc) : no;
-      if (!carriesOn) { prevKey = key; prevTitle = title; }
-
+      const carriesOn = group && (key === group.key || (key === "|" && firstSl && firstSl !== "1"));
+      if (!carriesOn) {
+        closeGroup();
+        group = { key, title, first: r, total: 0 };
+      }
       rows.forEach((row, j) => {
-        let need = 0;
-        for (const c of Object.keys(field)) need = Math.max(need, lines(row[field[c]], W([c])));
-        const ht = fitHeight(cfg.pfmeaRowHeight, need);
-        // page break chosen on the website: a new process (title block) or the process carried on
-        const chosen = j === 0 ? i > 0 && step.fmeaNewPage !== false && D.fmeaPagePerProcess !== false : !!row.newPage;
-        if (chosen && bodyOnPage) newPage(j === 0 && !carriesOn);
-        else if (bodyOnPage && used + ht > ROOM) newPage(j === 0 && !carriesOn); // the page is full
-        if (!seg) seg = { title, first: r, total: 0 };
-        else if (j === 0 && !carriesOn) { closeSeg(); seg = { title, first: r, total: 0 }; }
         const rr = r;
+        // a new page only where the website asks for one
+        if (rr > first && ((j === 0 && step.fmeaNewPage === true) || (j > 0 && row.newPage))) sh.rowBreaks.push(rr - 1);
+        let need = 0;
         for (const c of Object.keys(base)) {
           const s = st.derive(base[c], box({ r: c === "U" ? "medium" : "thin" }));
           let v = null;
           if (c === "C") v = rating(sl[j]);
           else if (c === "N") v = { f: `IF(COUNT(G${rr},J${rr},M${rr})=3,G${rr}*J${rr}*M${rr},"")` };
           else if (c === "U") v = { f: `IF(COUNT(R${rr},S${rr},T${rr})=3,R${rr}*S${rr}*T${rr},"")` };
-          else if (field[c]) v = text(row[field[c]]);
-          else if (ratingField[c]) v = rating(row[ratingField[c]]);
+          else if (field[c]) {
+            v = text(row[field[c]]);
+            need = Math.max(need, lines(row[field[c]], W([c])));
+          } else if (ratingField[c]) v = rating(row[ratingField[c]]);
           sh.set(c, rr, s, v);
           if (c !== "N" && c !== "U") sh.input(c, rr);
         }
+        const ht = fitHeight(cfg.pfmeaRowHeight, need);
         sh.height(rr, ht);
-        seg.total += ht;
-        used += ht;
-        bodyRows.push(rr);
-        bodyOnPage = true;
+        group.total += ht;
         r++;
       });
     });
-    closeSeg();
-    if (bodyRows.length) {
-      const ratings = [];
-      // ranges of consecutive body rows (headings between pages are left out)
-      let a = bodyRows[0], b = a;
-      const flush = () => ["G", "J", "M", "R", "S", "T"].forEach((c) => ratings.push(`${c}${a}:${c}${b}`));
-      for (const x of bodyRows.slice(1)) { if (x === b + 1) b = x; else { flush(); a = b = x; } }
-      flush();
+    closeGroup();
+    const lastBody = r - 1;
+    if (lastBody >= first) {
+      const ratings = ["G", "J", "M", "R", "S", "T"].map((c) => `${c}${first}:${c}${lastBody}`).join(" ");
       sh.validations.push(
-        `<dataValidation type="whole" allowBlank="1" showErrorMessage="1" errorTitle="Rating" error="Enter a whole number from 1 to 10." sqref="${ratings.join(" ")}"><formula1>1</formula1><formula2>10</formula2></dataValidation>`
+        `<dataValidation type="whole" allowBlank="1" showErrorMessage="1" errorTitle="Rating" error="Enter a whole number from 1 to 10." sqref="${ratings}"><formula1>1</formula1><formula2>10</formula2></dataValidation>`
       );
     }
 
-    // Revision table (+ the optional signature row); on a page of its own if it does not fit.
+    // Revision table, straight after the last row (as in the format)
     const revs = D.revisions && D.revisions.length ? D.revisions : [{}];
-    const sign = h.signPfmea !== false;
-    const tail = tplHt(104) + revs.length * tplHt(105) + (sign ? 30 : 0);
-    if (used + tail > ROOM) { sh.rowBreaks.push(r - 1); used = 0; }
     sh.copyRow(104, r);
     sh.merge("C", r, "D", r);
     sh.merge("E", r, "U", r);
@@ -759,24 +713,11 @@
     });
     let lastRow = r + revs.length;
     // optional signature row below the revision history
-    if (sign) {
+    if (h.signPfmea !== false) {
       lastRow++;
       signRow(sh, st, lastRow, [["B", "F"], ["G", "L"], ["M", "U"]]);
     }
-    return { sheet: sh, lastRow, drawing: repeatLogo(T.drawings.pfmea, titles) };
-  }
-
-  // The format's logo, once more for every repeated title block (row offsets).
-  function repeatLogo(xml, offsets) {
-    xml = xml.replace(/<xdr:clientData fLocksWithSheet="0"\/>/g, "<xdr:clientData/>"); // locked with the sheet
-    const anchors = xml.match(/<xdr:twoCellAnchor\b[\s\S]*?<\/xdr:twoCellAnchor>/g) || [];
-    let id = 900;
-    const extra = [];
-    offsets.filter((o) => o > 0).forEach((o) => anchors.forEach((a) => {
-      extra.push(a.replace(/<xdr:row>(\d+)<\/xdr:row>/g, (m, n) => `<xdr:row>${+n + o}</xdr:row>`)
-        .replace(/<xdr:cNvPr id="\d+" name="([^"]*)"/, (m, n) => `<xdr:cNvPr id="${id++}" name="${n} ${id}"`));
-    }));
-    return xml.replace("</xdr:wsDr>", extra.join("") + "</xdr:wsDr>");
+    return { sheet: sh, lastRow };
   }
 
   // ---------------------------------------------------------- Control plan
@@ -830,7 +771,7 @@
       putFit(sh, W, "C", 7, text(h.cusPartNo), CD);
     }
 
-    const rowField = { F: "productChar", G: "cls", H: "spec", I: "method", J: "lc", M: "poka" };
+    const rowField = { F: "productChar", G: "cls", H: "spec", I: "method", J: "lc", K: "size", L: "freq", M: "poka" };
     let r = top;
     const procs = Array.isArray(cp.procs) && cp.procs.length ? cp.procs
       : D.steps.map((s) => Object.assign({ no: s.no, desc: s.desc, machine: s.machine }, (cp.steps && cp.steps[s.id]) || {}));
@@ -843,7 +784,8 @@
       block(sh, "B", r1, "B", r2, st.derive(334, box({ l: "medium" })), text(stepNo(step, i)));
       block(sh, "C", r1, "C", r2, st.derive(337, box()), text(step.desc));
       block(sh, "D", r1, "D", r2, st.derive(340, box()), text(step.machine));
-      block(sh, "K", r1, "L", r2, st.derive(284, box()), text(data.sample));
+      const oldSample = clean(data.sample) && !rows.some((row) => clean(row.size) || clean(row.freq));
+      if (oldSample) block(sh, "K", r1, "L", r2, st.derive(284, box()), text(data.sample));
       block(sh, "N", r1, "N", r2, st.derive(343, box()), text(data.control));
       block(sh, "O", r1, "O", r2, st.derive(281, box()), text(data.resp));
       block(sh, "P", r1, "P", r2, st.derive(328, box({ r: "medium" })), text(data.reaction));
@@ -856,9 +798,12 @@
         sh.set("H", rr, st.derive(208, box()), text(row.spec));
         sh.set("I", rr, st.derive(250, box()), text(row.method));
         sh.set("J", rr, st.derive(208, box()), text(row.lc));
+        if (!oldSample) {
+          sh.set("K", rr, st.derive(284, box()), text(row.size));   // sample size
+          sh.set("L", rr, st.derive(284, box()), text(row.freq));   // sample frequency
+        }
         sh.set("M", rr, st.derive(251, box()), text(row.poka));
-        sh.input("F", rr, "J", rr);
-        sh.input("M", rr);
+        sh.input("F", rr, "M", rr);
         const need = Math.max(...Object.entries(rowField).map(([c, f]) => lines(row[f], W([c]))));
         const ht = fitHeight(cfg.cpRowHeight, need);
         sh.height(rr, ht);
@@ -867,7 +812,7 @@
       // merged step cells (process, machine, sample, reaction ...) must fit too
       const blockNeed = Math.max(
         lines(stepNo(step, i), W(["B"])), lines(step.desc, W(["C"])), lines(step.machine, W(["D"])),
-        lines(data.sample, W(["K", "L"])), lines(data.resp, W(["O"])), lines(data.reaction, W(["P"]))
+        oldSample ? lines(data.sample, W(["K", "L"])) : 1, lines(data.resp, W(["O"])), lines(data.reaction, W(["P"]))
       );
       const blockH = fitHeight(0, blockNeed);
       if (blockH > total) sh.height(r2, sh.row(r2).ht + (blockH - total));
@@ -1063,7 +1008,9 @@
     const quote = (n) => "'" + n.replace(/'/g, "''") + "'";
     let defined =
       `<definedName name="_xlnm.Print_Area" localSheetId="0">${quote(names[0])}!$B$2:$P$${pfd.lastRow}</definedName>` +
-      `<definedName name="_xlnm.Print_Area" localSheetId="1">${quote(names[1])}!$B$2:$U$${fmea.lastRow}</definedName>`;
+      `<definedName name="_xlnm.Print_Area" localSheetId="1">${quote(names[1])}!$B$2:$U$${fmea.lastRow}</definedName>` +
+      // as in the format: the column headings at the top of every printed PFMEA page
+      `<definedName name="_xlnm.Print_Titles" localSheetId="1">${quote(names[1])}!$8:$9</definedName>`;
     cps.forEach((cp, k) => {
       defined += `<definedName name="_xlnm.Print_Area" localSheetId="${2 + k}">${quote(names[2 + k])}!$B$1:$P$${cp.lastRow}</definedName>`;
     });
@@ -1128,12 +1075,12 @@
 
     // Render sheets before styles: rendering is what registers derived styles.
     const sheets = [
-      pfd.sheet.render({ st, zoom: 70, selected: true }),
-      fmea.sheet.render({ st, zoom: 60 }),
-    ].concat(cps.map((cp, k) => cp.sheet.render({ st, zoom: 60, firstPageInCell: true })));
+      pfd.sheet.render({ st, zoom: 70, selected: true, protect: !!cfg.protect }),
+      fmea.sheet.render({ st, zoom: 60, protect: !!cfg.protect }),
+    ].concat(cps.map((cp, k) => cp.sheet.render({ st, zoom: 60, firstPageInCell: true, protect: !!cfg.protect })));
     // the format's pictures (logo ...) are locked with the sheet
     const lockPics = (xml) => xml.replace(/<xdr:clientData fLocksWithSheet="0"\/>/g, "<xdr:clientData/>");
-    const drawings = [[pfd.drawing, T.drawings.pfd_rels], [fmea.drawing, T.drawings.pfmea_rels]].concat(
+    const drawings = [[pfd.drawing, T.drawings.pfd_rels], [lockPics(T.drawings.pfmea), T.drawings.pfmea_rels]].concat(
       cps.map((c, k) => [cpSheets[k].cont ? T.drawings.cp.replace(/<xdr:twoCellAnchor\b[\s\S]*<\/xdr:twoCellAnchor>/, "") : lockPics(T.drawings.cp), T.drawings.cp_rels])
     );
 
@@ -1156,9 +1103,575 @@
     });
     const files = textParts.map(([n, s]) => [n, enc.encode(s)]);
     for (const [name, data] of Object.entries(T.images)) files.push(["xl/media/" + name, b64(data)]);
-    return { bytes: zip(files), macros: false };
+    return { bytes: zip(files), macros: false, parts: textParts, images: T.images };
   }
 
-  root.PFDGenerator = { buildWorkbook, blankDoc, slNumbers, SYMBOL_COLS, DEFAULTS };
+  // ------------------------------------------------------------------ HTML export
+  // buildHtml(cfg) builds the same workbook as buildWorkbook and turns it into one self-contained
+  // web page: every sheet as Excel shows it (column widths, row heights, fonts, fills, borders,
+  // merged cells, the logo and the PFD symbols with their flow lines), chosen from a list.
+  // Runs in a browser (needs DOMParser).
+  const INDEXED = ["000000", "FFFFFF", "FF0000", "00FF00", "0000FF", "FFFF00", "FF00FF", "00FFFF", "000000", "FFFFFF",
+    "FF0000", "00FF00", "0000FF", "FFFF00", "FF00FF", "00FFFF", "800000", "008000", "000080", "808000", "800080", "008080",
+    "C0C0C0", "808080", "9999FF", "993366", "FFFFCC", "CCFFFF", "660066", "FF8080", "0066CC", "CCCCFF", "000080", "FF00FF",
+    "FFFF00", "00FFFF", "800080", "800000", "008080", "0000FF", "00CCFF", "CCFFFF", "CCFFCC", "FFFF99", "99CCFF", "FF99CC",
+    "CC99FF", "FFCC99", "3366FF", "33CCCC", "99CC00", "FFCC00", "FF9900", "FF6600", "666699", "969696", "003366", "339966",
+    "003300", "333300", "993300", "993366", "333399", "333333"];
+  const SCHEME_IX = { lt1: 0, bg1: 0, dk1: 1, tx1: 1, lt2: 2, bg2: 2, dk2: 3, tx2: 3, accent1: 4, accent2: 5, accent3: 6,
+    accent4: 7, accent5: 8, accent6: 9, hlink: 10, folHlink: 11 };
+  const EMU_PX = 9525;
+  const hx = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+  const xmlDoc = (s) => new DOMParser().parseFromString(s, "application/xml");
+  const kids = (el, name) => (el ? Array.from(el.children).filter((k) => k.localName === name) : []);
+  const kid = (el, name) => kids(el, name)[0] || null;
+  const all = (el, name) => (el ? Array.from(el.getElementsByTagNameNS("*", name)) : []);
+  const first = (el, name) => (el ? el.getElementsByTagNameNS("*", name)[0] || null : null);
+  const at = (el, n) => (el ? el.getAttribute(n) : null);
+  const on = (el) => !!el && !/^(0|false)$/i.test(at(el, "val") || "");
+  const colOf = (letters) => [...letters].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+  const refOf = (ref) => {
+    const m = /^\$?([A-Z]+)\$?(\d+)$/.exec(ref);
+    return m ? { c: colOf(m[1]), r: +m[2] } : null;
+  };
+  const rangeOf = (s) => {
+    const [a, b] = s.split(":").map(refOf);
+    return { r1: a.r, c1: a.c, r2: (b || a).r, c2: (b || a).c };
+  };
+
+  // colours
+  function rgbHsl(hex) {
+    const n = parseInt(hex, 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
+    if (mx === mn) return [0, 0, l];
+    const d = mx - mn, s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+    const h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return [h / 6, s, l];
+  }
+  function hslHex(h, s, l) {
+    const f = (p, q, t) => {
+      t = (t + 1) % 1;
+      return t < 1 / 6 ? p + (q - p) * 6 * t : t < 1 / 2 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p;
+    };
+    let r = l, g = l, b = l;
+    if (s) {
+      const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+      r = f(p, q, h + 1 / 3); g = f(p, q, h); b = f(p, q, h - 1 / 3);
+    }
+    return [r, g, b].map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
+  }
+  const lum = (hex, fn) => {
+    const [h, s, l] = rgbHsl(hex);
+    return hslHex(h, s, Math.min(1, Math.max(0, fn(l))));
+  };
+  function themeColors(xml) {
+    const sc = first(xmlDoc(xml), "clrScheme");
+    return ["lt1", "dk1", "lt2", "dk2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"].map((n) => {
+      const e = first(sc, n), s = first(e, "srgbClr"), y = first(e, "sysClr");
+      return s ? at(s, "val") : y ? at(y, "lastClr") || (n === "dk1" ? "000000" : "FFFFFF") : "000000";
+    });
+  }
+  // A colour of styles.xml (<color rgb|theme|indexed tint>).
+  function xColor(el, theme, def) {
+    if (!el || at(el, "auto") === "1") return def;
+    const rgb = at(el, "rgb"), th = at(el, "theme"), ix = at(el, "indexed");
+    let hex = rgb ? rgb.slice(-6) : th != null ? theme[+th] : ix != null ? INDEXED[+ix] : null;
+    if (!hex) return def;
+    const t = parseFloat(at(el, "tint") || "0");
+    if (t) hex = lum(hex, (l) => (t < 0 ? l * (1 + t) : l * (1 - t) + t));
+    return "#" + hex;
+  }
+  // A colour of a drawing (<a:solidFill><a:srgbClr|schemeClr|sysClr|prstClr> with lumMod / lumOff).
+  function aColor(fill, theme) {
+    const c = fill && fill.firstElementChild;
+    if (!c) return null;
+    let hex = c.localName === "srgbClr" ? at(c, "val")
+      : c.localName === "sysClr" ? at(c, "lastClr") || "000000"
+      : c.localName === "schemeClr" ? theme[SCHEME_IX[at(c, "val")] != null ? SCHEME_IX[at(c, "val")] : 1]
+      : c.localName === "prstClr" ? { black: "000000", white: "FFFFFF", red: "FF0000", blue: "0000FF", green: "008000" }[at(c, "val")] || "000000"
+      : null;
+    if (!hex) return null;
+    const mod = kid(c, "lumMod"), off = kid(c, "lumOff");
+    if (mod || off) hex = lum(hex, (l) => l * (mod ? +at(mod, "val") / 100000 : 1) + (off ? +at(off, "val") / 100000 : 0));
+    return "#" + hex;
+  }
+
+  function readStyles(xml, theme) {
+    const d = xmlDoc(xml);
+    const fontOf = (f, base) => {
+      const o = Object.assign({ b: false, i: false, u: "", strike: false, sz: 11, color: "#000000", name: "Calibri" }, base || {});
+      if (kid(f, "b")) o.b = on(kid(f, "b"));
+      if (kid(f, "i")) o.i = on(kid(f, "i"));
+      if (kid(f, "strike")) o.strike = on(kid(f, "strike"));
+      if (kid(f, "u")) o.u = at(kid(f, "u"), "val") === "none" ? "" : at(kid(f, "u"), "val") || "single";
+      if (kid(f, "sz")) o.sz = +at(kid(f, "sz"), "val") || o.sz;
+      if (kid(f, "color")) o.color = xColor(kid(f, "color"), theme, "#000000");
+      const nm = kid(f, "name") || kid(f, "rFont");
+      if (nm) o.name = at(nm, "val") || o.name;
+      return o;
+    };
+    const fonts = kids(first(d, "fonts"), "font").map((f) => fontOf(f));
+    const fills = kids(first(d, "fills"), "fill").map((f) => {
+      const p = kid(f, "patternFill");
+      return p && at(p, "patternType") === "solid" ? xColor(kid(p, "fgColor"), theme, null) : null;
+    });
+    const borders = kids(first(d, "borders"), "border").map((b) => {
+      const o = {};
+      for (const side of ["left", "right", "top", "bottom"]) {
+        const e = kid(b, side), s = at(e, "style");
+        o[side] = s && s !== "none" ? { s, c: xColor(kid(e, "color"), theme, "#000000") } : null;
+      }
+      return o;
+    });
+    const xfs = kids(first(d, "cellXfs"), "xf").map((x) => {
+      const a = kid(x, "alignment");
+      return {
+        font: fonts[+at(x, "fontId") || 0] || fonts[0], fill: fills[+at(x, "fillId") || 0] || null,
+        border: borders[+at(x, "borderId") || 0] || {}, h: at(a, "horizontal") || "general", v: at(a, "vertical") || "bottom",
+        wrap: /^(1|true)$/.test(at(a, "wrapText") || ""), rot: +(at(a, "textRotation") || 0), indent: +(at(a, "indent") || 0),
+      };
+    });
+    return { xfs, fontOf };
+  }
+
+  function readSheet(xml) {
+    const d = xmlDoc(xml);
+    const fmt = first(d, "sheetFormatPr");
+    const defW = +(at(fmt, "defaultColWidth") || 0) || +(at(fmt, "baseColWidth") || 8) + 0.7109375;
+    const defH = +(at(fmt, "defaultRowHeight") || 15);
+    const cols = [];
+    for (const c of all(d, "col")) {
+      for (let i = +at(c, "min"); i <= Math.min(+at(c, "max"), 400); i++) {
+        cols[i] = { w: +(at(c, "width") || defW), hidden: at(c, "hidden") === "1", s: at(c, "style") != null ? +at(c, "style") : null };
+      }
+    }
+    const rows = new Map(), cells = new Map();
+    let maxR = 0, maxC = 0;
+    for (const r of all(d, "row")) {
+      const rn = +at(r, "r");
+      rows.set(rn, { ht: at(r, "ht") != null ? +at(r, "ht") : null, hidden: at(r, "hidden") === "1",
+        s: at(r, "customFormat") === "1" && at(r, "s") != null ? +at(r, "s") : null });
+      for (const c of kids(r, "c")) {
+        const ref = refOf(at(c, "r"));
+        if (!ref) continue;
+        cells.set(ref.r + "," + ref.c, { s: +(at(c, "s") || 0), t: at(c, "t"), v: kid(c, "v") ? kid(c, "v").textContent : null,
+          f: kid(c, "f") ? kid(c, "f").textContent : null, is: kid(c, "is") });
+        maxR = Math.max(maxR, ref.r); maxC = Math.max(maxC, ref.c);
+      }
+    }
+    return { defW, defH, cols, rows, cells, merges: all(d, "mergeCell").map((m) => rangeOf(at(m, "ref"))), maxR, maxC };
+  }
+
+  // The text of a cell: [{text, font}] runs, and whether it is a number (right-aligned by default).
+  function cellRuns(cell, sh, styles, font) {
+    if (!cell) return null;
+    if (cell.is) {
+      const rs = kids(cell.is, "r");
+      if (rs.length) return { runs: rs.map((r) => ({ text: (kid(r, "t") || {}).textContent || "", font: kid(r, "rPr") ? styles.fontOf(kid(r, "rPr"), font) : font })) };
+      return { runs: [{ text: all(cell.is, "t").map((t) => t.textContent).join(""), font }] };
+    }
+    if (cell.v != null) {
+      if (cell.t === "b") return { runs: [{ text: cell.v === "1" ? "TRUE" : "FALSE", font }], bool: true };
+      if (cell.t === "str" || cell.t === "e" || cell.t === "inlineStr" || cell.t === "s") return { runs: [{ text: cell.v, font }] };
+      const n = Number(cell.v);
+      return { runs: [{ text: Number.isFinite(n) ? String(+n.toPrecision(11)) : cell.v, font }], num: true };
+    }
+    if (cell.f) {
+      // the PFMEA's RPN: IF(COUNT(a,b,c)=3,a*b*c,"")
+      const m = /^IF\(COUNT\(([A-Z]+\d+),([A-Z]+\d+),([A-Z]+\d+)\)=3,\1\*\2\*\3,""\)$/.exec(cell.f.replace(/\$|\s/g, ""));
+      if (m) {
+        const v = [m[1], m[2], m[3]].map((ref) => {
+          const p = refOf(ref), c = sh.cells.get(p.r + "," + p.c);
+          return c && c.v != null && !c.t && Number.isFinite(+c.v) ? +c.v : null;
+        });
+        if (v.every((x) => x !== null)) return { runs: [{ text: String(v[0] * v[1] * v[2]), font }], num: true };
+      }
+      return null;
+    }
+    return null;
+  }
+
+  const LINE = { hair: [1, "1 1"], thin: [1, ""], medium: [2, ""], thick: [3, ""], double: [1, ""], dotted: [1, "1 2"],
+    dashed: [1, "3 2"], dashDot: [1, "4 2 1 2"], dashDotDot: [1, "4 2 1 2 1 2"], mediumDashed: [2, "6 3"],
+    mediumDashDot: [2, "6 3 2 3"], mediumDashDotDot: [2, "6 3 2 3 2 3"], slantDashDot: [2, "6 2 2 2"] };
+  const WEIGHT = { hair: 1, dotted: 2, dashDotDot: 3, dashDot: 4, dashed: 5, thin: 6, mediumDashDotDot: 7, slantDashDot: 8,
+    mediumDashDot: 9, mediumDashed: 10, medium: 11, double: 12, thick: 13 };
+  const fontCss = (f) => {
+    const fam = /times|cambria|georgia|garamond|book|serif/i.test(f.name) ? "serif" : "sans-serif";
+    const deco = [f.u ? "underline" : "", f.strike ? "line-through" : ""].filter(Boolean).join(" ");
+    return `font-family:'${f.name.replace(/'/g, "")}',${fam};font-size:${f.sz}pt;color:${f.color}` +
+      (f.b ? ";font-weight:bold" : "") + (f.i ? ";font-style:italic" : "") + (deco ? ";text-decoration:" + deco : "") +
+      (f.u === "double" ? ";text-decoration-style:double" : "");
+  };
+
+  // Preset shapes of the drawings, as an SVG path in a w x h box.
+  function shapePath(prst, w, h, adj) {
+    const a = (n, def) => (adj[n] != null ? adj[n] : def) / 100000;
+    const ss = Math.min(w, h);
+    const poly = (pts) => "M" + pts.map(([x, y]) => `${(x * w).toFixed(2)},${(y * h).toFixed(2)}`).join(" L") + " Z";
+    const ell = `M0,${h / 2} A${w / 2},${h / 2} 0 1 0 ${w},${h / 2} A${w / 2},${h / 2} 0 1 0 0,${h / 2} Z`;
+    switch (prst) {
+      case "ellipse": case "flowChartConnector": return ell;
+      case "flowChartSummingJunction": case "flowChartOr": {
+        const cx = w / 2, cy = h / 2, dx = prst === "flowChartOr" ? w / 2 : (w / 2) * Math.SQRT1_2, dy = prst === "flowChartOr" ? h / 2 : (h / 2) * Math.SQRT1_2;
+        return ell + (prst === "flowChartOr" ? ` M${cx - dx},${cy} L${cx + dx},${cy} M${cx},${cy - dy} L${cx},${cy + dy}`
+          : ` M${cx - dx},${cy - dy} L${cx + dx},${cy + dy} M${cx + dx},${cy - dy} L${cx - dx},${cy + dy}`);
+      }
+      case "triangle": return poly([[a("adj", 50000), 0], [1, 1], [0, 1]]);
+      case "flowChartExtract": return poly([[0.5, 0], [1, 1], [0, 1]]);
+      case "flowChartMerge": return poly([[0, 0], [1, 0], [0.5, 1]]);
+      case "flowChartDelay": return `M0,0 H${w / 2} A${w / 2},${h / 2} 0 0 1 ${w / 2},${h} H0 Z`;
+      case "pentagon": return poly([[0.5, 0], [1, 0.382], [0.809, 1], [0.191, 1], [0, 0.382]]);
+      case "hexagon": return poly([[0.25, 0], [0.75, 0], [1, 0.5], [0.75, 1], [0.25, 1], [0, 0.5]]);
+      case "octagon": return poly([[0.29, 0], [0.71, 0], [1, 0.29], [1, 0.71], [0.71, 1], [0.29, 1], [0, 0.71], [0, 0.29]]);
+      case "diamond": case "flowChartDecision": return poly([[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]]);
+      case "parallelogram": case "flowChartInputOutput": return poly([[0.2, 0], [1, 0], [0.8, 1], [0, 1]]);
+      case "homePlate": { const x = (w - ss * a("adj", 50000)) / w; return poly([[0, 0], [x, 0], [1, 0.5], [x, 1], [0, 1]]); }
+      case "chevron": { const x = ss * a("adj", 50000) / w; return poly([[0, 0], [1 - x, 0], [1, 0.5], [1 - x, 1], [0, 1], [x, 0.5]]); }
+      case "rightArrow": case "leftArrow": {
+        const x1 = (w - ss * a("adj2", 50000)) / w, y1 = 0.5 - a("adj1", 50000) / 2, y2 = 0.5 + a("adj1", 50000) / 2;
+        const pts = [[0, y1], [x1, y1], [x1, 0], [1, 0.5], [x1, 1], [x1, y2], [0, y2]];
+        return poly(prst === "leftArrow" ? pts.map(([x, y]) => [1 - x, y]) : pts);
+      }
+      case "downArrow": case "upArrow": {
+        const y1 = (h - ss * a("adj2", 50000)) / h, x1 = 0.5 - a("adj1", 50000) / 2, x2 = 0.5 + a("adj1", 50000) / 2;
+        const pts = [[x1, 0], [x2, 0], [x2, y1], [1, y1], [0.5, 1], [0, y1], [x1, y1]];
+        return poly(prst === "upArrow" ? pts.map(([x, y]) => [x, 1 - y]) : pts);
+      }
+      case "roundRect": case "flowChartAlternateProcess": {
+        const r = ss * a("adj", 16667);
+        return `M${r},0 H${w - r} A${r},${r} 0 0 1 ${w},${r} V${h - r} A${r},${r} 0 0 1 ${w - r},${h} H${r} A${r},${r} 0 0 1 0,${h - r} V${r} A${r},${r} 0 0 1 ${r},0 Z`;
+      }
+      case "line": case "straightConnector1": return `M0,0 L${w},${h}`;
+      case "bentConnector2": return `M0,0 H${w} V${h}`;
+      case "bentConnector3": { const x = w * a("adj1", 50000); return `M0,0 H${x} V${h} H${w}`; }
+      default: return `M0,0 H${w} V${h} H0 Z`;
+    }
+  }
+
+  // One sheet as positioned HTML (cells) and SVG (borders, pictures, shapes).
+  function sheetHtml(sh, styles, area, drawing, theme, images, css) {
+    const px = (w) => Math.trunc(((256 * w + Math.trunc(128 / 7)) / 256) * 7);
+    const colW = (c) => { const k = sh.cols[c]; return k ? (k.hidden ? 0 : px(k.w)) : px(sh.defW); };
+    const rowH = (r) => { const k = sh.rows.get(r); return k && k.hidden ? 0 : Math.round((k && k.ht != null ? k.ht : sh.defH) * 4 / 3); };
+    const X = [0, 0], Y = [0, 0];   // X[c] = left of column c (1-based), Y[r] = top of row r
+    const colX = (c) => { while (X.length <= c) X.push(X[X.length - 1] + colW(X.length - 1)); return X[c]; };
+    const rowY = (r) => { while (Y.length <= r) Y.push(Y[Y.length - 1] + rowH(Y.length - 1)); return Y[r]; };
+    const { r1: R1, c1: C1, r2: R2, c2: C2 } = area;
+    const ox = colX(C1), oy = rowY(R1);
+    const W = colX(C2 + 1) - ox, H = rowY(R2 + 1) - oy;
+    const cls = (prefix, style) => {
+      if (!css.map.has(style)) { css.map.set(style, prefix + css.map.size); css.rules.push(`.${prefix}${css.map.size - 1}{${style}}`); }
+      return css.map.get(style);
+    };
+
+    // merged ranges
+    const mergeAt = new Map(), covered = new Set();
+    for (const m of sh.merges) {
+      mergeAt.set(m.r1 + "," + m.c1, m);
+      for (let r = m.r1; r <= m.r2; r++) for (let c = m.c1; c <= m.c2; c++) if (r !== m.r1 || c !== m.c1) covered.add(r + "," + c);
+    }
+    const styleAt = (r, c, merge) => {
+      const cell = sh.cells.get(r + "," + c);
+      if (cell) return styles.xfs[cell.s] || styles.xfs[0];
+      if (merge) { const tl = sh.cells.get(merge.r1 + "," + merge.c1); if (tl) return styles.xfs[tl.s] || styles.xfs[0]; }
+      const row = sh.rows.get(r), col = sh.cols[c];
+      const s = row && row.s != null ? row.s : col && col.s != null ? col.s : 0;
+      return styles.xfs[s] || styles.xfs[0];
+    };
+    const hasText = (r, c) => { const cell = sh.cells.get(r + "," + c); return !!(cell && (cell.v != null || cell.f || (cell.is && cell.is.textContent))); };
+
+    const edges = new Map();   // "h|r|c" (top of row r, column c) or "v|r|c" (left of column c, row r) -> {s, c}
+    const edge = (key, b) => {
+      if (!b) return;
+      const old = edges.get(key);
+      if (!old || (WEIGHT[b.s] || 0) > (WEIGHT[old.s] || 0)) edges.set(key, b);
+    };
+    let fills = "", texts = "";
+    for (let r = R1; r <= R2; r++) {
+      for (let c = C1; c <= C2; c++) {
+        const key = r + "," + c;
+        if (covered.has(key)) continue;
+        const m = mergeAt.get(key);
+        const r2 = m ? Math.min(m.r2, R2) : r, c2 = m ? Math.min(m.c2, C2) : c;
+        const x = colX(c) - ox, y = rowY(r) - oy, w = colX(c2 + 1) - colX(c), h = rowY(r2 + 1) - rowY(r);
+        if (w <= 0 || h <= 0) continue;
+        const xf = styleAt(r, c, m);
+        // borders on the outside of the cell (or merged range)
+        for (let cc = c; cc <= c2; cc++) {
+          edge(`h|${r}|${cc}`, styleAt(r, cc, m).border.top);
+          edge(`h|${r2 + 1}|${cc}`, styleAt(r2, cc, m).border.bottom);
+        }
+        for (let rr = r; rr <= r2; rr++) {
+          edge(`v|${rr}|${c}`, styleAt(rr, c, m).border.left);
+          edge(`v|${rr}|${c2 + 1}`, styleAt(rr, c2, m).border.right);
+        }
+        const pos = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`;
+        if (xf.fill) fills += `<div class="b ${cls("f", "background:" + xf.fill)}" style="${pos}"></div>`;
+        const val = cellRuns(sh.cells.get(key), sh, styles, xf.font);
+        if (!val || !val.runs.some((t) => t.text !== "")) continue;
+        let hor = xf.h === "general" ? (val.num ? "right" : val.bool ? "center" : "left") : xf.h;
+        if (hor === "centerContinuous" || hor === "distributed") hor = "center";
+        if (hor === "fill") hor = "left";
+        const ver = { top: "flex-start", center: "center", justify: "center", distributed: "center" }[xf.v] || "flex-end";
+        const rot = xf.rot;
+        // text that is not wrapped runs on into empty neighbours, as in Excel
+        const free = (dir) => { const cc = dir > 0 ? c2 + 1 : c - 1; return cc >= C1 && cc <= C2 && !hasText(r, cc) && !covered.has(r + "," + cc) && !mergeAt.has(r + "," + cc); };
+        const spill = !xf.wrap && !rot && (hor === "left" ? free(1) : hor === "right" ? free(-1) : hor === "center" ? free(1) && free(-1) : false);
+        const box = [fontCss(xf.font), `justify-content:${ver}`, `text-align:${hor === "justify" ? "justify" : hor}`,
+          `align-items:${rot ? "center" : xf.wrap || hor === "justify" ? "stretch" : { left: "flex-start", center: "center", right: "flex-end" }[hor] || "flex-start"}`,
+          `white-space:${xf.wrap ? "pre-wrap" : "pre"}`, spill ? "overflow:visible" : "overflow:hidden",
+          xf.indent ? (hor === "right" ? "padding-right:" : "padding-left:") + (3 + xf.indent * 9) + "px" : ""].filter(Boolean).join(";");
+        const rotCss = rot === 90 ? "writing-mode:vertical-rl;transform:rotate(180deg)" : rot === 180 ? "writing-mode:vertical-rl"
+          : rot === 255 ? "writing-mode:vertical-rl;text-orientation:upright" : rot ? `transform:rotate(${rot > 90 ? rot - 90 : -rot}deg)` : "";
+        const runs = val.runs.map((t) => {
+          const text = hx(xf.wrap || rot ? t.text : t.text.replace(/\r?\n/g, " "));
+          return t.font === xf.font ? text : `<span class="${cls("r", fontCss(t.font))}">${text}</span>`;
+        }).join("");
+        texts += `<div class="t ${cls("t", box)}" style="${pos}"><span${rotCss ? ` class="${cls("q", rotCss)}"` : ""}>${runs}</span></div>`;
+      }
+    }
+
+    // borders: one path per line style and colour
+    const paths = new Map();
+    const add = (b, d) => { const k = b.s + "|" + b.c; paths.set(k, (paths.get(k) || "") + d); };
+    for (const [k, b] of edges) {
+      const [dir, rs, cs] = k.split("|"), r = +rs, c = +cs;
+      const [lw] = LINE[b.s] || LINE.thin, o = lw % 2 ? 0.5 : 0;
+      if (dir === "h") {
+        if (r < R1 || r > R2 + 1 || c < C1 || c > C2) continue;
+        const y = rowY(r) - oy + o, x1 = colX(c) - ox, x2 = colX(c + 1) - ox;
+        add(b, b.s === "double" ? `M${x1},${y - 1}H${x2}M${x1},${y + 1}H${x2}` : `M${x1},${y}H${x2}`);
+      } else {
+        if (c < C1 || c > C2 + 1 || r < R1 || r > R2) continue;
+        const x = colX(c) - ox + o, y1 = rowY(r) - oy, y2 = rowY(r + 1) - oy;
+        add(b, b.s === "double" ? `M${x - 1},${y1}V${y2}M${x + 1},${y1}V${y2}` : `M${x},${y1}V${y2}`);
+      }
+    }
+    let lines = "";
+    for (const [k, d] of paths) {
+      const [s, color] = k.split("|"), [lw, dash] = LINE[s] || LINE.thin;
+      lines += `<path d="${d}" stroke="${color}" stroke-width="${lw}"${dash ? ` stroke-dasharray="${dash}"` : ""} fill="none" shape-rendering="crispEdges"/>`;
+    }
+
+    // drawings: pictures, shapes, connectors
+    let draw = "";
+    const markers = new Set();
+    if (drawing) {
+      const d = xmlDoc(drawing.xml);
+      const pt = (el) => {
+        if (!el) return null;
+        const v = (n) => +((kid(el, n) || {}).textContent || 0);
+        return { x: colX(v("col") + 1) + v("colOff") / EMU_PX - ox, y: rowY(v("row") + 1) + v("rowOff") / EMU_PX - oy };
+      };
+      for (const a of Array.from(d.documentElement.children)) {
+        let x1, y1, x2, y2;
+        if (a.localName === "twoCellAnchor") {
+          const p = pt(kid(a, "from")), q = pt(kid(a, "to"));
+          if (!p || !q) continue;
+          [x1, y1, x2, y2] = [p.x, p.y, q.x, q.y];
+        } else if (a.localName === "oneCellAnchor" || a.localName === "absoluteAnchor") {
+          const p = a.localName === "oneCellAnchor" ? pt(kid(a, "from"))
+            : { x: +at(kid(a, "pos"), "x") / EMU_PX - ox, y: +at(kid(a, "pos"), "y") / EMU_PX - oy };
+          const e = kid(a, "ext");
+          if (!p || !e) continue;
+          [x1, y1, x2, y2] = [p.x, p.y, p.x + +at(e, "cx") / EMU_PX, p.y + +at(e, "cy") / EMU_PX];
+        } else continue;
+        const obj = Array.from(a.children).find((k) => ["sp", "pic", "cxnSp"].includes(k.localName));
+        if (!obj) continue;
+        const w = Math.max(0, x2 - x1), h = Math.max(0, y2 - y1);
+        const spPr = kid(obj, "spPr"), xfrm = kid(spPr, "xfrm");
+        const rot = +(at(xfrm, "rot") || 0) / 60000, flipH = at(xfrm, "flipH") === "1", flipV = at(xfrm, "flipV") === "1";
+        const tf = `translate(${x1.toFixed(2)},${y1.toFixed(2)})` + (rot ? ` rotate(${rot},${w / 2},${h / 2})` : "") +
+          (flipH || flipV ? ` translate(${flipH ? w : 0},${flipV ? h : 0}) scale(${flipH ? -1 : 1},${flipV ? -1 : 1})` : "");
+        if (obj.localName === "pic") {
+          const blip = first(obj, "blip"), id = blip && (at(blip, "r:embed") || blip.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "embed"));
+          const name = id && drawing.rels[id] && drawing.rels[id].split("/").pop();
+          if (name && images[name]) draw += `<image data-img="${hx(name)}" transform="${tf}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" preserveAspectRatio="none"/>`;
+          continue;
+        }
+        const geom = kid(spPr, "prstGeom"), prst = geom ? at(geom, "prst") : "rect";
+        const adj = {};
+        for (const g of all(geom, "gd")) { const m = /val\s+(-?\d+)/.exec(at(g, "fmla") || ""); if (m) adj[at(g, "name")] = +m[1]; }
+        const style = kid(obj, "style");
+        let fill = obj.localName === "cxnSp" ? null : kid(spPr, "noFill") ? null : kid(spPr, "solidFill") ? aColor(kid(spPr, "solidFill"), theme)
+          : kid(spPr, "gradFill") ? aColor(first(kid(spPr, "gradFill"), "gs"), theme)
+          : style && +at(kid(style, "fillRef"), "idx") > 0 ? aColor(kid(style, "fillRef"), theme) : null;
+        const ln = kid(spPr, "ln");
+        let stroke = ln && kid(ln, "noFill") ? null : ln && kid(ln, "solidFill") ? aColor(kid(ln, "solidFill"), theme)
+          : style && +at(kid(style, "lnRef"), "idx") > 0 ? aColor(kid(style, "lnRef"), theme) : null;
+        const sw = ln && at(ln, "w") ? Math.max(0.5, +at(ln, "w") / EMU_PX) : 1;
+        const dashV = at(kid(ln, "prstDash"), "val");
+        const dash = { dash: [4, 3], sysDash: [3, 1], dot: [1, 1], sysDot: [1, 1], lgDash: [8, 3], dashDot: [4, 3, 1, 3], sysDashDot: [3, 1, 1, 1] }[dashV];
+        const mk = (end) => {
+          const e = kid(ln, end), t = at(e, "type");
+          if (!e || !t || t === "none" || !stroke) return "";
+          const id = "m" + stroke.slice(1) + "_" + t;
+          markers.add(id + "|" + stroke + "|" + t);
+          return ` marker-${end === "tailEnd" ? "end" : "start"}="url(#${id})"`;
+        };
+        const dPath = shapePath(prst, w, h, adj);
+        draw += `<g transform="${tf}"><path d="${dPath}" fill="${fill || "none"}" stroke="${stroke || "none"}" stroke-width="${sw.toFixed(2)}"` +
+          (dash ? ` stroke-dasharray="${dash.map((n) => (n * sw).toFixed(1)).join(" ")}"` : "") + ` stroke-linejoin="miter"${mk("headEnd")}${mk("tailEnd")}/>`;
+        // text in a shape
+        const tx = kid(obj, "txBody");
+        const paras = all(tx, "p").map((p) => all(p, "t").map((t) => t.textContent).join(""));
+        if (paras.some((p) => p.trim())) {
+          const body = kid(tx, "bodyPr"), rPr = first(tx, "rPr") || first(tx, "defRPr") || first(tx, "endParaRPr");
+          const sz = rPr && at(rPr, "sz") ? +at(rPr, "sz") / 100 : 11;
+          const color = aColor(first(rPr, "solidFill"), theme) || "#000000";
+          const ins = (n, def) => (at(body, n) != null ? +at(body, n) : def) / EMU_PX;
+          const anchor = { t: "flex-start", b: "flex-end" }[at(body, "anchor")] || "center";
+          const algn = { ctr: "center", r: "right", just: "justify" }[at(first(tx, "pPr"), "algn")] || "left";
+          draw += `<foreignObject width="${w.toFixed(2)}" height="${h.toFixed(2)}"><div xmlns="http://www.w3.org/1999/xhtml" style="box-sizing:border-box;width:100%;height:100%;display:flex;flex-direction:column;justify-content:${anchor};` +
+            `padding:${ins("tIns", 45720)}px ${ins("rIns", 91440)}px ${ins("bIns", 45720)}px ${ins("lIns", 91440)}px;font:${sz}pt Calibri,sans-serif;color:${color};text-align:${algn};white-space:pre-wrap;line-height:1.15">` +
+            paras.map(hx).join("<br>") + `</div></foreignObject>`;
+        }
+        draw += "</g>";
+      }
+    }
+    const defs = [...markers].map((m) => {
+      const [id, color, type] = m.split("|");
+      return `<marker id="${id}" viewBox="0 0 10 10" refX="${type === "arrow" ? 9 : 8}" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">` +
+        (type === "arrow" ? `<path d="M0,0 L10,5 L0,10" fill="none" stroke="${color}" stroke-width="1.5"/>` : type === "oval" ? `<circle cx="5" cy="5" r="4" fill="${color}"/>`
+          : `<path d="M0,0 L10,5 L0,10 Z" fill="${color}"/>`) + `</marker>`;
+    }).join("");
+    return { W, H, html: `<div class="lay">${fills}</div><div class="lay">${texts}</div>` +
+      `<svg class="lay" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">${lines}</svg>` +
+      `<svg class="lay" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg"><defs>${defs}</defs>${draw}</svg>` };
+  }
+
+  function buildHtml(userCfg) {
+    if (typeof DOMParser === "undefined") throw new Error("The web page export needs a browser.");
+    const cfg = Object.assign({}, userCfg);
+    const wb = buildWorkbook(cfg);
+    const parts = new Map(wb.parts);
+    const relsOf = (path) => {
+      const dir = path.replace(/[^/]*$/, ""), relPath = dir + "_rels/" + path.split("/").pop() + ".rels";
+      const out = {};
+      if (!parts.has(relPath)) return out;
+      for (const r of all(xmlDoc(parts.get(relPath)), "Relationship")) {
+        const t = at(r, "Target");
+        out[at(r, "Id")] = t.startsWith("/") ? t.slice(1) : new URL(t, "http://x/" + dir).pathname.slice(1);
+      }
+      return out;
+    };
+    const theme = themeColors(parts.get("xl/theme/theme1.xml"));
+    const styles = readStyles(parts.get("xl/styles.xml"), theme);
+    const wbx = xmlDoc(parts.get("xl/workbook.xml"));
+    const wbRels = relsOf("xl/workbook.xml");
+    const areas = {};
+    for (const n of all(wbx, "definedName")) {
+      if (at(n, "name") !== "_xlnm.Print_Area") continue;
+      const m = /!\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)/.exec(n.textContent);
+      if (m) areas[at(n, "localSheetId")] = { c1: colOf(m[1]), r1: +m[2], c2: colOf(m[3]), r2: +m[4] };
+    }
+    const css = { map: new Map(), rules: [] };
+    const sheets = all(wbx, "sheet").map((s, k) => {
+      const id = at(s, "r:id") || s.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id");
+      const path = wbRels[id];
+      const sh = readSheet(parts.get(path));
+      const area = areas[k] || { r1: 1, c1: 1, r2: Math.max(1, sh.maxR), c2: Math.max(1, sh.maxC) };
+      const sRels = relsOf(path);
+      const dPath = Object.values(sRels).find((t) => /drawings\/[^/]+\.xml$/.test(t));
+      const drawing = dPath && parts.has(dPath) ? { xml: parts.get(dPath), rels: relsOf(dPath) } : null;
+      return Object.assign({ name: at(s, "name") }, sheetHtml(sh, styles, area, drawing, theme, wb.images, css));
+    });
+
+    const title = cfg.title || "PFD, PFMEA, Control Plan";
+    const used = {};
+    for (const s of sheets) for (const m of s.html.matchAll(/data-img="([^"]+)"/g)) used[m[1]] = true;
+    const imgs = {};
+    for (const n of Object.keys(used)) {
+      const ext = n.split(".").pop().toLowerCase();
+      imgs[n] = `data:image/${ext === "jpg" ? "jpeg" : ext};base64,` + wb.images[n];
+    }
+    const sub = [cfg.subtitle, cfg.savedAt ? "Saved " + cfg.savedAt : ""].filter(Boolean).join(" · ");
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${hx(title)}</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d9dde2; font: 14px "Segoe UI", system-ui, sans-serif; color: #1d232b; }
+  .bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 9px 16px;
+    background: #1f3f66; color: #fff; box-shadow: 0 1px 6px rgba(0,0,0,.25); }
+  .bar .name { display: flex; flex-direction: column; margin-right: auto; }
+  .bar .name b { font-size: 15px; }
+  .bar .name small { opacity: .8; }
+  .bar label { display: flex; gap: 6px; align-items: center; }
+  .bar select, .bar button { font: inherit; padding: 5px 10px; border-radius: 6px; border: 1px solid #9fb3cc; background: #fff; color: #1d232b; }
+  .bar select#pick { min-width: 220px; font-weight: 600; }
+  .bar button { cursor: pointer; }
+  .bar button:disabled { opacity: .5; cursor: default; }
+  .stage { padding: 18px; overflow: auto; }
+  .sheet { display: none; }
+  .sheet.on { display: block; }
+  .zw { margin: 0 auto; position: relative; }
+  .paper { position: absolute; left: 0; top: 0; background: #fff; box-shadow: 0 2px 12px rgba(0,0,0,.25); transform-origin: 0 0; overflow: hidden; }
+  .lay { position: absolute; left: 0; top: 0; }
+  svg.lay { overflow: visible; pointer-events: none; }
+  .b, .t { position: absolute; }
+  .t { display: flex; flex-direction: column; padding: 0 3px; line-height: 1.2; }
+  @media print {
+    body { background: #fff; }
+    .bar { display: none; }
+    .stage { padding: 0; overflow: visible; }
+    .paper { box-shadow: none; }
+  }
+  ${css.rules.join("\n  ")}
+</style>
+</head>
+<body>
+<div class="bar">
+  <div class="name"><b>${hx(title)}</b>${sub ? `<small>${hx(sub)}</small>` : ""}</div>
+  <button type="button" id="prev" title="Previous sheet">&#9664;</button>
+  <label>Sheet <select id="pick">${sheets.map((s, k) => `<option value="${k}">${hx(s.name)}</option>`).join("")}</select></label>
+  <button type="button" id="next" title="Next sheet">&#9654;</button>
+  <label>Zoom <select id="zoom"><option value="fit">Fit to width</option>${[50, 75, 100, 125, 150, 200].map((z) => `<option value="${z / 100}">${z}%</option>`).join("")}</select></label>
+</div>
+<div class="stage" id="stage">
+${sheets.map((s, k) => `<section class="sheet" data-w="${s.W}" data-h="${s.H}" aria-label="${hx(s.name)}"><div class="zw"><div class="paper" style="width:${s.W}px;height:${s.H}px">${s.html}</div></div></section>`).join("\n")}
+</div>
+<script>
+(function () {
+  var IMG = ${JSON.stringify(imgs)};
+  document.querySelectorAll("[data-img]").forEach(function (e) { e.setAttribute("href", IMG[e.getAttribute("data-img")]); });
+  var pick = document.getElementById("pick"), zoom = document.getElementById("zoom"), stage = document.getElementById("stage");
+  var sheets = document.querySelectorAll(".sheet");
+  function fit() {
+    var s = sheets[+pick.value], w = +s.getAttribute("data-w"), h = +s.getAttribute("data-h");
+    var z = zoom.value === "fit" ? Math.min(1.5, Math.max(0.2, (stage.clientWidth - 36) / w)) : +zoom.value;
+    var zw = s.querySelector(".zw"), paper = s.querySelector(".paper");
+    paper.style.transform = "scale(" + z + ")";
+    zw.style.width = Math.ceil(w * z) + "px";
+    zw.style.height = Math.ceil(h * z) + "px";
+  }
+  function show() {
+    var k = +pick.value;
+    sheets.forEach(function (s, i) { s.classList.toggle("on", i === k); });
+    document.getElementById("prev").disabled = k === 0;
+    document.getElementById("next").disabled = k === sheets.length - 1;
+    fit();
+    try { history.replaceState(null, "", "#" + encodeURIComponent(pick.options[k].text)); } catch (e) {}
+  }
+  var want = decodeURIComponent(location.hash.slice(1));
+  for (var i = 0; i < pick.options.length; i++) if (pick.options[i].text === want) pick.value = String(i);
+  pick.addEventListener("change", show);
+  zoom.addEventListener("change", fit);
+  document.getElementById("prev").addEventListener("click", function () { pick.value = String(Math.max(0, +pick.value - 1)); show(); });
+  document.getElementById("next").addEventListener("click", function () { pick.value = String(Math.min(sheets.length - 1, +pick.value + 1)); show(); });
+  window.addEventListener("resize", fit);
+  show();
+})();
+</script>
+</body>
+</html>
+`;
+  }
+
+  root.PFDGenerator = { buildWorkbook, buildHtml, blankDoc, slNumbers, SYMBOL_COLS, DEFAULTS };
   if (typeof module !== "undefined") module.exports = root.PFDGenerator;
 })(typeof window !== "undefined" ? window : globalThis);
