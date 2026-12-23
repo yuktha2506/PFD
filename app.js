@@ -595,24 +595,77 @@
   }
 
   // ----------------------------------------------------------------- PFMEA
+  // Page layout. A page that starts a new process begins with the title block (format rows 2-7)
+  // and the column headings (rows 8-9); a page where a process carries on (chosen on the website,
+  // or because the process is too long for the page) begins with the column headings only.
+  // The page breaks are set here, so Excel never breaks a page by itself: the height that fits
+  // on an A3 landscape page at the scale "fit to page width" gives is worked out below.
+  const PT_PER_CHAR = 5.507; // Excel column width (characters) -> points, measured with the format's font
+  function pageRoom(sheetKey, firstCol, lastCol) {
+    const t = T.sheets[sheetKey], W = colWidths(t);
+    const width = W(colRange(firstCol, lastCol)) * PT_PER_CHAR;
+    const ps = /<pageSetup\b([^>]*)\/>/.exec(t.tail)[1], pm = /<pageMargins\b([^>]*)\/>/.exec(t.tail)[1];
+    const num = (a, k) => +(new RegExp(k + '="([\\d.]+)"').exec(a) || [0, 0])[1];
+    const paper = num(ps, "paperSize") === 8 ? [841.89, 1190.55] : [595.28, 841.89]; // A3 / A4, portrait
+    const [pw, ph] = /landscape/.test(ps) ? [paper[1], paper[0]] : paper;
+    const scale = Math.min(1, Math.floor(((pw - (num(pm, "left") + num(pm, "right")) * 72) / width) * 100) / 100);
+    return ((ph - (num(pm, "top") + num(pm, "bottom")) * 72) / scale) * 0.96; // a little spare
+  }
+
   function buildPFMEA(st, cfg, D) {
     const sh = new Sheet("pfmea");
-    for (let r = 1; r <= 9; r++) sh.copyRow(r, r);
-    sh.copyMerges(1, 9);
     const h = D.header;
     const W = colWidths(sh.tpl);
-    const CE = ["C", "D", "E"], RU = ["R", "S", "T", "U"];
-    putFit(sh, W, "C", 4, text(h.keyContact), CE);
-    putFit(sh, W, "H", 4, text(h.model), ["H", "I", "J"]);
-    putFit(sh, W, "R", 4, text(h.fmeaNo), RU);
-    putFit(sh, W, "C", 5, text(h.partName), CE);
-    put(sh, "H", 5, text(clean(h.teamMembers) || h.coreTeam)); // spans rows 5-7
-    putFit(sh, W, "R", 5, text(h.preparedBy), RU);
-    putFit(sh, W, "C", 6, text(h.microtechPartNo), CE);
-    putFit(sh, W, "R", 6, text(h.approvedBy), RU);
-    putFit(sh, W, "C", 7, text(h.cusPartNo), CE);
-    putFit(sh, W, "R", 7, text(clean(h.fmeaEnactmentDate) || h.enactmentDate), RU);
-    sh.input("R", 2); // Document # / revision / revision date
+    const ROOM = pageRoom("pfmea", "B", "U");
+    const titles = []; // first row (0-based offset from the format's row 2) of every title block, for the logo
+    const tplHt = (r) => sh.tpl.rows[r].ht || 15;
+
+    // Title block (format rows 2-7) from row r0; returns its height.
+    const titleBlock = (r0) => {
+      const off = r0 - 2;
+      for (let r = 2; r <= 7; r++) sh.copyRow(r, r + off);
+      sh.copyMerges(2, 7, off);
+      const CE = ["C", "D", "E"], RU = ["R", "S", "T", "U"];
+      putFit(sh, W, "C", 4 + off, text(h.keyContact), CE);
+      putFit(sh, W, "H", 4 + off, text(h.model), ["H", "I", "J"]);
+      putFit(sh, W, "R", 4 + off, text(h.fmeaNo), RU);
+      putFit(sh, W, "C", 5 + off, text(h.partName), CE);
+      put(sh, "H", 5 + off, text(clean(h.teamMembers) || h.coreTeam)); // spans rows 5-7
+      putFit(sh, W, "R", 5 + off, text(h.preparedBy), RU);
+      putFit(sh, W, "C", 6 + off, text(h.microtechPartNo), CE);
+      putFit(sh, W, "R", 6 + off, text(h.approvedBy), RU);
+      putFit(sh, W, "C", 7 + off, text(h.cusPartNo), CE);
+      putFit(sh, W, "R", 7 + off, text(clean(h.fmeaEnactmentDate) || h.enactmentDate), RU);
+      sh.input("R", 2 + off); // Document # / revision / revision date
+      titles.push(off);
+      let t = 0;
+      for (let r = 2; r <= 7; r++) t += sh.row(r + off).ht || 15;
+      return t;
+    };
+    // Column headings (format rows 8-9) from row r0; returns their height.
+    const headings = (r0) => {
+      sh.copyRow(8, r0);
+      sh.copyRow(9, r0 + 1);
+      sh.copyMerges(8, 9, r0 - 8);
+      return tplHt(8) + tplHt(9);
+    };
+
+    sh.copyRow(1, 1);
+    let r = 2;
+    let used = titleBlock(2);
+    used += headings(8);
+    r = 10;
+    let bodyOnPage = false;
+    // A new page from row r: with the title block (a new process) or the headings only (carried on).
+    const newPage = (withTitle) => {
+      closeSeg();
+      sh.rowBreaks.push(r - 1);
+      used = 0;
+      if (withTitle) { used += titleBlock(r); r += 6; }
+      used += headings(r);
+      r += 2;
+      bodyOnPage = false;
+    };
 
     // column -> template base style (row 10 of the format)
     const base = { C: 126, D: 97, E: 127, F: 128, G: 129, H: 130, I: 131, J: 132, K: 133, L: 134,
@@ -621,108 +674,85 @@
       O: "action", P: "resp", Q: "taken" };
     const ratingField = { G: "sev", J: "occ", M: "det", R: "s", S: "o", T: "d" };
 
-    let r = 10;
-    const first = r;
+    // The process number and name: one merged cell next to the process's rows on each page
+    // (repeated on a page where the process carries on).
+    let seg = null; // {title, first, total}
+    const bodyRows = [];
+    function closeSeg() {
+      if (!seg) return;
+      const last = r - 1;
+      if (last >= seg.first) {
+        const need = fitHeight(0, lines(seg.title, W(["B"])));
+        if (need > seg.total) { sh.height(last, sh.row(last).ht + need - seg.total); used += need - seg.total; }
+        block(sh, "B", seg.first, "B", last, st.derive(509, box({ l: "medium" })), text(seg.title));
+      }
+      seg = null;
+    }
+
     const procs = Array.isArray(D.fmeaProcs) && D.fmeaProcs.length ? D.fmeaProcs : D.steps;
-    let group = null;
-    const closeGroup = () => {
-      if (!group) return;
-      const { first: g1, last: g2 } = group;
-      const titleH = fitHeight(0, lines(group.title, W(["B"])));
-      // The merged cell can run across page breaks. Excel centres its text over the whole cell,
-      // which can put the name right on a break line. Keep it centred only when the centre is
-      // well inside one page; otherwise pin it to the top (first page) or bottom (last page),
-      // whichever page has more of the process.
-      const segs = [];
-      for (let rr = g1; rr <= g2; rr++) {
-        if (rr === g1 || sh.rowBreaks.includes(rr - 1)) segs.push({ a: rr, b: rr, h: 0 });
-        const seg = segs[segs.length - 1];
-        seg.b = rr;
-        seg.h += sh.row(rr).ht;
-      }
-      let vertical = "center", grow = segs[segs.length - 1];
-      if (segs.length > 1) {
-        const total = segs.reduce((t, x) => t + x.h, 0);
-        let y = 0, clear = false;
-        for (const seg of segs) {
-          const mid = total / 2 - y;
-          if (mid >= titleH / 2 + 4 && seg.h - mid >= titleH / 2 + 4) clear = true;
-          y += seg.h;
-        }
-        if (!clear) {
-          const top = segs[0], bottom = segs[segs.length - 1];
-          if (top.h >= bottom.h) { vertical = "top"; grow = top; } else { vertical = "bottom"; grow = bottom; }
-        }
-      }
-      // the name must fit in the rows next to it (on its own page when pinned)
-      const room = vertical === "center" ? group.total : grow.h;
-      if (titleH > room) sh.height(grow.b, sh.row(grow.b).ht + (titleH - room));
-      block(sh, "B", g1, "B", g2, st.derive(509, box({ l: "medium" }), { vertical }), text(group.title));
-      group = null;
-    };
+    let prevKey = null, prevTitle = null;
     procs.forEach((step, i) => {
       const rows = step.fmea && step.fmea.length ? step.fmea : [{}];
       const sl = slNumbers(rows);
       // a process linked to a Process Flow step without a typed number gets that step's automatic number
       const k = step.stepId && D.fmeaProcs ? D.steps.findIndex((x) => x.id === step.stepId) : -1;
       const no = k >= 0 && !clean(step.no) ? stepNo(D.steps[k], k) : stepNo(step, i);
-      const title = clean(step.desc) ? no + " - " + clean(step.desc) : no;
-      // A process can be split over pages: a row marked newPage starts a new page. As in the
-      // format, the process number and name stay one merged cell over all the process's rows,
-      // running across the page break (the name is not printed again).
-      const parts = [];
-      rows.forEach((row, j) => {
-        if (j === 0 || row.newPage) parts.push([]);
-        parts[parts.length - 1].push(j);
-      });
       // A process with the same number and name as the one before it (or with no number and
-      // name and an SL that does not start at 1) is that process carried on: one merged cell.
+      // name and an SL that does not start at 1) is that process carried on.
       const key = (clean(step.no) + "|" + clean(step.desc)).toLowerCase();
       const firstSl = clean(rows[0] && rows[0].sl);
-      const carriesOn = group && (key === group.key || (key === "|" && firstSl && firstSl !== "1"));
-      if (!carriesOn) {
-        closeGroup();
-        group = { key, title, first: r, total: 0 };
-      }
-      parts.forEach((part, pi) => {
-        const r1 = r, r2 = r + part.length - 1;
-        const newPage = pi > 0 || (i > 0 && step.fmeaNewPage !== false && D.fmeaPagePerProcess !== false);
-        if (newPage) sh.rowBreaks.push(r1 - 1);
-        part.forEach((j, k) => {
-          const row = rows[j], rr = r1 + k;
-          let need = 0;
-          for (const c of Object.keys(base)) {
-            const s = st.derive(base[c], box({ r: c === "U" ? "medium" : "thin" }));
-            let v = null;
-            if (c === "C") v = rating(sl[j]);
-            else if (c === "N") v = { f: `IF(COUNT(G${rr},J${rr},M${rr})=3,G${rr}*J${rr}*M${rr},"")` };
-            else if (c === "U") v = { f: `IF(COUNT(R${rr},S${rr},T${rr})=3,R${rr}*S${rr}*T${rr},"")` };
-            else if (field[c]) {
-              v = text(row[field[c]]);
-              need = Math.max(need, lines(row[field[c]], W([c])));
-            } else if (ratingField[c]) v = rating(row[ratingField[c]]);
-            sh.set(c, rr, s, v);
-            if (c !== "N" && c !== "U") sh.input(c, rr);
-          }
-          const ht = fitHeight(cfg.pfmeaRowHeight, need);
-          sh.height(rr, ht);
-          group.total += ht;
-        });
-        r = r2 + 1;
+      const carriesOn = prevKey !== null && (key === prevKey || (key === "|" && firstSl && firstSl !== "1"));
+      const title = carriesOn ? prevTitle : clean(step.desc) ? no + " - " + clean(step.desc) : no;
+      if (!carriesOn) { prevKey = key; prevTitle = title; }
+
+      rows.forEach((row, j) => {
+        let need = 0;
+        for (const c of Object.keys(field)) need = Math.max(need, lines(row[field[c]], W([c])));
+        const ht = fitHeight(cfg.pfmeaRowHeight, need);
+        // page break chosen on the website: a new process (title block) or the process carried on
+        const chosen = j === 0 ? i > 0 && step.fmeaNewPage !== false && D.fmeaPagePerProcess !== false : !!row.newPage;
+        if (chosen && bodyOnPage) newPage(j === 0 && !carriesOn);
+        else if (bodyOnPage && used + ht > ROOM) newPage(j === 0 && !carriesOn); // the page is full
+        if (!seg) seg = { title, first: r, total: 0 };
+        else if (j === 0 && !carriesOn) { closeSeg(); seg = { title, first: r, total: 0 }; }
+        const rr = r;
+        for (const c of Object.keys(base)) {
+          const s = st.derive(base[c], box({ r: c === "U" ? "medium" : "thin" }));
+          let v = null;
+          if (c === "C") v = rating(sl[j]);
+          else if (c === "N") v = { f: `IF(COUNT(G${rr},J${rr},M${rr})=3,G${rr}*J${rr}*M${rr},"")` };
+          else if (c === "U") v = { f: `IF(COUNT(R${rr},S${rr},T${rr})=3,R${rr}*S${rr}*T${rr},"")` };
+          else if (field[c]) v = text(row[field[c]]);
+          else if (ratingField[c]) v = rating(row[ratingField[c]]);
+          sh.set(c, rr, s, v);
+          if (c !== "N" && c !== "U") sh.input(c, rr);
+        }
+        sh.height(rr, ht);
+        seg.total += ht;
+        used += ht;
+        bodyRows.push(rr);
+        bodyOnPage = true;
+        r++;
       });
-      group.last = r - 1;
     });
-    closeGroup();
-    const lastBody = r - 1;
-    if (lastBody >= first) {
-      const ratings = ["G", "J", "M", "R", "S", "T"].map((c) => `${c}${first}:${c}${lastBody}`).join(" ");
+    closeSeg();
+    if (bodyRows.length) {
+      const ratings = [];
+      // ranges of consecutive body rows (headings between pages are left out)
+      let a = bodyRows[0], b = a;
+      const flush = () => ["G", "J", "M", "R", "S", "T"].forEach((c) => ratings.push(`${c}${a}:${c}${b}`));
+      for (const x of bodyRows.slice(1)) { if (x === b + 1) b = x; else { flush(); a = b = x; } }
+      flush();
       sh.validations.push(
-        `<dataValidation type="whole" allowBlank="1" showErrorMessage="1" errorTitle="Rating" error="Enter a whole number from 1 to 10." sqref="${ratings}"><formula1>1</formula1><formula2>10</formula2></dataValidation>`
+        `<dataValidation type="whole" allowBlank="1" showErrorMessage="1" errorTitle="Rating" error="Enter a whole number from 1 to 10." sqref="${ratings.join(" ")}"><formula1>1</formula1><formula2>10</formula2></dataValidation>`
       );
     }
 
-    // Revision table
+    // Revision table (+ the optional signature row); on a page of its own if it does not fit.
     const revs = D.revisions && D.revisions.length ? D.revisions : [{}];
+    const sign = h.signPfmea !== false;
+    const tail = tplHt(104) + revs.length * tplHt(105) + (sign ? 30 : 0);
+    if (used + tail > ROOM) { sh.rowBreaks.push(r - 1); used = 0; }
     sh.copyRow(104, r);
     sh.merge("C", r, "D", r);
     sh.merge("E", r, "U", r);
@@ -736,12 +766,26 @@
       sh.merge("E", rr, "U", rr);
       sh.input("B", rr, "U", rr);
     });
+    let lastRow = r + revs.length;
     // optional signature row below the revision history
-    if (D.header.signPfmea !== false) {
-      signRow(sh, st, r + revs.length + 1, [["B", "F"], ["G", "L"], ["M", "U"]]);
-      return { sheet: sh, lastRow: r + revs.length + 1 };
+    if (sign) {
+      lastRow++;
+      signRow(sh, st, lastRow, [["B", "F"], ["G", "L"], ["M", "U"]]);
     }
-    return { sheet: sh, lastRow: r + revs.length };
+    return { sheet: sh, lastRow, drawing: repeatLogo(T.drawings.pfmea, titles) };
+  }
+
+  // The format's logo, once more for every repeated title block (row offsets).
+  function repeatLogo(xml, offsets) {
+    xml = xml.replace(/<xdr:clientData fLocksWithSheet="0"\/>/g, "<xdr:clientData/>"); // locked with the sheet
+    const anchors = xml.match(/<xdr:twoCellAnchor\b[\s\S]*?<\/xdr:twoCellAnchor>/g) || [];
+    let id = 900;
+    const extra = [];
+    offsets.filter((o) => o > 0).forEach((o) => anchors.forEach((a) => {
+      extra.push(a.replace(/<xdr:row>(\d+)<\/xdr:row>/g, (m, n) => `<xdr:row>${+n + o}</xdr:row>`)
+        .replace(/<xdr:cNvPr id="\d+" name="([^"]*)"/, (m, n) => `<xdr:cNvPr id="${id++}" name="${n} ${id}"`));
+    }));
+    return xml.replace("</xdr:wsDr>", extra.join("") + "</xdr:wsDr>");
   }
 
   // ---------------------------------------------------------- Control plan
@@ -749,42 +793,54 @@
 
   function buildCP(st, cfg, D, cp, pageNo, isLast, pages) {
     const sh = new Sheet("cp");
-    for (let r = 1; r <= 9; r++) sh.copyRow(r, r);
-    sh.copyMerges(1, 9);
     const h = D.header;
     const W = colWidths(sh.tpl);
     const CD = ["C", "D"], GH = ["G", "H"], P = ["P"];
+    // A sheet that carries on the process of the sheet before has no title block: the page
+    // number (row 1), then the column headings (format rows 8-9), then the rows.
+    const top = cp.cont ? 4 : 10; // first row of the process
+    if (cp.cont) {
+      sh.copyRow(1, 1);
+      sh.copyRow(8, 2);
+      sh.copyRow(9, 3);
+      sh.copyMerges(8, 9, -6);
+    } else {
+      for (let r = 1; r <= 9; r++) sh.copyRow(r, r);
+      sh.copyMerges(1, 9);
+    }
     put(sh, "P", 1, { str: "Page : " + pageNo + " of " + pages }, true);
-    sh.input("O", 2); // Document # / revision / revision date
-    // Stages: an editable list, any number ticked. The format has three cells (B3, C3, D3);
-    // a fourth or later stage is added to D3 on a new line. (Older data: "stages" / "stage".)
-    const list = Array.isArray(cp.stageList)
-      ? cp.stageList.filter((st) => clean(st.label))
-      : STAGES.map(([, key, label]) => ({ label, on: cp.stages ? !!cp.stages[key] : cp.stage === key }));
-    // Every stage is shown; the selected ones are filled orange (as in the format).
-    const groups = [list.slice(0, 1), list.slice(1, 2), list.slice(2)];
-    ["B", "C", "D"].forEach((c, n) => {
-      const g = groups[n];
-      putFit(sh, W, c, 3, g.length ? { str: g.map((x) => clean(x.label)).join("\n") } : null, [c]);
-      if (g.some((x) => x.on)) {
-        const cell = sh.row(3).cells.get(c);
-        cell.s = st.highlight(cell.s);
-      }
-    });
-    putFit(sh, W, "G", 3, text(cp.keyContact), GH);
-    putFit(sh, W, "P", 3, text(h.preparedBy), P);
-    putFit(sh, W, "C", 4, text(cp.cpNo), CD);
-    putFit(sh, W, "G", 4, text(clean(cp.coreTeam) || h.coreTeam), GH);
-    putFit(sh, W, "P", 4, text(h.approvedBy), P);
-    putFit(sh, W, "C", 5, text(h.partName), CD);
-    putFit(sh, W, "G", 5, text(h.customer), GH);
-    putFit(sh, W, "P", 5, text(cp.controlledBy), P);
-    putFit(sh, W, "C", 6, text(h.microtechPartNo), CD);
-    putFit(sh, W, "G", 6, text(cp.supplier), GH);
-    putFit(sh, W, "C", 7, text(h.cusPartNo), CD);
+    if (!cp.cont) {
+      sh.input("O", 2); // Document # / revision / revision date
+      // Stages: an editable list, any number ticked. The format has three cells (B3, C3, D3);
+      // a fourth or later stage is added to D3 on a new line. (Older data: "stages" / "stage".)
+      const list = Array.isArray(cp.stageList)
+        ? cp.stageList.filter((st) => clean(st.label))
+        : STAGES.map(([, key, label]) => ({ label, on: cp.stages ? !!cp.stages[key] : cp.stage === key }));
+      // Every stage is shown; the selected ones are filled orange (as in the format).
+      const groups = [list.slice(0, 1), list.slice(1, 2), list.slice(2)];
+      ["B", "C", "D"].forEach((c, n) => {
+        const g = groups[n];
+        putFit(sh, W, c, 3, g.length ? { str: g.map((x) => clean(x.label)).join("\n") } : null, [c]);
+        if (g.some((x) => x.on)) {
+          const cell = sh.row(3).cells.get(c);
+          cell.s = st.highlight(cell.s);
+        }
+      });
+      putFit(sh, W, "G", 3, text(cp.keyContact), GH);
+      putFit(sh, W, "P", 3, text(h.preparedBy), P);
+      putFit(sh, W, "C", 4, text(cp.cpNo), CD);
+      putFit(sh, W, "G", 4, text(clean(cp.coreTeam) || h.coreTeam), GH);
+      putFit(sh, W, "P", 4, text(h.approvedBy), P);
+      putFit(sh, W, "C", 5, text(h.partName), CD);
+      putFit(sh, W, "G", 5, text(h.customer), GH);
+      putFit(sh, W, "P", 5, text(cp.controlledBy), P);
+      putFit(sh, W, "C", 6, text(h.microtechPartNo), CD);
+      putFit(sh, W, "G", 6, text(cp.supplier), GH);
+      putFit(sh, W, "C", 7, text(h.cusPartNo), CD);
+    }
 
     const rowField = { F: "productChar", G: "cls", H: "spec", I: "method", J: "lc", M: "poka" };
-    let r = 10;
+    let r = top;
     const procs = Array.isArray(cp.procs) && cp.procs.length ? cp.procs
       : D.steps.map((s) => Object.assign({ no: s.no, desc: s.desc, machine: s.machine }, (cp.steps && cp.steps[s.id]) || {}));
     procs.forEach((step, n) => {
@@ -826,6 +882,9 @@
       if (blockH > total) sh.height(r2, sh.row(r2).ht + (blockH - total));
       r = r2 + 1;
     });
+
+    // The process carries on on the next sheet: the appendix, amendment history and note follow there.
+    if (cp.contNext) return { sheet: sh, lastRow: r - 1 };
 
     // Appendix row
     const a = r;
@@ -996,9 +1055,17 @@
         : D.steps.map((s) => Object.assign({ no: s.no, desc: s.desc, machine: s.machine }, (cp.steps && cp.steps[s.id]) || {}));
       let used = procs.map((p, i) => ({ p, i })).filter(({ p }) => filledIn(Object.assign({}, p, { id: "" })));
       if (!used.length) used = [{ p: procs[0] || {}, i: 0 }];
-      used.forEach(({ p }) => cpSheets.push(Object.assign({}, cp, { procs: [p], procIndex: cpSheets.length })));
+      used.forEach(({ p }) => {
+        // the same process number and name as the sheet before: that process carried on (no title block)
+        const key = clean(p.desc) ? (clean(p.no) + "|" + clean(p.desc)).toLowerCase() : null;
+        const prev = cpSheets[cpSheets.length - 1];
+        const cont = !!(key && prev && prev.key === key);
+        const procIndex = cont ? prev.procIndex : prev ? prev.procIndex + 1 : 0;
+        cpSheets.push(Object.assign({}, cp, { procs: [p], procIndex, key, cont }));
+      });
     });
     // The Control Plan is a document of its own: its sheets are pages 1 of n, 2 of n, ...
+    cpSheets.forEach((cp, k) => (cp.contNext = !!(cpSheets[k + 1] && cpSheets[k + 1].cont)));
     const cps = cpSheets.map((cp, k) => buildCP(st, cfg, D, cp, k + 1, k === cpSheets.length - 1, cpSheets.length));
 
     const names = ["PFD", "PFMEA"].concat(cps.map((c, k) => (k === 0 ? "CONTROL PLAN" : "CONTROL PLAN " + (k + 1))));
@@ -1009,7 +1076,6 @@
     cps.forEach((cp, k) => {
       defined += `<definedName name="_xlnm.Print_Area" localSheetId="${2 + k}">${quote(names[2 + k])}!$B$1:$P$${cp.lastRow}</definedName>`;
     });
-    defined += `<definedName name="_xlnm.Print_Titles" localSheetId="1">${quote(names[1])}!$2:$9</definedName>`;
 
     const workbook =
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
@@ -1076,8 +1142,8 @@
     ].concat(cps.map((cp, k) => cp.sheet.render({ st, zoom: 60, firstPageInCell: true })));
     // the format's pictures (logo ...) are locked with the sheet
     const lockPics = (xml) => xml.replace(/<xdr:clientData fLocksWithSheet="0"\/>/g, "<xdr:clientData/>");
-    const drawings = [[pfd.drawing, T.drawings.pfd_rels], [lockPics(T.drawings.pfmea), T.drawings.pfmea_rels]].concat(
-      cps.map(() => [lockPics(T.drawings.cp), T.drawings.cp_rels])
+    const drawings = [[pfd.drawing, T.drawings.pfd_rels], [fmea.drawing, T.drawings.pfmea_rels]].concat(
+      cps.map((c, k) => [cpSheets[k].cont ? T.drawings.cp.replace(/<xdr:twoCellAnchor\b[\s\S]*<\/xdr:twoCellAnchor>/, "") : lockPics(T.drawings.cp), T.drawings.cp_rels])
     );
 
     const enc = new TextEncoder();
