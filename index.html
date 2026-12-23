@@ -125,6 +125,7 @@
 
   .cp-pick { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
   .cp-pick button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .cp-pick .pick-sub { display: block; font-size: 11.5px; font-weight: 400; opacity: .8; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .muted { color: var(--muted); }
 
   /* drop zone (edited Excel -> PDF) */
@@ -163,7 +164,7 @@
     <label class="name">File name <input type="text" id="fileName" value="PFD, PFMEA, CP"></label>
     <button id="preview" type="button" title="See the document as it will print, before downloading">Preview</button>
     <button class="primary green" id="dlExcel" type="button">Download Excel</button>
-    <button class="primary" id="dlPdf" type="button">Download PDF</button>
+    <button class="primary" id="dlPdf" type="button" title="Three PDFs: PFD, PFMEA and Control Plan">Download PDF</button>
   </div>
   <nav class="tabs" id="tabs">
     <button data-tab="details">1 · Document details</button>
@@ -188,7 +189,7 @@
       <span class="muted" id="pvNote">As Excel will print it: one sheet after another (PFD, PFMEA, Control Plan…)</span>
       <span class="grow"></span>
       <button class="primary green" id="pvExcel" type="button" disabled>Download Excel</button>
-      <button class="primary" id="pvPdf" type="button" disabled>Download PDF</button>
+      <button class="primary" id="pvPdf" type="button" disabled title="Three PDFs: PFD, PFMEA and Control Plan">Download PDF</button>
       <button id="pvClose" type="button">Close</button>
     </div>
     <div class="pv-body"><div class="pv-wait" id="pvWait"></div><iframe id="pvFrame" title="Preview of the document" hidden></iframe></div>
@@ -228,7 +229,17 @@
   const newCpProc = () => ({ id: uid(), no: "", desc: "", machine: "", sample: "", control: "", resp: "", reaction: "", rows: [{}] }); // Control Plan
   const DEFAULT_STAGES = () => [{ label: "Proto type", on: false }, { label: "Pre-Launch", on: false }, { label: "Production", on: true }];
   const newCp = () => ({ stageList: DEFAULT_STAGES(), keyContact: "", cpNo: "", coreTeam: "", controlledBy: "",
-    supplier: "Microtech CNC Pvt Ltd", note: DEFAULT_NOTE, amendments: [{}], procs: [newCpProc(), newCpProc(), newCpProc()] });
+    supplier: "Microtech CNC Pvt Ltd", note: DEFAULT_NOTE, amendments: [{}], procs: [newCpProc()] });   // one process per Control Plan (= one sheet)
+  // A new Control Plan with the title block, stages, note and Eff. date of another one.
+  function cpLike(from, header) {
+    const c = newCp();
+    if (from) {
+      ["keyContact", "cpNo", "controlledBy", "supplier", "coreTeam", "note"].forEach((k) => (c[k] = from[k]));
+      c.stageList = (from.stageList || DEFAULT_STAGES()).map((st) => ({ label: st.label, on: st.on }));
+    }
+    c.amendments[0].date = (header && header.enactmentDate) || "";
+    return c;
+  }
   const newDoc = () => {
     const steps = [newStep(), newStep(), newStep()];
     return { header: {}, steps, fmeaProcs: steps.map((st) => newFmeaProc(st)), revisions: [{}], controlPlans: [newCp()], pfmeaLinked: true };
@@ -265,6 +276,16 @@
       c.procs = c.procs.map((p) => Object.assign(newCpProc(), p, { rows: p.rows && p.rows.length ? p.rows : [{}] }));
       if (!c.procs.length) c.procs = [newCpProc()];
       return c;
+    });
+    // One process per Control Plan: a Control Plan with several processes (older saves) is split
+    // into one Control Plan per process, each with the same title block, amendments and note.
+    // Processes left completely empty are dropped (a Control Plan keeps one).
+    d.controlPlans = d.controlPlans.flatMap((c) => {
+      if (c.procs.length === 1) return [c];
+      const has = (o) => (o == null ? false : typeof o === "object" ? Object.values(o).some(has) : String(o).trim() !== "");
+      let procs = c.procs.filter((p) => has(Object.assign({}, p, { id: "" })));
+      if (!procs.length) procs = [c.procs[0]];
+      return procs.map((p) => Object.assign(JSON.parse(JSON.stringify(c)), { procs: [p] }));
     });
     d.steps = old.map((s) => {
       const t = Object.assign(newStep(), s);
@@ -599,13 +620,15 @@
   }
 
   const cpName = (k) => (k === 0 ? "CONTROL PLAN" : "CONTROL PLAN " + (k + 1));
+  // "20 – Turning": the process of a Control Plan, for its button
+  const cpLabel = (c, k) => { const p = c.procs[0] || {}; return stepNo(p, k) + " – " + ((p.desc || "").trim().split("\n")[0].slice(0, 28) || "(no name yet)"); };
 
   function viewCP() {
     if (cpIndex >= doc.controlPlans.length) cpIndex = 0;
     const k = cpIndex, cp = doc.controlPlans[k], P = "controlPlans." + k;
     const pick = doc.controlPlans.map((c, i) =>
-      `<button type="button" class="${i === k ? "on" : ""}" data-act="cpPick" data-k="${i}">${cpName(i)}</button>`).join("") +
-      `<button class="add" type="button" data-act="cpAdd">+ Add another control plan</button>` +
+      `<button type="button" class="${i === k ? "on" : ""}" data-act="cpPick" data-k="${i}" title="${esc(cpLabel(c, i))}">${cpName(i)}<span class="pick-sub">${esc(cpLabel(c, i))}</span></button>`).join("") +
+      `<button class="add" type="button" data-act="cpAdd" data-k="${k}">+ Add control plan (next process)</button>` +
       (doc.controlPlans.length > 1 ? `<span class="grow"></span><button class="icon del" type="button" data-act="cpDel" data-k="${k}">Delete ${cpName(k)}</button>` : "");
     const stage = cp.stageList.map((st, n) => `<div class="stage">
         <input type="checkbox" data-path="${P}.stageList.${n}.on"${st.on ? " checked" : ""} title="Tick to mark this stage">
@@ -622,12 +645,8 @@
         <td>${cellArea(`${p}.rows.${j}.poka`)}</td>
         <td class="acts">${rowActs("cpRowAdd", "cpRowDel", `data-i="${i}" data-j="${j}"`)}</td></tr>`).join("");
       return `<section class="card step" id="cpstep-${d.id}">
-        <div class="row card-tools">
-          <span class="grow"></span>
-          <button type="button" data-act="cpProcAdd" data-i="${i}">+ Insert process below</button>
-          <button class="icon del" type="button" data-act="cpProcDel" data-i="${i}" title="Delete this process">Delete process</button>
-        </div>
-        ${stepHeader(d, i, p, `<label class="f grow">Machine, device, jig, tools<textarea data-path="${p}.machine" rows="1">${esc(d.machine)}</textarea></label>`)}
+        <h3 style="margin-bottom:10px">Process of ${cpName(k)}</h3>
+        ${stepHeader(d, k, p, `<label class="f grow">Machine, device, jig, tools<textarea data-path="${p}.machine" rows="1">${esc(d.machine)}</textarea></label>`)}
         <p class="hint" style="margin:4px 0 8px">These four boxes apply to <b>all rows of this process</b> — in the Control Plan they are
           one merged cell next to the rows (Sample size / freq, Control method, Resp, Reaction plan).</p>
         <div class="grid">
@@ -640,7 +659,7 @@
           <thead><tr>${heads.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>
         <div class="row" style="margin-top:10px"><button class="add" type="button" data-act="cpRowAdd" data-i="${i}" data-j="${d.rows.length - 1}">+ Add row</button></div>
       </section>`;
-    }).join("") + `<div class="row" style="margin-bottom:16px"><button class="add" type="button" data-act="cpProcAdd" data-i="${cp.procs.length - 1}">+ Add process</button></div>`;
+    }).join("");
     const amends = cp.amendments.map((a, j) => `<tr>
       <td>${cellArea(`${P}.amendments.${j}.rev`)}</td><td>${cellArea(`${P}.amendments.${j}.desc`)}</td>
       <td>${cellArea(`${P}.amendments.${j}.date`)}</td><td>${cellArea(`${P}.amendments.${j}.ecn`)}</td>
@@ -650,9 +669,10 @@
       <section class="card">
         <h2>${cpName(k)} – details</h2>
         <p class="hint">Part name, part numbers, customer and prepared / approved by come from <b>Document details</b>.
-          This Control Plan has its own list of processes — adding or deleting here does not change the Process Flow, the PFMEA
-          or the other Control Plans.
-          <button type="button" data-act="copyNames" data-to="cp">Copy process numbers, names and machines from the Process Flow</button></p>
+          <b>Each Control Plan is one process and one sheet</b> in Excel. For the next process use
+          <b>+ Add control plan (next process)</b>: it copies this title block, stages and note, which can then be changed.
+          Control Plans do not change the Process Flow or the PFMEA.
+          <button type="button" data-act="copyNames" data-to="cp">Make one Control Plan per Process Flow step</button></p>
         <p class="hint">If a row's <b>Methods – evaluation / measurement technique</b> is the same as in another row, its empty
           <b>Least count</b> is filled from that row when you leave the box — change it as needed.</p>
         <fieldset class="f" style="margin-bottom:12px"><span>Stage <span class="muted" style="font-weight:400">(tick one or more; the names can be changed. In Excel all stages are shown and the ticked ones are coloured orange)</span></span><div class="stages">${stage}</div></fieldset>
@@ -692,8 +712,8 @@
       <section class="card">
         <details class="more">
           <summary>Already have an edited Excel file? Make its PDF</summary>
-          <p class="hint" style="margin-top:8px">For workbooks filled in directly in Excel. Each sheet becomes one page of the document
-            (PFD = page 1, PFMEA = page 2, Control Plan = page 3, …) and every page break in Excel gives one PDF page.</p>
+          <p class="hint" style="margin-top:8px">For workbooks filled in directly in Excel. You get three PDFs — PFD, PFMEA and Control Plan
+            (all its sheets) — each page on A3 / A4 as in the format, the full width on the page, numbered “Page 1 of N” per PDF.</p>
           <div class="row">
             <label class="drop" id="drop">
               <input type="file" id="pdfFile" accept=".xlsx,.xlsm">
@@ -919,23 +939,12 @@
       prev.fmea.push(...rows);
       doc.fmeaProcs.splice(i, 1);
     },
-    // Control Plan processes (of the Control Plan shown)
-    cpProcAdd(d) {
-      const procs = doc.controlPlans[cpIndex].procs, p = newCpProc();
-      procs.splice(+d.i + 1, 0, p);
-      return focusCard("cpstep-" + p.id);
-    },
-    cpProcDel(d) {
-      const procs = doc.controlPlans[cpIndex].procs, i = +d.i, p = procs[i];
-      if (procs.length === 1) { alert("The Control Plan needs at least one process."); return false; }
-      if (hasText(Object.assign({}, p, { id: "" })) &&
-        !confirm(`Delete process ${stepNo(p, i)} from ${cpName(cpIndex)}? (The Process Flow, PFMEA and other Control Plans are not changed.)`)) return false;
-      procs.splice(i, 1);
-    },
     // Fill empty process numbers / names (and machines) from the Process Flow; adds processes if there are fewer.
     copyNames(d) {
-      const list = d.to === "fmea" ? doc.fmeaProcs : doc.controlPlans[cpIndex].procs;
-      const make = d.to === "fmea" ? newFmeaProc : newCpProc;
+      // Control Plans: one per Process Flow step (new ones copy the title block of the one shown)
+      if (d.to === "cp") doc.steps.forEach((st, i) => { if (!doc.controlPlans[i]) doc.controlPlans.push(cpLike(doc.controlPlans[cpIndex], doc.header)); });
+      const list = d.to === "fmea" ? doc.fmeaProcs : doc.controlPlans.map((c) => c.procs[0]);
+      const make = newFmeaProc;
       let filled = 0;
       doc.steps.forEach((st, i) => {
         if (!list[i]) list.push(make());
@@ -966,14 +975,18 @@
       if (list.length === 1) { alert("Keep at least one stage."); return false; }
       list.splice(+d.n, 1);
     },
-    cpAdd() {
-      const c = newCp(), first = doc.controlPlans[0];
-      ["keyContact", "controlledBy", "supplier", "coreTeam", "note"].forEach((k) => (c[k] = first[k]));
-      c.stageList = first.stageList.map((st) => ({ label: st.label, on: st.on }));
-      c.procs = first.procs.map((p) => Object.assign(newCpProc(), { no: p.no, desc: p.desc, machine: p.machine }));
-      c.amendments[0].date = doc.header.enactmentDate || "";
-      doc.controlPlans.push(c);
-      cpIndex = doc.controlPlans.length - 1;
+    // A new Control Plan (= the next process) after the one shown. Its process number, name and machine
+    // come from the Process Flow step after the current process's step, if that one has no Control Plan yet.
+    cpAdd(d) {
+      const k = +d.k, cur = doc.controlPlans[k], c = cpLike(cur, doc.header);
+      const norm = (v) => String(v || "").trim().toLowerCase();
+      const used = new Set(doc.controlPlans.map((x) => norm(x.procs[0].desc)).filter(Boolean));
+      const at = doc.steps.findIndex((st) => norm(st.desc) && norm(st.desc) === norm(cur.procs[0].desc));
+      const next = at >= 0 ? doc.steps[at + 1] : doc.steps.find((st) => norm(st.desc) && !used.has(norm(st.desc)));
+      if (next && !used.has(norm(next.desc))) Object.assign(c.procs[0], { no: next.no || "", desc: next.desc || "", machine: next.machine || "" });
+      doc.controlPlans.splice(k + 1, 0, c);
+      cpIndex = k + 1;
+      return () => window.scrollTo(0, 0);
     },
     cpDel(d) {
       if (!confirm(`Delete ${cpName(+d.k)} and everything in it?`)) return false;
@@ -1083,12 +1096,18 @@
   });
 
   const NEED_SERVER = "PDF needs the local server: run “python server.py” in the PFD folder and open http://localhost:8090.";
-  // The workbook turned into a PDF by Excel on the server: {pdf, pdfName}.
+  // The workbook turned into PDFs by Excel on the server: {pdf, pdfName} for the whole document
+  // and parts: [{pdf, name}], one each for the PFD, the PFMEA and the Control Plan.
+  const b64Blob = (b64) => {
+    const bin = atob(b64), u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return new Blob([u], { type: "application/pdf" });
+  };
   async function fetchPdf(blob, name) {
     if (location.protocol === "file:") throw new Error(NEED_SERVER);
     const res = await fetch("/api/pdf", {
       method: "POST",
-      headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(name) },
+      headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(name), "X-Split": "1" },
       body: blob,
     });
     if (!res.ok) {
@@ -1097,17 +1116,26 @@
         throw new Error("this page is not running from the PDF server. Close the current server window, run “python server.py” in the PFD folder and open the address it shows (http://localhost:8090).");
       throw new Error(text || res.statusText);
     }
+    if (/json/i.test(res.headers.get("Content-Type") || "")) {
+      const j = await res.json();
+      return { pdf: b64Blob(j.pdf), pdfName: j.name, parts: (j.parts || []).map((x) => ({ pdf: b64Blob(x.pdf), name: x.name })) };
+    }
     const pdfName = decodeURIComponent(res.headers.get("X-File-Name") || "") || name.replace(/\.xls[xm]$/i, "") + ".pdf";
-    return { pdf: await res.blob(), pdfName };
+    return { pdf: await res.blob(), pdfName, parts: [] };
+  }
+  // Download the PFD, PFMEA and Control Plan PDFs one after the other (else the whole document).
+  function downloadPdfs(r) {
+    const files = r.parts && r.parts.length ? r.parts : [{ pdf: r.pdf, name: r.pdfName }];
+    files.forEach((f, i) => setTimeout(() => download(f.pdf, f.name), i * 600));
+    return files.length > 1 ? `Downloaded ${files.length} PDFs: ${files.map((f) => "“" + f.name + "”").join(", ")}.` +
+      " (If only one arrived, allow this site to download multiple files in the browser.)" : "Downloaded “" + files[0].name + "”.";
   }
   async function toPdf(blob, name, btn) {
     if (location.protocol === "file:") { status(NEED_SERVER, "err"); return; }
     btn.disabled = true;
     status("Making the PDF in Excel… this can take up to a minute.");
     try {
-      const { pdf, pdfName } = await fetchPdf(blob, name);
-      download(pdf, pdfName);
-      status("Downloaded “" + pdfName + "”.", "ok");
+      status(downloadPdfs(await fetchPdf(blob, name)), "ok");
     } catch (err) {
       status("Could not make the PDF: " + err.message, "err");
     } finally {
@@ -1147,9 +1175,9 @@
     $("pvPdf").disabled = true;
     $("pvClose").focus();
     try {
-      const { pdf, pdfName } = await fetchPdf(xlsx, baseName() + ".xlsx");
+      const r = await fetchPdf(xlsx, baseName() + ".xlsx");
       if (!pv || pv.run !== run) return; // closed or started again meanwhile
-      Object.assign(pv, { pdf, pdfName, url: URL.createObjectURL(pdf) });
+      Object.assign(pv, r, { url: URL.createObjectURL(r.pdf) });
       $("pvFrame").src = pv.url + "#view=FitH";
       $("pvFrame").hidden = false;
       $("pvWait").textContent = "";
@@ -1170,8 +1198,7 @@
   });
   $("pvPdf").addEventListener("click", () => {
     if (!pv || !pv.pdf) return;
-    download(pv.pdf, pv.pdfName);
-    status("Downloaded “" + pv.pdfName + "”.", "ok");
+    status(downloadPdfs(pv), "ok");
   });
 
   // Upload an Excel file edited outside the website.
