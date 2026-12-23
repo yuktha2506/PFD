@@ -104,6 +104,25 @@
       this.cache.set(key, id);
       return id;
     }
+    // Style `s` with its cell locked (protected sheet) or open for typing.
+    protect(s, open) {
+      const key = s + (open ? "#open" : "#locked");
+      if (this.cache.has(key)) return this.cache.get(key);
+      let xf = s < this.xfs.length ? this.xfs[s] : this.newXfs[s - this.xfs.length];
+      const isOpen = /<protection\b[^>]*locked="0"/.test(xf);
+      let id = s;
+      if (isOpen !== open) {
+        xf = xf.replace(/<protection\b[^>]*\/>/, "").replace(/\sapplyProtection="[^"]*"/, "");
+        if (open) {
+          xf = xf.replace(/^<xf\b/, '<xf applyProtection="1"');
+          xf = /\/>$/.test(xf) ? xf.replace(/\/>$/, '><protection locked="0"/></xf>') : xf.replace(/<\/xf>$/, '<protection locked="0"/></xf>');
+        }
+        id = this.xfs.length + this.newXfs.length;
+        this.newXfs.push(xf);
+      }
+      this.cache.set(key, id);
+      return id;
+    }
     render() {
       let xml = this.xml;
       xml = xml.replace(/<borders count="\d+">([\s\S]*?)<\/borders>/, (m, inner) =>
@@ -125,6 +144,11 @@
       this.merges = [];
       this.validations = [];
       this.rowBreaks = []; // manual page breaks after these rows
+      this.inputs = new Set(); // cells the user types in; every other cell is locked
+    }
+    // Mark cells c1..c2 x r1..r2 as user input (unlocked on the protected sheet).
+    input(c1, r1, c2 = c1, r2 = r1) {
+      for (let r = r1; r <= r2; r++) for (const c of colRange(c1, c2)) this.inputs.add(c + r);
     }
     row(r) {
       if (!this.rows.has(r)) this.rows.set(r, { ht: null, cells: new Map() });
@@ -155,9 +179,10 @@
         if (a.r >= r1 && b.r <= r2) this.merge(a.c, a.r + offset, b.c, b.r + offset);
       }
     }
-    cellXml(c, r, cell) {
+    cellXml(c, r, cell, st) {
       const ref = c + r;
       const v = cell.value;
+      cell = { s: st.protect(cell.s, this.inputs.has(ref)), value: v };
       if (!v) return `<c r="${ref}" s="${cell.s}"/>`;
       if (v.f !== undefined) return `<c r="${ref}" s="${cell.s}"><f>${esc(v.f)}</f></c>`;
       if (v.num !== undefined) return `<c r="${ref}" s="${cell.s}"><v>${v.num}</v></c>`;
@@ -174,7 +199,7 @@
         const row = this.rows.get(r);
         const cols = [...row.cells.keys()].sort((a, b) => colNum(a) - colNum(b));
         const ht = row.ht ? ` ht="${row.ht}" customHeight="1"` : "";
-        data += `<row r="${r}"${ht}>` + cols.map((c) => this.cellXml(c, r, row.cells.get(c))).join("") + "</row>";
+        data += `<row r="${r}"${ht}>` + cols.map((c) => this.cellXml(c, r, row.cells.get(c), opts.st)).join("") + "</row>";
       }
       let tail = this.tpl.tail.replace(/<headerFooter\b[^>]*\/>|<headerFooter\b[\s\S]*?<\/headerFooter>/, "");
       // Page numbers: this sheet is page `pageNo` of the document, so its sheets of
@@ -215,6 +240,9 @@
         this.tpl.format +
         this.tpl.cols +
         `<sheetData>${data}</sheetData>` +
+        // Protected without a password (Review > Unprotect Sheet): only the input cells
+        // can be typed in; row heights and column widths can still be changed.
+        '<sheetProtection sheet="1" objects="1" scenarios="1" formatColumns="0" formatRows="0"/>' +
         merges +
         dv +
         tail +
@@ -228,10 +256,11 @@
   const box = (o = {}) => Object.assign({ l: "thin", r: "thin", t: "thin", b: "thin" }, o);
 
   // Style every cell of a merged block so its outline draws correctly, then merge.
-  function block(sh, c1, r1, c2, r2, s, value) {
+  function block(sh, c1, r1, c2, r2, s, value, input = true) {
     for (let r = r1; r <= r2; r++) for (const c of colRange(c1, c2)) sh.set(c, r, s, null);
     if (value) sh.set(c1, r1, s, value);
     sh.merge(c1, r1, c2, r2);
+    if (input) sh.input(c1, r1, c2, r2);
   }
 
 
@@ -309,10 +338,12 @@
   const LINE_PT = 16.5;
   const fitHeight = (min, nLines) => Math.max(min, Math.ceil(nLines * LINE_PT + 6));
 
-  // Put a value in a template cell, keeping its style.
-  function put(sh, c, r, v) {
+  // Put a value in a template cell, keeping its style. `fixed`: a generated value
+  // (locked); otherwise it is a user input cell.
+  function put(sh, c, r, v, fixed) {
     const cell = sh.row(r).cells.get(c);
     sh.set(c, r, cell ? cell.s : 0, v);
+    if (!fixed) sh.input(c, r);
   }
 
   // Header input cell: value + taller row when the text needs more lines.
@@ -341,6 +372,7 @@
     putFit(sh, W, "P", 6, text(h.pfdRevDate), P);
     putFit(sh, W, "P", 7, text(h.preparedBy), P);
     putFit(sh, W, "P", 8, text(h.approvedBy), P);
+    sh.input("P", 2); // Document # / revision / revision date
 
     const n = D.steps.length;
     const symbolRows = []; // {row (1-based), ht, symbols}
@@ -366,6 +398,7 @@
       sh.set("D", t, st.derive(72, box({ b: bot })), text(step.moveBy));
       sh.set("E", m, st.derive(70, box()), text(step.variation));
       sh.set("E", t, st.derive(70, box({ b: bot })));
+      sh.input("C", m, "E", t);
       for (const c of colRange("F", "M")) {
         sh.set(c, m, st.derive(88, box()));
         sh.set(c, t, st.derive(88, box({ b: bot })));
@@ -381,7 +414,8 @@
 
   // The format's symbol legend (row 11) copied into the step rows that use each symbol.
   function pfdDrawing(symbolRows) {
-    let xml = T.drawings.pfd;
+    // The format's pictures (logo, symbol legend) are locked with the sheet.
+    let xml = T.drawings.pfd.replace(/<xdr:clientData fLocksWithSheet="0"\/>/g, "<xdr:clientData/>");
     const legend = {}; // column -> [anchor xml]
     for (const a of xml.match(/<xdr:twoCellAnchor\b[\s\S]*?<\/xdr:twoCellAnchor>/g) || []) {
       const f = /<xdr:from><xdr:col>(\d+)<\/xdr:col><xdr:colOff>\d+<\/xdr:colOff><xdr:row>(\d+)<\/xdr:row>/.exec(a);
@@ -412,6 +446,7 @@
               .replace(/(<xdr:to>[\s\S]*?<xdr:row>)\d+(<\/xdr:row><xdr:rowOff>)\d+/, `$1${row - 1}$2${off + size}`)
               .replace(/<a:extLst>[\s\S]*?<\/a:extLst>(?=<\/xdr:cNvPr>)/, "")
               .replace(/<xdr:cNvPr id="\d+" name="([^"]*)"/, `<xdr:cNvPr id="${id}" name="Step ${key} ${id}"`)
+              .replace(/<xdr:clientData\/>/, '<xdr:clientData fLocksWithSheet="0"/>')
           );
         });
       }
@@ -432,7 +467,7 @@
         `<xdr:cxnSp macro=""><xdr:nvCxnSpPr><xdr:cNvPr id="${id}" name="Flow ${id}"/><xdr:cNvCxnSpPr/></xdr:nvCxnSpPr>` +
         `<xdr:spPr><a:xfrm${flipH}${flipV}><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></a:xfrm><a:prstGeom prst="straightConnector1"><a:avLst/></a:prstGeom>` +
         `<a:ln w="15875"><a:solidFill><a:srgbClr val="000000"/></a:solidFill>${arrow ? '<a:tailEnd type="triangle" w="med" len="med"/>' : ""}</a:ln></xdr:spPr>` +
-        `</xdr:cxnSp><xdr:clientData/></xdr:twoCellAnchor>`;
+        `</xdr:cxnSp><xdr:clientData fLocksWithSheet="0"/></xdr:twoCellAnchor>`;
     };
     // A path is a list of points; the last segment gets the arrow head.
     const path = (pts) => pts.slice(1).forEach((p, k) => shapes.push(line(pts[k], p, k === pts.length - 2)));
@@ -516,6 +551,7 @@
     putFit(sh, W, "R", 6, text(h.approvedBy), RU);
     putFit(sh, W, "C", 7, text(h.cusPartNo), CE);
     putFit(sh, W, "R", 7, text(clean(h.fmeaEnactmentDate) || h.enactmentDate), RU);
+    sh.input("R", 2); // Document # / revision / revision date
 
     // column -> template base style (row 10 of the format)
     const base = { C: 126, D: 97, E: 127, F: 128, G: 129, H: 130, I: 131, J: 132, K: 133, L: 134,
@@ -605,6 +641,7 @@
               need = Math.max(need, lines(row[field[c]], W([c])));
             } else if (ratingField[c]) v = rating(row[ratingField[c]]);
             sh.set(c, rr, s, v);
+            if (c !== "N" && c !== "U") sh.input(c, rr);
           }
           const ht = fitHeight(cfg.pfmeaRowHeight, need);
           sh.height(rr, ht);
@@ -636,6 +673,7 @@
       put(sh, "E", rr, text(rev.details));
       sh.merge("C", rr, "D", rr);
       sh.merge("E", rr, "U", rr);
+      sh.input("B", rr, "U", rr);
     });
     return { sheet: sh, lastRow: r + revs.length };
   }
@@ -650,7 +688,8 @@
     const h = D.header;
     const W = colWidths(sh.tpl);
     const CD = ["C", "D"], GH = ["G", "H"], P = ["P"];
-    put(sh, "P", 1, { str: "Page : 1 of " + pageNo });
+    put(sh, "P", 1, { str: "Page : 1 of " + pageNo }, true);
+    sh.input("O", 2); // Document # / revision / revision date
     // Stages: an editable list, any number ticked. The format has three cells (B3, C3, D3);
     // a fourth or later stage is added to D3 on a new line. (Older data: "stages" / "stage".)
     const list = Array.isArray(cp.stageList)
@@ -697,6 +736,8 @@
         sh.set("I", rr, st.derive(250, box()), text(row.method));
         sh.set("J", rr, st.derive(208, box()), text(row.lc));
         sh.set("M", rr, st.derive(251, box()), text(row.poka));
+        sh.input("F", rr, "J", rr);
+        sh.input("M", rr);
         const need = Math.max(...Object.entries(rowField).map(([c, f]) => lines(row[f], W([c]))));
         const ht = fitHeight(cfg.cpRowHeight, need);
         sh.height(rr, ht);
@@ -719,7 +760,7 @@
     const appendix = ["Appendix :"];
     appendix.push((clean(h.pfdNo) ? clean(h.pfdNo) + " - " : "") + "Process Flow Diagram");
     appendix.push((clean(h.fmeaNo) ? clean(h.fmeaNo) + " - " : "") + "Failure Mode Effects Analysis (Process FMEA)");
-    put(sh, "B", a, { str: appendix.join("\n") });
+    put(sh, "B", a, { str: appendix.join("\n") }, true);
 
     // Amendment history
     const amends = cp.amendments && cp.amendments.length ? cp.amendments : [{}];
@@ -739,6 +780,7 @@
       sh.set("G", rr, st.derive(257, box()), text(am.ecn));
       sh.set("H", rr, st.derive(257, box()));
       sh.merge("C", rr, "E", rr);
+      sh.input("B", rr, "H", rr);
     });
     // blank block to the right of the amendment table (I..P)
     for (let rr = hr + 1; rr <= hr + 1 + m; rr++) {
@@ -929,11 +971,13 @@
 
     // Render sheets before styles: rendering is what registers derived styles.
     const sheets = [
-      pfd.sheet.render({ zoom: 70, selected: true, pageNo: 1 }),
-      fmea.sheet.render({ zoom: 60, pageNo: 2 }),
-    ].concat(cps.map((cp, k) => cp.sheet.render({ zoom: 60, pageNo: 3 + k, firstPageInCell: true })));
-    const drawings = [[pfd.drawing, T.drawings.pfd_rels], [T.drawings.pfmea, T.drawings.pfmea_rels]].concat(
-      cps.map(() => [T.drawings.cp, T.drawings.cp_rels])
+      pfd.sheet.render({ st, zoom: 70, selected: true, pageNo: 1 }),
+      fmea.sheet.render({ st, zoom: 60, pageNo: 2 }),
+    ].concat(cps.map((cp, k) => cp.sheet.render({ st, zoom: 60, pageNo: 3 + k, firstPageInCell: true })));
+    // the format's pictures (logo ...) are locked with the sheet
+    const lockPics = (xml) => xml.replace(/<xdr:clientData fLocksWithSheet="0"\/>/g, "<xdr:clientData/>");
+    const drawings = [[pfd.drawing, T.drawings.pfd_rels], [lockPics(T.drawings.pfmea), T.drawings.pfmea_rels]].concat(
+      cps.map(() => [lockPics(T.drawings.cp), T.drawings.cp_rels])
     );
 
     const enc = new TextEncoder();
