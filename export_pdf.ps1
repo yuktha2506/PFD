@@ -3,10 +3,12 @@
 #
 #   powershell -ExecutionPolicy Bypass -File export_pdf.ps1 -InFile "C:\path\file.xlsm" -OutFile "C:\path\file.pdf"
 #
-# Page numbering: every visible sheet is one "page" (PFD = 1, PFMEA = 2,
-# CONTROL PLAN = 3, extra Control Plan sheets 4, 5, ...). When a sheet needs
-# more than one sheet of paper, its PDF pages are numbered "Page 1 of N",
-# "Page 2 of N", ... where N is the sheet's page number.
+# The sheets form three documents: the PFD, the PFMEA and the Control Plan (every
+# CONTROL PLAN sheet). Each document numbers its own pages "Page 1 of N", "Page 2 of N", ...
+# (N = that document's number of pages); the Control Plan shows it in cell P1.
+# Every sheet prints on its format's paper (A3 or A4), fitted to the page width, so nothing
+# is cut off at the side; a long sheet continues on more pages. On the PFD and the Control
+# Plan a page never starts in the middle of a process step: the break moves up to the step.
 # Red input cells are printed white, and a merged cell that runs across a page break
 # is printed on each page. The uploaded file itself is never changed.
 
@@ -19,6 +21,8 @@ param(
     # when it exports several sheets in one go.
     [string]$PartsDir = ""
 )
+# With -PartsDir, parts.txt lists each part as "01.pdf|group|sheet name"; group is pfd, pfmea,
+# cp or other (a sheet that is none of the three).
 $ErrorActionPreference = "Stop"
 
 # Excel answers "busy" while it is still loading or calculating; wait and retry.
@@ -77,6 +81,61 @@ function Split-MergesAtBreaks($ws) {
     }
 }
 
+# Does a step (a merged cell in column B over several rows) start in rows $r1..$r2?
+function Test-StepStart($ws, $r1, $r2) {
+    for ($r = $r1; $r -le $r2; $r++) {
+        $m = $ws.Cells.Item($r, 2).MergeArea
+        if ($m.Rows.Count -gt 1 -and [int]$m.Row -eq $r) { return $true }
+    }
+    return $false
+}
+
+# A page break inside a process step (a merged cell in column B, e.g. the step number running
+# over the step's rows) moves up to the first row of that step, if the step fits on a page.
+function Keep-StepsTogether($ws) {
+    for ($round = 0; $round -lt 200; $round++) {
+        $moved = $false
+        try {
+            Invoke-Excel { $ws.Activate(); $ws.Parent.Windows.Item(1).View = 2 }
+            $hb = $ws.HPageBreaks
+            $prev = 1
+            for ($i = 1; $i -le $hb.Count; $i++) {
+                $b = [int]$hb.Item($i).Location.Row
+                $area = $ws.Cells.Item($b, 2).MergeArea
+                $top = [int]$area.Row
+                # only when another step starts on this page above it (else the step is longer than
+                # the room left after the title block, and moving the break would leave a near-empty page)
+                if ($area.Rows.Count -gt 1 -and $top -lt $b -and $top -gt $prev -and (Test-StepStart $ws $prev ($top - 1))) {
+                    [void]$ws.HPageBreaks.Add($ws.Cells.Item($top, 1))
+                    $moved = $true
+                    break
+                }
+                $prev = $b
+            }
+        }
+        catch { [Console]::Error.WriteLine("page breaks of " + $ws.Name + ": " + $_.Exception.Message); return }
+        if (-not $moved) { return }
+    }
+}
+
+# Number of sheets of paper the sheet prints on.
+function Get-PageCount($ws) {
+    try {
+        Invoke-Excel { $ws.Activate(); $ws.Parent.Windows.Item(1).View = 2 }
+        return [int]$ws.HPageBreaks.Count + 1
+    }
+    catch { return 1 }
+}
+
+# Which document a sheet belongs to: from its title (D2 / E2) or its name.
+function Get-Group($ws, $title) {
+    $t = ($title + " " + $ws.Name).ToUpper()
+    if ($t -match "CONTROL PLAN") { return "cp" }
+    if ($t -match "FMEA|FAILURE MODE") { return "pfmea" }
+    if ($t -match "PROCESS FLOW|PFD") { return "pfd" }
+    return "other"
+}
+
 $code = 'using System; using System.Runtime.InteropServices; public class XlPid { [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p); }'
 Add-Type -TypeDefinition $code
 
@@ -105,6 +164,7 @@ try {
     $count = Invoke-Excel { $wb.Worksheets.Count }
     $n = 0
     $sheets = @()
+    $groups = @()
     for ($i = 1; $i -le $count; $i++) {
         $ws = Invoke-Excel { $wb.Worksheets.Item($i) }
         if ($ws.Visible -ne -1) { continue }          # skip hidden sheets (e.g. CP_TEMPLATE)
@@ -120,32 +180,59 @@ try {
         $sheets += ,$ws
         $title = ""
         try { $title = ($ws.Range("E2").MergeArea.Cells(1, 1).Text + " " + $ws.Range("D2").MergeArea.Cells(1, 1).Text).ToUpper() } catch {}
+        $groups += Get-Group $ws $title
         [void](Invoke-Excel { $ws.Cells.Replace("", "", 2, 1, $false, $false, $true, $true) })
+        # Paper: the format's A3 / A4 (anything else becomes A4), the whole width on the page.
         $ps = $ws.PageSetup
         Invoke-Excel {
-            $ps.FirstPageNumber = 1
+            if ($ps.PaperSize -ne 8 -and $ps.PaperSize -ne 9) { $ps.PaperSize = 9 }
+            $ps.Zoom = $false
+            $ps.FitToPagesWide = 1
+            $ps.FitToPagesTall = $false
+        }
+    }
+    if ($n -eq 0) { throw "The workbook has no visible sheets." }
+    for ($k = 0; $k -lt $sheets.Count; $k++) {
+        if ($groups[$k] -eq "pfd" -or $groups[$k] -eq "cp") { Keep-StepsTogether $sheets[$k] }
+    }
+    foreach ($sh in $sheets) { Split-MergesAtBreaks $sh }
+
+    # Page numbers, counted per document (PFD, PFMEA, Control Plan).
+    $pages = @(); foreach ($sh in $sheets) { $pages += Get-PageCount $sh }
+    $total = @{}
+    for ($k = 0; $k -lt $sheets.Count; $k++) { $total[$groups[$k]] = [int]$total[$groups[$k]] + $pages[$k] }
+    $done = @{}
+    for ($k = 0; $k -lt $sheets.Count; $k++) {
+        $g = $groups[$k]; $sh = $sheets[$k]; $ps = $sh.PageSetup
+        $first = [int]$done[$g] + 1
+        $all = $total[$g]
+        $done[$g] = [int]$done[$g] + $pages[$k]
+        Invoke-Excel {
+            $ps.FirstPageNumber = $first
             $ps.LeftHeader = ""
             $ps.CenterHeader = ""
-            $ps.RightHeader = "Page &P of $n"
+            $ps.RightHeader = "Page &P of $all"
         }
-        if ($title -match "CONTROL PLAN") {
+        if ($g -eq "cp") {
             # The Control Plan shows its page number in cell P1 on its first page.
             Invoke-Excel {
-                $ws.Range("P1").Value2 = "Page : 1 of $n"
+                $sh.Range("P1").Value2 = "Page : $first of $all"
                 $ps.DifferentFirstPageHeaderFooter = $true
                 $ps.FirstPage.RightHeader.Text = ""
             }
         }
     }
-    if ($n -eq 0) { throw "The workbook has no visible sheets." }
-    foreach ($sh in $sheets) { Split-MergesAtBreaks $sh }
 
     if ($PartsDir) {
+        $list = @()
         for ($k = 0; $k -lt $sheets.Count; $k++) {
-            $part = Join-Path $PartsDir ("{0:D2}.pdf" -f ($k + 1))
+            $file = "{0:D2}.pdf" -f ($k + 1)
+            $part = Join-Path $PartsDir $file
             $sh = $sheets[$k]
             Invoke-Excel { $sh.ExportAsFixedFormat(0, $part, 0, $true, $false) }
+            $list += $file + "|" + $groups[$k] + "|" + $sh.Name
         }
+        Set-Content -Path (Join-Path $PartsDir "parts.txt") -Value $list -Encoding UTF8
     }
     else {
         # One PDF with every visible sheet, in tab order, using each sheet's print area.
