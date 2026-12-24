@@ -168,7 +168,10 @@
     save(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), fileName(state, which) + '.xlsx');
   }
   const u = d => (d.unit ? safe(d.unit) + '_' : '');
-  const fileName = (s, w) => ({ plate: 'RM_PLATE_PLAN_' + u(s.plate) + safe(s.plate.month), section: 'RM_INVENTORY_' + u(s.section) + safe(s.section.month),
+  // The name typed by the user, without characters Windows does not allow; otherwise one made from the sheet's details
+  const cleanName = t => String(t || '').replace(/[\\/:*?"<>|\x00-\x1f]+/g, '-').replace(/\.(xlsx|pdf|html)$/i, '').replace(/^[\s.]+|[\s.]+$/g, '');
+  const fileName = (s, w) => cleanName((w === 'memo' ? s.memos[s.memo] : s[w] || {}).file) || autoName(s, w);
+  const autoName = (s, w) => ({ plate: 'RM_PLATE_PLAN_' + u(s.plate) + safe(s.plate.month), section: 'RM_INVENTORY_' + u(s.section) + safe(s.section.month),
     memo: 'TRIP_MEMO_' + u(s.memos[s.memo]) + safe(s.memos[s.memo].ref), all: 'RM_INVENTORY_ALL_' + [...new Set([s.plate, s.section, ...s.memos].map(u))].join('') + safe(s.plate.month || s.section.month) })[w];
 
   /* ---------- PDF ---------- */
@@ -271,5 +274,5 @@ ${tabs ? tabs.map((t, i) => `<input type="radio" name="tab" id="t${i}"${i ? '' :
     for (let i = 1; i <= N; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal').setFontSize(7).text(`Page ${i} of ${N}`, W - 7, H - 5, { align: 'right' }); }
     save(doc.output('blob'), fileName(state, which) + '.pdf');
   }
-  window.Exporter = { xlsx, pdf, html, saveHtml, fileName, trim, save, MEMO, SIGN };
+  window.Exporter = { xlsx, pdf, html, saveHtml, fileName, autoName, trim, save, MEMO, SIGN };
 })();
