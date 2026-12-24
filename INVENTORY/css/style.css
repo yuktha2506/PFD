@@ -89,3 +89,6 @@ dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#000
 dialog iframe{flex:1;border:0;background:#fff;width:100%}
 @media(max-width:760px){body{height:auto}.s1,.s2{position:static}.desc{min-width:260px}header{gap:4px 16px}.group,.memos{margin-left:0}nav{order:3;width:100%;overflow:auto}.wrap{max-height:70vh}}
 .saved td input{width:330px;height:32px;border:1px solid var(--line);background:var(--bg);border-radius:6px;font-weight:600}.saved td input:hover{border-color:var(--mute)}.saved td input:focus{border-color:var(--focus)}
+.kind+.kind{margin-top:26px}.kind h2{display:flex;align-items:center;gap:9px;margin:4px 0 9px;padding-left:10px;border-left:4px solid var(--accent);font-size:16px}
+.kind h2 span{font-size:12px;color:var(--mute);background:var(--soft);border-radius:10px;padding:1px 9px}
+.kind .wrap{max-height:none}.kind table{table-layout:fixed;width:1190px}.kind th:nth-child(1){width:352px}.kind th:nth-child(2){width:86px}.kind th:nth-child(3){width:150px}.kind th:nth-child(4){width:158px}.kind td:nth-child(3){overflow-wrap:anywhere}
