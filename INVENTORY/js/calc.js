@@ -3,7 +3,7 @@
   const n = v => (typeof v === 'number' && isFinite(v) ? v : 0);
   const blank = v => v === null || v === undefined || v === '';
   const empty = v => (v && typeof v === 'object' ? Object.values(v).every(empty) : blank(v));  // nothing typed anywhere in it
-  const noEntries = sheet => empty({ ...sheet, unit: '' });     // the unit alone does not count as an entry
+  const noEntries = sheet => empty({ ...sheet, unit: '', file: '', savedId: '' });     // a unit or file name alone does not count as an entry
   const sum = a => a.reduce((x, y) => x + n(y), 0);
 
   // "6*2000*6300" or "6 x 2000 x 6300" -> [6, 2000, 6300]; null when it is not three numbers
