@@ -475,11 +475,47 @@
       signRow(sh, st, r, [["B", "D"], ["E", "M"], ["N", "P"]]);
       r += 1;
     }
-    return { sheet: sh, lastRow: r - 1, drawing: pfdDrawing(symbolRows) };
+    return { sheet: sh, lastRow: r - 1, drawing: pfdDrawing(symbolRows, sheetGeometry(sh)) };
   }
 
-  // The format's symbol legend (row 11) copied into the step rows that use each symbol.
-  function pfdDrawing(symbolRows) {
+  // Step symbols are the format's symbol legend (row 11), copied smaller into the step rows that use them.
+  // The symbols are joined in flow order by connectors attached to them: when a symbol is moved in
+  // Excel, the arrows into and out of it follow. A symbol of two shapes (Operation & Inspection) is
+  // one group, so it moves as one.
+  const SYMBOL_SCALE = 0.65;
+  // Excel's connection sites (0-based) on each symbol's shape: [top, left, bottom, right].
+  const SITES = { operation: [0, 2, 4, 6], rejection: [0, 2, 4, 6], rework: [0, 1, 3, 5] };
+  const siteOf = (key, side) => (SITES[key] || [0, 1, 2, 3])[["top", "left", "bottom", "right"].indexOf(side)];
+
+  // Positions on a sheet in EMU: x(col, off) / y(row, off) with 0-based column and row, as in drawings.
+  function sheetGeometry(sh) {
+    const fmt = (/<sheetFormatPr\b[^>]*>/.exec(sh.tpl.format) || [""])[0];
+    const defH = +((/defaultRowHeight="([\d.]+)"/.exec(fmt) || [])[1] || 15);
+    const defW = +((/defaultColWidth="([\d.]+)"/.exec(fmt) || [])[1] || 8.43);
+    const widths = [];
+    for (const m of sh.tpl.cols.matchAll(/<col\b([^>]*)\/?>/g)) {
+      const at = m[1], min = +/min="(\d+)"/.exec(at)[1], max = Math.min(+/max="(\d+)"/.exec(at)[1], 100);
+      const w = /hidden="1"/.test(at) ? 0 : +((/width="([\d.]+)"/.exec(at) || [])[1] || defW);
+      for (let i = min; i <= max; i++) widths[i] = w;
+    }
+    const px = (w) => Math.trunc(((256 * w + Math.trunc(128 / 7)) / 256) * 7);
+    const X = [0], Y = [0];
+    return {
+      x(col, off = 0) {
+        while (X.length <= col) X.push(X[X.length - 1] + px(widths[X.length] != null ? widths[X.length] : defW) * 9525);
+        return X[col] + off;
+      },
+      y(row, off = 0) {
+        while (Y.length <= row) {
+          const r = sh.rows.get(Y.length);
+          Y.push(Y[Y.length - 1] + Math.round(((r && r.ht) || defH) * 12700));
+        }
+        return Y[row] + off;
+      },
+    };
+  }
+
+  function pfdDrawing(symbolRows, geo) {
     // The format's pictures (logo, symbol legend) are locked with the sheet.
     let xml = T.drawings.pfd.replace(/<xdr:clientData fLocksWithSheet="0"\/>/g, "<xdr:clientData/>");
     const legend = {}; // column -> [anchor xml]
@@ -488,35 +524,89 @@
       if (f && +f[2] === 10 && +f[1] >= 5 && +f[1] <= 12) (legend[f[1]] = legend[f[1]] || []).push(a);
     }
     const num = (re, a) => +re.exec(a)[1];
+    const box = (col, l, r, row, t, b) =>
+      `<xdr:from><xdr:col>${col}</xdr:col><xdr:colOff>${l}</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>${t}</xdr:rowOff></xdr:from>` +
+      `<xdr:to><xdr:col>${col}</xdr:col><xdr:colOff>${r}</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>${b}</xdr:rowOff></xdr:to>`;
     let id = 1000;
     const shapes = [];
-    const nodes = []; // placed symbols in flow order: {row0, col, x (colOff of centre), l, r, top, bottom}
+    const nodes = []; // placed symbols in flow order: {key, id, row0, col, x (colOff of centre), l, r, top, bottom, mid, ht}
     for (const { row, ht, symbols } of symbolRows) {
       const keys = [...new Set(symbols)].filter((k) => legend[SYMBOL_COLS[k]]).sort((a, b) => SYMBOL_COLS[a] - SYMBOL_COLS[b]);
       for (const key of keys) {
-        const col = SYMBOL_COLS[key];
-        legend[col].forEach((a, n) => {
-          const fo = num(/<xdr:from>[\s\S]*?<xdr:rowOff>(\d+)<\/xdr:rowOff>/, a);
-          const to = num(/<xdr:to>[\s\S]*?<xdr:rowOff>(\d+)<\/xdr:rowOff>/, a);
-          const size = to - fo;
-          const off = Math.max(0, Math.round((ht * 12700 - size) / 2));
-          if (n === 0) {
-            const l = num(/<xdr:from><xdr:col>\d+<\/xdr:col><xdr:colOff>(\d+)/, a);
-            const r = num(/<xdr:to><xdr:col>\d+<\/xdr:col><xdr:colOff>(\d+)/, a);
-            nodes.push({ key, row0: row - 1, col, x: Math.round((l + r) / 2), l, r, top: off, bottom: off + size, mid: off + Math.round(size / 2), ht });
-          }
+        const col = SYMBOL_COLS[key], row0 = row - 1;
+        const parts = legend[col].map((a) => ({
+          a, l: num(/<xdr:from><xdr:col>\d+<\/xdr:col><xdr:colOff>(\d+)/, a), r: num(/<xdr:to><xdr:col>\d+<\/xdr:col><xdr:colOff>(\d+)/, a),
+          t: num(/<xdr:from>[\s\S]*?<xdr:rowOff>(\d+)<\/xdr:rowOff>/, a), b: num(/<xdr:to>[\s\S]*?<xdr:rowOff>(\d+)<\/xdr:rowOff>/, a),
+        }));
+        // smaller, about the centre of the main shape, and centred in the row
+        const m0 = parts[0], cx = (m0.l + m0.r) / 2, cy = (m0.t + m0.b) / 2, mid = Math.round((ht * 12700) / 2);
+        const sx = (v) => Math.round(cx + (v - cx) * SYMBOL_SCALE), sy = (v) => Math.round(mid + (v - cy) * SYMBOL_SCALE);
+        const placed = parts.map((p) => ({ a: p.a, l: sx(p.l), r: sx(p.r), t: sy(p.t), b: sy(p.b) }));
+        const lift = Math.min(0, ...placed.map((p) => p.t)); // never above the row
+        placed.forEach((p) => { p.t -= lift; p.b -= lift; });
+        const objs = placed.map((p) => {
           id++;
-          shapes.push(
-            a
-              .replace(/(<xdr:from>[\s\S]*?<xdr:row>)\d+(<\/xdr:row><xdr:rowOff>)\d+/, `$1${row - 1}$2${off}`)
-              .replace(/(<xdr:to>[\s\S]*?<xdr:row>)\d+(<\/xdr:row><xdr:rowOff>)\d+/, `$1${row - 1}$2${off + size}`)
-              .replace(/<a:extLst>[\s\S]*?<\/a:extLst>(?=<\/xdr:cNvPr>)/, "")
-              .replace(/<xdr:cNvPr id="\d+" name="([^"]*)"/, `<xdr:cNvPr id="${id}" name="Step ${key} ${id}"`)
-              .replace(/<xdr:clientData\/>/, '<xdr:clientData fLocksWithSheet="0"/>')
-          );
+          if (p === placed[0]) {
+            nodes.push({ key, id, row0, col, x: Math.round((p.l + p.r) / 2), l: p.l, r: p.r, top: p.t, bottom: p.b, mid: Math.round((p.t + p.b) / 2), ht });
+          }
+          return /<\/xdr:to>([\s\S]*)<xdr:clientData/.exec(p.a)[1]
+            .replace(/<a:extLst>[\s\S]*?<\/a:extLst>(?=<\/xdr:cNvPr>)/, "")
+            .replace(/<xdr:cNvPr id="\d+" name="([^"]*)"/, `<xdr:cNvPr id="${id}" name="Step ${key} ${id}"`)
+            .replace(/<a:off x="-?\d+" y="-?\d+"\/><a:ext cx="\d+" cy="\d+"\/>/,
+              `<a:off x="${geo.x(col, p.l)}" y="${geo.y(row0, p.t)}"/><a:ext cx="${p.r - p.l}" cy="${p.b - p.t}"/>`);
         });
+        if (objs.length === 1) {
+          shapes.push(`<xdr:twoCellAnchor>${box(col, placed[0].l, placed[0].r, row0, placed[0].t, placed[0].b)}${objs[0]}<xdr:clientData fLocksWithSheet="0"/></xdr:twoCellAnchor>`);
+        } else {
+          const l = Math.min(...placed.map((p) => p.l)), r = Math.max(...placed.map((p) => p.r));
+          const t = Math.min(...placed.map((p) => p.t)), b = Math.max(...placed.map((p) => p.b));
+          const xf = `<a:off x="${geo.x(col, l)}" y="${geo.y(row0, t)}"/><a:ext cx="${r - l}" cy="${b - t}"/>`;
+          id++;
+          shapes.push(`<xdr:twoCellAnchor>${box(col, l, r, row0, t, b)}<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="${id}" name="Step ${key} group ${id}"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr>` +
+            `<xdr:grpSpPr><a:xfrm>${xf}${xf.replace("<a:off", "<a:chOff").replace("<a:ext", "<a:chExt")}</a:xfrm></xdr:grpSpPr>${objs.join("")}</xdr:grpSp>` +
+            `<xdr:clientData fLocksWithSheet="0"/></xdr:twoCellAnchor>`);
+        }
       }
     }
+
+    // One connector from symbol a to symbol b along the points of a route, attached to both: it leaves a
+    // at its bottom (the transport arrow at its tip) and comes into b at its top (the arrow at its left
+    // side). Excel's elbow connectors start along their own width, so a route that starts downwards is
+    // the connector turned by 90 degrees (and flipped). null if the route does not fit a connector.
+    const connector = (a, b, pts) => {
+      let P = pts.map((p) => ({ p, x: geo.x(p.col, p.co), y: geo.y(p.row, p.ro) }));
+      P = P.filter((q, k) => !k || q.x !== P[k - 1].x || q.y !== P[k - 1].y);
+      P = P.filter((q, k) => k === 0 || k === P.length - 1 ||
+        !((P[k - 1].x === q.x && q.x === P[k + 1].x) || (P[k - 1].y === q.y && q.y === P[k + 1].y)));
+      const segs = P.length - 1;
+      if (segs < 1 || segs > 5) return null;
+      if (P.some((q, k) => k && q.x !== P[k - 1].x && q.y !== P[k - 1].y)) return null; // not square
+      const s = P[0], e = P[segs];
+      const dx = e.x - s.x, dy = e.y - s.y, sgx = dx < 0 ? -1 : 1, sgy = dy < 0 ? -1 : 1;
+      const turn = segs > 1 && P[1].x === s.x; // first leg downwards / upwards
+      const U = (q) => (turn ? sgy * (q.y - s.y) : sgx * (q.x - s.x)), V = (q) => (turn ? sgx * (q.x - s.x) : sgy * (q.y - s.y));
+      const w = Math.abs(turn ? dy : dx), h = Math.abs(turn ? dx : dy);
+      const gd = [];
+      if (segs >= 3) gd.push(["adj1", U(P[1]), w]);
+      if (segs >= 4) gd.push(["adj2", V(P[2]), h]);
+      if (segs === 5) gd.push(["adj3", U(P[3]), w]);
+      if (gd.some(([, , d]) => !d)) return null;
+      const prst = segs === 1 ? "straightConnector1" : "bentConnector" + segs;
+      const flipH = turn ? sgy < 0 : sgx < 0, flipV = turn ? sgx > 0 : sgy < 0;
+      const cx = (s.x + e.x) / 2, cy = (s.y + e.y) / 2;
+      const [fx, tx] = s.x <= e.x ? [s, e] : [e, s], [fy, ty] = s.y <= e.y ? [s, e] : [e, s];
+      id++;
+      return `<xdr:twoCellAnchor><xdr:from><xdr:col>${fx.p.col}</xdr:col><xdr:colOff>${fx.p.co}</xdr:colOff><xdr:row>${fy.p.row}</xdr:row><xdr:rowOff>${fy.p.ro}</xdr:rowOff></xdr:from>` +
+        `<xdr:to><xdr:col>${tx.p.col}</xdr:col><xdr:colOff>${tx.p.co}</xdr:colOff><xdr:row>${ty.p.row}</xdr:row><xdr:rowOff>${ty.p.ro}</xdr:rowOff></xdr:to>` +
+        `<xdr:cxnSp macro=""><xdr:nvCxnSpPr><xdr:cNvPr id="${id}" name="Flow ${id}"/><xdr:cNvCxnSpPr>` +
+        `<a:stCxn id="${a.id}" idx="${siteOf(a.key, a.key === "transport" ? "right" : "bottom")}"/>` +
+        `<a:endCxn id="${b.id}" idx="${siteOf(b.key, b.key === "transport" ? "left" : "top")}"/></xdr:cNvCxnSpPr></xdr:nvCxnSpPr>` +
+        `<xdr:spPr><a:xfrm${turn ? ' rot="5400000"' : ""}${flipH ? ' flipH="1"' : ""}${flipV ? ' flipV="1"' : ""}>` +
+        `<a:off x="${Math.round(cx - w / 2)}" y="${Math.round(cy - h / 2)}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm>` +
+        `<a:prstGeom prst="${prst}"><a:avLst>${gd.map(([n, v, d]) => `<a:gd name="${n}" fmla="val ${Math.round((v / d) * 100000)}"/>`).join("")}</a:avLst></a:prstGeom>` +
+        `<a:ln w="15875"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:tailEnd type="triangle" w="med" len="med"/></a:ln></xdr:spPr>` +
+        `</xdr:cxnSp><xdr:clientData fLocksWithSheet="0"/></xdr:twoCellAnchor>`;
+    };
 
     // Flow lines joining each symbol to the next one, with an arrow head at the end.
     // Points are (col, colOff, row, rowOff); a line is anchored from its top-left to bottom-right point.
@@ -537,6 +627,8 @@
     };
     // A path is a list of points; the last segment gets the arrow head.
     const path = (pts) => pts.slice(1).forEach((p, k) => shapes.push(line(pts[k], p, k === pts.length - 2)));
+    // one attached connector, or (if the route does not fit one) separate lines as before
+    const link = (a, b, pts) => { const c = connector(a, b, pts); if (c) shapes.push(c); else path(pts); };
     // Symbol columns F..M are all the same width (6.71 = 47 px), so x = col * width + offset.
     const COL_W = 447675;
     const X = (p) => p.col * COL_W + p.co;
@@ -559,7 +651,7 @@
           : [at(a.col, a.x, row, a.bottom), at(a.col, a.x, row, yb), at(gc, gco, row, yb)];
         if (bT) pts.push(at(gc, gco, row, b.mid), at(b.col, b.l, row, b.mid));
         else pts.push(at(gc, gco, row, ya), at(b.col, b.x, row, ya), at(b.col, b.x, row, b.top));
-        path(pts.filter((p, k) => !k || p.col !== pts[k - 1].col || p.co !== pts[k - 1].co || p.ro !== pts[k - 1].ro));
+        link(a, b, pts.filter((p, k) => !k || p.col !== pts[k - 1].col || p.co !== pts[k - 1].co || p.ro !== pts[k - 1].ro));
         continue;
       }
       // where to turn across: in the larger free space, below this symbol or above the next
@@ -594,7 +686,7 @@
         }
         pts.push(at(b.col, b.x, b.row0, b.top));
       }
-      path(pts);
+      link(a, b, pts);
     }
     return xml.replace("</xdr:wsDr>", shapes.join("") + "</xdr:wsDr>");
   }
@@ -1345,6 +1437,8 @@
       case "line": case "straightConnector1": return `M0,0 L${w},${h}`;
       case "bentConnector2": return `M0,0 H${w} V${h}`;
       case "bentConnector3": { const x = w * a("adj1", 50000); return `M0,0 H${x} V${h} H${w}`; }
+      case "bentConnector4": return `M0,0 H${w * a("adj1", 50000)} V${h * a("adj2", 50000)} H${w} V${h}`;
+      case "bentConnector5": return `M0,0 H${w * a("adj1", 50000)} V${h * a("adj2", 50000)} H${w * a("adj3", 50000)} V${h} H${w}`;
       default: return `M0,0 H${w} V${h} H0 Z`;
     }
   }
@@ -1477,18 +1571,41 @@
           if (!p || !e) continue;
           [x1, y1, x2, y2] = [p.x, p.y, p.x + +at(e, "cx") / EMU_PX, p.y + +at(e, "cy") / EMU_PX];
         } else continue;
-        const obj = Array.from(a.children).find((k) => ["sp", "pic", "cxnSp"].includes(k.localName));
+        const obj = Array.from(a.children).find((k) => ["sp", "pic", "cxnSp", "grpSp"].includes(k.localName));
         if (!obj) continue;
-        const w = Math.max(0, x2 - x1), h = Math.max(0, y2 - y1);
+        if (obj.localName !== "grpSp") { drawObj(obj, x1, y1, x2, y2, true); continue; }
+        // a group: its shapes are placed by their own xfrm inside the group's child box
+        const gx = first(kid(obj, "grpSpPr"), "xfrm"), co = kid(gx, "chOff"), ce = kid(gx, "chExt");
+        if (!co || !ce || !+at(ce, "cx") || !+at(ce, "cy")) continue;
+        const kx = (x2 - x1) / +at(ce, "cx"), ky = (y2 - y1) / +at(ce, "cy");
+        for (const ch of Array.from(obj.children).filter((k) => ["sp", "pic", "cxnSp"].includes(k.localName))) {
+          const cxf = first(ch, "xfrm"), off = kid(cxf, "off"), ext = kid(cxf, "ext");
+          if (!off || !ext) continue;
+          const cx1 = x1 + (+at(off, "x") - +at(co, "x")) * kx, cy1 = y1 + (+at(off, "y") - +at(co, "y")) * ky;
+          drawObj(ch, cx1, cy1, cx1 + +at(ext, "cx") * kx, cy1 + +at(ext, "cy") * ky, false);
+        }
+      }
+    }
+    // One shape, picture or connector in the box x1,y1 - x2,y2. An anchor's box is what is seen: for a
+    // shape turned by about 90 or 270 degrees its own box is that box turned back (width and height swapped).
+    function drawObj(obj, x1, y1, x2, y2, seen) {
+      {
         const spPr = kid(obj, "spPr"), xfrm = kid(spPr, "xfrm");
         const rot = +(at(xfrm, "rot") || 0) / 60000, flipH = at(xfrm, "flipH") === "1", flipV = at(xfrm, "flipV") === "1";
+        const turned = seen && ((rot % 180 + 180) % 180) >= 45 && ((rot % 180 + 180) % 180) < 135;
+        let w = Math.max(0, x2 - x1), h = Math.max(0, y2 - y1);
+        if (turned) {
+          const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
+          [w, h] = [h, w];
+          x1 = cx - w / 2; y1 = cy - h / 2;
+        }
         const tf = `translate(${x1.toFixed(2)},${y1.toFixed(2)})` + (rot ? ` rotate(${rot},${w / 2},${h / 2})` : "") +
           (flipH || flipV ? ` translate(${flipH ? w : 0},${flipV ? h : 0}) scale(${flipH ? -1 : 1},${flipV ? -1 : 1})` : "");
         if (obj.localName === "pic") {
           const blip = first(obj, "blip"), id = blip && (at(blip, "r:embed") || blip.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "embed"));
           const name = id && drawing.rels[id] && drawing.rels[id].split("/").pop();
           if (name && images[name]) draw += `<image data-img="${hx(name)}" transform="${tf}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" preserveAspectRatio="none"/>`;
-          continue;
+          return;
         }
         const geom = kid(spPr, "prstGeom"), prst = geom ? at(geom, "prst") : "rect";
         const adj = {};
