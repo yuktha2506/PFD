@@ -167,22 +167,30 @@
     html() {
       if (!saved.length) return '<p class="none">Nothing saved yet.</p>';
       const btn = (act, t, r, c = '') => `<button class="${c}" data-act="${act}" data-id="${esc(r.id)}" aria-label="${esc(t + ' ' + nameOf(r))}">${t}</button>`;
-      return `<div class="wrap saved"><table><thead><tr>${['File name', 'Sheet', 'Unit', 'Month / Ref. No', 'Last saved', 'Options'].map(t => th(t)).join('')}</tr></thead><tbody>
-        ${[...saved].sort((a, b) => b.at - a.at).map(r => `<tr data-row="${r.type}"><td><input data-name="${esc(r.id)}" value="${esc(nameOf(r))}" maxlength="100" autocomplete="off" spellcheck="false" aria-label="File name"></td><td>${TYPES[r.type]}</td><td>${esc(r.data.unit || '–')}</td><td>${esc((r.type === 'memo' ? r.data.ref : r.data.month) || '–')}</td>
+      // One list per sheet, newest first
+      const list = type => [...saved].filter(r => r.type === type).sort((a, b) => b.at - a.at);
+      const table = (type, a) => `<div class="wrap saved"><table><thead><tr>${['File name', 'Unit', type === 'memo' ? 'Ref. No' : 'Month', 'Last saved', 'Options'].map(t => th(t)).join('')}</tr></thead><tbody>
+        ${a.map(r => `<tr data-row="${type}"><td><input data-name="${esc(r.id)}" value="${esc(nameOf(r))}" maxlength="100" autocomplete="off" spellcheck="false" aria-label="File name"></td><td>${esc(r.data.unit || '–')}</td><td>${esc((type === 'memo' ? r.data.ref : r.data.month) || '–')}</td>
           <td>${esc(new Date(r.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }))}</td>
           <td class="act">${btn('s-view', 'View', r)}${btn('s-edit', 'Edit', r)}${btn('s-xlsx', 'Download Excel', r)}${btn('s-html', 'Download HTML', r)}${btn('s-del', 'Delete', r, 'danger')}</td></tr>`).join('')}
-        </tbody></table></div><p class="hint" id="nomatch" hidden>Nothing saved matches.</p>`;
+        </tbody></table></div>`;
+      return Object.entries(TYPES).map(([type, t]) => { const a = list(type); return `<section class="kind" data-kind="${type}"><h2>${t}<span>${a.length}</span></h2>${a.length ? table(type, a) : '<p class="hint">Nothing saved yet.</p>'}</section>`; }).join('')
+        + '<p class="hint" id="nomatch" hidden>Nothing saved matches.</p>';
     },
     calc: () => ({ o: {}, warn: {} })
   };
   function filterRows() {
     if (!$('#find')) return;
     const q = $('#find').value.toLowerCase().split(/\s+/).filter(Boolean); let hits = 0;
-    document.querySelectorAll('[data-row]').forEach(tr => {
-      const t = [tr.querySelector('input').value, ...[...tr.cells].slice(1, 5).map(c => c.textContent)].join(' ').toLowerCase();
-      tr.hidden = !!(kind && tr.dataset.row !== kind) || !q.every(w => t.includes(w)); hits += !tr.hidden;
+    document.querySelectorAll('[data-kind]').forEach(g => {
+      let n = 0; const off = !!kind && g.dataset.kind !== kind;
+      g.querySelectorAll('[data-row]').forEach(tr => {
+        const t = [TYPES[g.dataset.kind], tr.querySelector('input').value, ...[...tr.cells].slice(1, 4).map(c => c.textContent)].join(' ').toLowerCase();
+        tr.hidden = off || !q.every(w => t.includes(w)); n += !tr.hidden;
+      });
+      g.hidden = off || (q.length > 0 && !n); hits += n;     // while searching, only groups with a match stay
     });
-    $('#nomatch').hidden = hits > 0;
+    $('#nomatch').hidden = hits > 0 || !q.length;
   }
   const nameOf = r => Exporter.fileName(stateOf(r), r.type);
   const rec = b => saved.find(r => r.id === b.dataset.id);
