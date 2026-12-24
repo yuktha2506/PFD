@@ -20,8 +20,9 @@
     pfmeaRowHeight: 48,
     cpRowHeight: 30,
     inputColor: "none", // "none" (white), "red" (as in the format) or "yellow"
-    protect: false, // true: sheets protected (no password), only the input cells can be typed in.
-                    // Excel turns off Merge & Center (and inserting rows etc.) on a protected sheet.
+    protect: true, // sheets protected (no password): the format's fixed parts are locked and only the
+                   // input cells can be typed in; the PFD symbols and arrows can still be moved.
+                   // Excel turns off Merge & Center (and inserting rows etc.) on a protected sheet.
   };
 
   // ---------------------------------------------------------------- helpers
@@ -106,6 +107,7 @@
       }
       if (opts.vertical) xf = xf.replace(/vertical="[^"]*"/, `vertical="${opts.vertical}"`);
       if (opts.horizontal) xf = xf.replace(/horizontal="[^"]*"/, `horizontal="${opts.horizontal}"`);
+      if (opts.rotation !== undefined) xf = xf.replace(/\stextRotation="[^"]*"/, opts.rotation ? ` textRotation="${opts.rotation}"` : "");
       const id = this.xfs.length + this.newXfs.length;
       this.newXfs.push(xf);
       this.cache.set(key, id);
@@ -297,6 +299,27 @@
   // Thin box with optional overrides, e.g. box({l:"medium"}).
   const box = (o = {}) => Object.assign({ l: "thin", r: "thin", t: "thin", b: "thin" }, o);
 
+  // Control Plan columns the user can merge over several rows (the website's "Merge" tools)
+  // (sl: only from the PFMEA's merged SL cells, "SL merges in the Control Plan too")
+  const CP_MERGE_COLS = { sl: "E", lc: "J", size: "K", freq: "L", poka: "M", control: "N", resp: "O" };
+  // PFMEA columns that can be merged over several rows of a process (all of them)
+  const FMEA_MERGE_COLS = { sl: "C", fn: "D", mode: "E", effect: "F", sev: "G", cls: "H", cause: "I", occ: "J", prevention: "K",
+    detection: "L", det: "M", rpn: "N", action: "O", resp: "P", taken: "Q", s: "R", o: "S", d: "T", rpn2: "U" };
+  // a process's valid merges: known column, 0 <= a < b < number of rows, no overlaps in a column
+  // (PFMEA: not over a page break either)
+  function cpMerges(proc, k, cols = CP_MERGE_COLS, rows = null) {
+    const out = [];
+    (Array.isArray(proc.merges) ? proc.merges : []).forEach((m) => {
+      if (!m || !cols[m.f]) return;
+      const a = Math.max(0, Math.floor(+m.a)), b = Math.min(k - 1, Math.floor(+m.b));
+      if (!(b > a)) return;
+      if (rows && rows.slice(a + 1, b + 1).some((row) => row && row.newPage)) return;
+      if (out.some((o) => o.f === m.f && a <= o.b && b >= o.a)) return;
+      out.push({ f: m.f, a, b });
+    });
+    return out;
+  }
+
   // Style every cell of a merged block so its outline draws correctly, then merge.
   function block(sh, c1, r1, c2, r2, s, value, input = true) {
     for (let r = r1; r <= r2; r++) for (const c of colRange(c1, c2)) sh.set(c, r, s, null);
@@ -318,8 +341,12 @@
   //   revisions:   [{no, date, details}]
   //   controlPlans:[{stageList:[{label, on}], keyContact, cpNo, coreTeam, controlledBy, supplier, note,
   //                  amendments:[{rev, desc, date, ecn}],
-  //                  procs:[{no, desc, machine, control, resp, reaction,
-  //                          rows:[{productChar, cls, spec, method, lc, size, freq, poka}]}]}]
+  //                  procs:[{no, desc, machine, reaction,
+  //                          rows:[{productChar, cls, spec, method, lc, size, freq, poka, control, resp}],
+  //                          merges:[{f, a, b}]}]}]   (rows a..b of field f (lc ... resp) are one merged cell
+  //                                                    holding row a's entry)
+  //                  (control method and responsibility per row too; older data had one "control" / "resp"
+  //                  per process, still printed merged when no row has its own)
   //                  (sample size and frequency per row, not merged: the user merges in Excel if needed;
   //                  older data had one "sample" per process, still printed merged when no row has its own)
   // Each section has its own processes. (Older data had one shared "steps" list with
@@ -346,9 +373,17 @@
   };
   const stepNo = (step, i) => clean(step.no) || String((i + 1) * 10);
   // SL # of each PFMEA row: what was typed, else one more than the row before (1, 2, 3 ...).
-  function slNumbers(rows) {
+  // Rows inside a merged SL cell (merges: [{f:"sl", a, b}]) share the number of the merge's first row.
+  function slNumbers(rows, merges) {
     let n = 0;
-    return rows.map((row) => {
+    const out = [];
+    const under = (j) => (merges || []).find((m) => m && m.f === "sl" && j > m.a && j <= m.b);
+    rows.forEach((row, j) => {
+      const m = under(j);
+      out.push(m && out[m.a] != null ? out[m.a] : one(row));
+    });
+    return out;
+    function one(row) {
       const t = clean(row.sl);
       if (t) {
         if (/^\d+$/.test(t)) n = +t;
@@ -356,7 +391,7 @@
       }
       n += 1;
       return String(n);
-    });
+    }
   }
 
   // Column widths from the format, for sizing rows to their text.
@@ -741,7 +776,12 @@
     const procs = Array.isArray(D.fmeaProcs) && D.fmeaProcs.length ? D.fmeaProcs : D.steps;
     procs.forEach((step, i) => {
       const rows = step.fmea && step.fmea.length ? step.fmea : [{}];
-      const sl = slNumbers(rows);
+      const merges = cpMerges(step, rows.length, FMEA_MERGE_COLS, rows);
+      const sl = slNumbers(rows, merges);
+      const r0 = r;   // the process's first row
+      const inMerge = (f, j) => merges.some((m) => m.f === f && j > m.a && j <= m.b);
+      // the cell a rating of row j is read from: the first row of its merged cell
+      const at = (c, f, j) => { const m = merges.find((x) => x.f === f && j >= x.a && j <= x.b); return c + (r0 + (m ? m.a : j)); };
       // a process linked to a Process Flow step without a typed number gets that step's automatic number
       const k = step.stepId && D.fmeaProcs ? D.steps.findIndex((x) => x.id === step.stepId) : -1;
       const no = k >= 0 && !clean(step.no) ? stepNo(D.steps[k], k) : stepNo(step, i);
@@ -764,11 +804,11 @@
           const s = st.derive(base[c], box({ r: c === "U" ? "medium" : "thin" }));
           let v = null;
           if (c === "C") v = rating(sl[j]);
-          else if (c === "N") v = { f: `IF(COUNT(G${rr},J${rr},M${rr})=3,G${rr}*J${rr}*M${rr},"")` };
-          else if (c === "U") v = { f: `IF(COUNT(R${rr},S${rr},T${rr})=3,R${rr}*S${rr}*T${rr},"")` };
+          else if (c === "N") { const [g, jj, m] = [at("G", "sev", j), at("J", "occ", j), at("M", "det", j)]; v = { f: `IF(COUNT(${g},${jj},${m})=3,${g}*${jj}*${m},"")` }; }
+          else if (c === "U") { const [a1, a2, a3] = [at("R", "s", j), at("S", "o", j), at("T", "d", j)]; v = { f: `IF(COUNT(${a1},${a2},${a3})=3,${a1}*${a2}*${a3},"")` }; }
           else if (field[c]) {
             v = text(row[field[c]]);
-            need = Math.max(need, lines(row[field[c]], W([c])));
+            if (!inMerge(field[c], j) && !merges.some((m) => m.f === field[c] && m.a === j)) need = Math.max(need, lines(row[field[c]], W([c])));
           } else if (ratingField[c]) v = rating(row[ratingField[c]]);
           sh.set(c, rr, s, v);
           if (c !== "N" && c !== "U") sh.input(c, rr);
@@ -777,6 +817,17 @@
         sh.height(rr, ht);
         group.total += ht;
         r++;
+      });
+      // cells merged by the user: the first row's cell over rows a..b (its text must fit in them)
+      merges.forEach((m) => {
+        const c = FMEA_MERGE_COLS[m.f], c0 = sh.row(r0 + m.a).cells.get(c);
+        block(sh, c, r0 + m.a, c, r0 + m.b, c0.s, c0.value, c !== "N" && c !== "U");
+        const fieldOf = field[c];
+        if (!fieldOf) return;
+        let h = 0;
+        for (let j = m.a; j <= m.b; j++) h += sh.row(r0 + j).ht;
+        const want = fitHeight(0, lines(rows[m.a][fieldOf], W([c])));
+        if (want > h) { sh.height(r0 + m.b, sh.row(r0 + m.b).ht + (want - h)); group.total += want - h; }
       });
     });
     closeGroup();
@@ -863,7 +914,7 @@
       putFit(sh, W, "C", 7, text(h.cusPartNo), CD);
     }
 
-    const rowField = { F: "productChar", G: "cls", H: "spec", I: "method", J: "lc", K: "size", L: "freq", M: "poka" };
+    const rowField = { F: "productChar", G: "cls", H: "spec", I: "method", J: "lc", K: "size", L: "freq", M: "poka", N: "control", O: "resp" };
     let r = top;
     const procs = Array.isArray(cp.procs) && cp.procs.length ? cp.procs
       : D.steps.map((s) => Object.assign({ no: s.no, desc: s.desc, machine: s.machine }, (cp.steps && cp.steps[s.id]) || {}));
@@ -878,13 +929,20 @@
       block(sh, "D", r1, "D", r2, st.derive(340, box()), text(step.machine));
       const oldSample = clean(data.sample) && !rows.some((row) => clean(row.size) || clean(row.freq));
       if (oldSample) block(sh, "K", r1, "L", r2, st.derive(284, box()), text(data.sample));
-      block(sh, "N", r1, "N", r2, st.derive(343, box()), text(data.control));
-      block(sh, "O", r1, "O", r2, st.derive(281, box()), text(data.resp));
+      const oldControl = clean(data.control) && !rows.some((row) => clean(row.control));
+      if (oldControl) block(sh, "N", r1, "N", r2, st.derive(343, box()), text(data.control));
+      const oldResp = clean(data.resp) && !rows.some((row) => clean(row.resp));
+      if (oldResp) block(sh, "O", r1, "O", r2, st.derive(281, box()), text(data.resp));
       block(sh, "P", r1, "P", r2, st.derive(328, box({ r: "medium" })), text(data.reaction));
+      // cells merged by the user (Least count ... Responsibility): rows a..b of one column
+      const legacy = { size: oldSample, freq: oldSample, control: oldControl, resp: oldResp };
+      const merges = cpMerges(data, k).filter((m) => !legacy[m.f]);
+      const inMerge = (f, j) => merges.some((m) => m.f === f && j >= m.a && j <= m.b);
       let total = 0;
+      const cpSl = slNumbers(rows.map(() => ({})), merges);   // 1, 2, 3 ...; merged SL cells count once
       rows.forEach((row, j) => {
         const rr = r1 + j;
-        sh.set("E", rr, st.derive(210, box()), { num: j + 1 });
+        sh.set("E", rr, st.derive(210, box()), { num: +cpSl[j] });
         sh.set("F", rr, st.derive(249, box()), text(row.productChar));
         sh.set("G", rr, st.derive(210, box()), text(row.cls));
         sh.set("H", rr, st.derive(208, box()), text(row.spec));
@@ -896,15 +954,33 @@
         }
         sh.set("M", rr, st.derive(251, box()), text(row.poka));
         sh.input("F", rr, "M", rr);
-        const need = Math.max(...Object.entries(rowField).map(([c, f]) => lines(row[f], W([c]))));
+        if (!oldControl) {
+          sh.set("N", rr, st.derive(343, box(), { rotation: 0 }), text(row.control)); // control method, upright
+          sh.input("N", rr);
+        }
+        if (!oldResp) {
+          sh.set("O", rr, st.derive(281, box()), text(row.resp));    // responsibility
+          sh.input("O", rr);
+        }
+        const need = Math.max(...Object.entries(rowField).map(([c, f]) => (inMerge(f, j) ? 1 : lines(row[f], W([c])))));
         const ht = fitHeight(cfg.cpRowHeight, need);
         sh.height(rr, ht);
         total += ht;
       });
+      merges.forEach((m) => {
+        const c = CP_MERGE_COLS[m.f], s0 = sh.row(r1 + m.a).cells.get(c);
+        if (m.f === "sl") { block(sh, c, r1 + m.a, c, r1 + m.b, s0.s, s0.value, false); return; }
+        block(sh, c, r1 + m.a, c, r1 + m.b, s0 ? s0.s : st.derive(208, box()), text(rows[m.a][m.f]));
+        // the merged cell's text must fit in the rows it spans
+        let h = 0;
+        for (let j = m.a; j <= m.b; j++) h += sh.row(r1 + j).ht;
+        const want = fitHeight(0, lines(rows[m.a][m.f], W([c])));
+        if (want > h) { sh.height(r1 + m.b, sh.row(r1 + m.b).ht + (want - h)); total += want - h; }
+      });
       // merged step cells (process, machine, sample, reaction ...) must fit too
       const blockNeed = Math.max(
         lines(stepNo(step, i), W(["B"])), lines(step.desc, W(["C"])), lines(step.machine, W(["D"])),
-        oldSample ? lines(data.sample, W(["K", "L"])) : 1, lines(data.resp, W(["O"])), lines(data.reaction, W(["P"]))
+        oldSample ? lines(data.sample, W(["K", "L"])) : 1, oldResp ? lines(data.resp, W(["O"])) : 1, lines(data.reaction, W(["P"]))
       );
       const blockH = fitHeight(0, blockNeed);
       if (blockH > total) sh.height(r2, sh.row(r2).ht + (blockH - total));
