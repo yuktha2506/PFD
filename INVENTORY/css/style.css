@@ -28,11 +28,11 @@ button:disabled{opacity:.5;cursor:wait}
 .toolbar .group button{border:0;border-left:1px solid var(--line);border-radius:0;height:32px;color:var(--accent);font-weight:600}
 .toolbar .group button:last-child{border-radius:0 5px 5px 0}
 .fields label{display:flex;flex-direction:column;font-size:12px;color:var(--mute);gap:4px}
-.fields input,.fields select{font:inherit;font-size:14px;color:var(--ink);height:34px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+.fields input,.fields select,.pre input{font:inherit;font-size:14px;color:var(--ink);height:34px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
 .fields #unit{min-width:128px;font-weight:600}
 .fields #unit:has(option[value=""]:checked){border-color:var(--accent);color:var(--accent)}
 .pre{display:flex}.pre span{display:flex;align-items:center;padding:0 10px;border:1px solid var(--line);border-right:0;border-radius:6px 0 0 6px;background:var(--soft);color:var(--ink);font-size:14px;white-space:nowrap}
-.fields .pre input{border-radius:0 6px 6px 0}
+.toolbar .pre input{border-radius:0 6px 6px 0}.actions .pre input{width:310px}
 .memos{display:flex;gap:8px;align-items:flex-end;margin-left:auto;flex-wrap:wrap}
 body[data-tab=saved] .toolbar{display:flex;flex-direction:row-reverse;justify-content:space-between;align-items:flex-end}
 body[data-tab=saved] .actions{border:0;padding-bottom:12px}
@@ -78,7 +78,7 @@ th.s0,th.s1,th.s2,tfoot .s0,tfoot .s1{background:var(--head)}
 .sign{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
 .sign label{font-size:12px;color:var(--mute);display:flex;flex-direction:column;gap:2px}
 .sign input{font:inherit;color:var(--ink);padding:6px 8px;border:1px solid var(--line);border-radius:4px}
-[hidden],body[data-tab=saved] .entry{display:none!important}
+[hidden],body[data-tab=saved] .entry,body[data-tab=memo] [data-act=new-set]{display:none!important}
 .wrap.saved{min-height:0}
 .saved td{padding:4px 10px;height:40px}.saved th{padding:7px 10px;text-align:left}.saved td.act{white-space:nowrap}.saved td.act button{padding:4px 10px;margin-right:4px}
 button.danger{color:var(--bad)}
@@ -88,3 +88,4 @@ dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#000
 .viewbar{display:flex;gap:10px;align-items:center;padding:10px 14px}.viewbar strong{margin-right:auto}
 dialog iframe{flex:1;border:0;background:#fff;width:100%}
 @media(max-width:760px){body{height:auto}.s1,.s2{position:static}.desc{min-width:260px}header{gap:4px 16px}.group,.memos{margin-left:0}nav{order:3;width:100%;overflow:auto}.wrap{max-height:70vh}}
+.saved td input{width:330px;height:32px;border:1px solid var(--line);background:var(--bg);border-radius:6px;font-weight:600}.saved td input:hover{border-color:var(--mute)}.saved td input:focus{border-color:var(--focus)}
