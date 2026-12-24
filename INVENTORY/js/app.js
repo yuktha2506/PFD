@@ -13,9 +13,9 @@
   const model = () => ({ name: '', req: null, produced: null, priority: '' });
   const machine = () => ({ name: '' });
   const line = () => ({ from: '', to: '', purpose: '', qty: null, vehicle: '', transporter: '', trips: null, rate: null, invoice: '', po: '' });
-  const memo = () => ({ unit: '', ref: '', date: '', copy: '', prepared: '', checked: '', approved: '', director: '', lines: [line()] });
-  const blankState = () => ({ version: 1, bomv: 3, plate: { unit: '', date: '', month: '', models: times(4, model), rows: times(10, () => plateRow(4)) },
-    section: { unit: '', month: '', machines: times(4, machine), rows: times(10, () => sectionRow(4)) }, memos: [memo()], memo: 0 });
+  const memo = () => ({ file: '', unit: '', ref: '', date: '', copy: '', prepared: '', checked: '', approved: '', director: '', lines: [line()] });
+  const blankState = () => ({ version: 1, bomv: 3, plate: { file: '', unit: '', date: '', month: '', models: times(4, model), rows: times(10, () => plateRow(4)) },
+    section: { file: '', unit: '', month: '', machines: times(4, machine), rows: times(10, () => sectionRow(4)) }, memos: [memo()], memo: 0 });
 
   // Each sheet, and each memo, has its own unit
   const sheetsOf = s => [s.plate, s.section, ...s.memos];
@@ -29,6 +29,7 @@
       s.section.rows.forEach(r => { r.m = r.m.map((v, j) => (typeof v !== 'number' || serial || blank(q[j]) || q[j] === 1 ? v : { q: q[j], k: v })); });
       s.section.machines.forEach(m => { delete m.qty; });
     }
+    sheetsOf(s).forEach(d => { d.file ??= ''; });
     s.bomv = 3; return s;
   }
 
@@ -36,33 +37,46 @@
   const valid = s => !!(isObj(s) && isObj(s.plate) && Array.isArray(s.plate.models) && Array.isArray(s.plate.rows) && s.plate.rows.every(r => isObj(r) && Array.isArray(r.bom))
     && isObj(s.section) && Array.isArray(s.section.machines) && Array.isArray(s.section.rows) && s.section.rows.every(r => isObj(r) && Array.isArray(r.m))
     && Array.isArray(s.memos) && s.memos.length && s.memos.every(m => isObj(m) && Array.isArray(m.lines)) && s.memos[s.memo]);
-  function load() { try { const s = JSON.parse(localStorage.getItem(KEY)); if (valid(s)) { if (noEntries(s.plate)) s.plate = { ...blankState().plate, unit: s.plate.unit }; return upgrade(s); } } catch (e) { /* fall through to an empty form */ } return blankState(); }
+  function load() { try { const s = JSON.parse(localStorage.getItem(KEY)); if (valid(s)) { if (noEntries(s.plate)) s.plate = { ...blankState().plate, unit: s.plate.unit, file: s.plate.file }; return relink(upgrade(s)); } } catch (e) { /* fall through to an empty form */ } return blankState(); }
 
   /* ---------- saved sheets: finished copies, kept apart from the drafts being typed ---------- */
   const SAVED = 'rm-inventory-saved';
-  // What is stored: all three sheets together. Which memo is on screen is not part of it.
-  const content = s => { const c = clone({ plate: s.plate, section: s.section, memos: s.memos, bomv: s.bomv }); [c.plate, c.section, ...c.memos].forEach(d => delete d.savedId); return c; };
-  const stateOf = r => ({ version: 1, ...clone(r.data), memo: 0 });
-  // Accept a stored entry; one saved singly by the earlier version becomes a set with the other sheets blank
+  // Each sheet, and each trip memo, is stored as a file of its own: { id, at, type, bomv, data }
+  const TYPES = { plate: 'RM Plate Plan', section: 'RM Inventory', memo: 'Trip Memo' };
+  const strip = d => { const c = clone(d); delete c.savedId; return c; };
+  const stateWith = (type, d, bomv) => ({ ...blankState(), bomv, ...(type === 'memo' ? { memos: [d] } : { [type]: d }) });
+  const stateOf = r => stateWith(r.type, clone(r.data), r.bomv);
+  // Read one stored entry. Earlier versions stored all three sheets as one entry; that becomes one file per filled sheet
   function readRec(r) {
     try {
-      const b = blankState(), d = r.type === 'memo' ? { ...b, memos: [r.data] } : r.type ? { ...b, [r.type]: r.data } : r.data;
-      if (r.type) d.bomv = undefined;
-      return typeof r.id === 'string' && isObj(r.data) && [undefined, 'plate', 'section', 'memo'].includes(r.type) && valid({ ...d, memo: 0 }) ? { id: r.id, at: +r.at || 0, data: upgrade(content(d)) } : null;
-    } catch (e) { return null; }
+      if (typeof r.id !== 'string' || !isObj(r.data) || (r.type && !TYPES[r.type])) return [];
+      const s = r.type ? stateWith(r.type, clone(r.data), r.bomv) : { ...clone(r.data), memo: 0 }; if (!valid(s)) return [];
+      upgrade(s);
+      const file = (id, type, d) => ({ id, at: +r.at || 0, type, bomv: 3, data: strip(d) });
+      if (r.type) return [file(r.id, r.type, r.type === 'memo' ? s.memos[0] : s[r.type])];
+      return [file(r.id + '-plate', 'plate', s.plate), file(r.id + '-section', 'section', s.section), ...s.memos.map((m, i) => file(`${r.id}-memo-${i}`, 'memo', m))].filter(x => !noEntries(x.data));
+    } catch (e) { return []; }
   }
-  function loadSaved() { try { const a = JSON.parse(localStorage.getItem(SAVED)); return Array.isArray(a) ? a.map(readRec).filter(Boolean) : []; } catch (e) { return []; } }
+  // A draft opened from such a three-sheet entry is linked to the separate files instead
+  function relink(s) {
+    const id = s.savedId; delete s.savedId; if (!id) return s;
+    s.plate.savedId = id + '-plate'; s.section.savedId = id + '-section';
+    const mine = saved.filter(r => r.type === 'memo' && r.id.startsWith(id + '-memo-'));
+    s.memos.forEach(m => { const i = mine.findIndex(r => m.ref && r.data.ref === m.ref); if (i >= 0) m.savedId = mine.splice(i, 1)[0].id; });
+    return s;
+  }
+  function loadSaved() { try { const a = JSON.parse(localStorage.getItem(SAVED)); return Array.isArray(a) ? a.flatMap(readRec) : []; } catch (e) { return []; } }
   function storeSaved(list) {
     try { localStorage.setItem(SAVED, JSON.stringify(list)); saved = list; return true; }
     catch (e) { alert('The browser has no space left, so this was not saved. Use More > Save backup file, then delete some old saved sheets.'); return false; }
   }
 
-  let state = load(), saved = loadSaved(), viewing = null,
+  let saved = loadSaved(), state = load(), viewing = null, kind = '',
     tab = ['plate', 'section', 'memo', 'saved'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'plate';
 
   function status(t, err) { $('#save').textContent = t; $('#save').classList.toggle('err', !!err); }
   function persist() {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); status('Draft kept automatically ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })); }
+    try { localStorage.setItem(KEY, JSON.stringify(state)); nameBox(); status('Draft kept automatically ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })); }
     catch (e) { status('NOT SAVED – use More > Save backup file', true); }
   }
 
@@ -149,50 +163,80 @@
   };
 
   views.saved = {
-    fields: () => (saved.length ? '<label>Find<input id="find" type="search" placeholder="Unit, month, ref…" size="24"></label>' : ''),
+    fields: () => (saved.length ? `<label>Sheet<select id="kind"><option value="">All</option>${Object.entries(TYPES).map(([k, t]) => `<option value="${k}"${k === kind ? ' selected' : ''}>${t}</option>`).join('')}</select></label><label>Find<input id="find" type="search" placeholder="File name, unit, month…" size="24"></label>` : ''),
     html() {
-      if (!saved.length) return '<p class="none">Nothing saved yet. Enter the details in RM Plate Plan, RM Inventory and Trip Memo, then press “Save all 3 sheets” on any of them. They will be listed here as one entry.</p>';
-      const btn = (act, t, r, c = '') => `<button class="${c}" data-act="${act}" data-id="${esc(r.id)}" aria-label="${esc(t + ' ' + label(r))}">${t}</button>`;
-      return `<div class="wrap saved"><table><thead><tr>${['Unit', 'RM Plate Plan', 'RM Inventory', 'Trip Memo', 'Last saved', 'Options'].map(t => th(t)).join('')}</tr></thead><tbody>
-        ${[...saved].sort((a, b) => b.at - a.at).map(r => `<tr data-row><td>${esc(units(r) || '–')}</td>${[[r.data.plate, r.data.plate.month], [r.data.section, r.data.section.month], [r.data.memos, refs(r)]].map(([d, t]) => `<td>${esc([].concat(d).every(noEntries) ? 'Blank' : t || 'Filled')}</td>`).join('')}
+      if (!saved.length) return '<p class="none">Nothing saved yet.</p>';
+      const btn = (act, t, r, c = '') => `<button class="${c}" data-act="${act}" data-id="${esc(r.id)}" aria-label="${esc(t + ' ' + nameOf(r))}">${t}</button>`;
+      return `<div class="wrap saved"><table><thead><tr>${['File name', 'Sheet', 'Unit', 'Month / Ref. No', 'Last saved', 'Options'].map(t => th(t)).join('')}</tr></thead><tbody>
+        ${[...saved].sort((a, b) => b.at - a.at).map(r => `<tr data-row="${r.type}"><td><input data-name="${esc(r.id)}" value="${esc(nameOf(r))}" maxlength="100" autocomplete="off" spellcheck="false" aria-label="File name"></td><td>${TYPES[r.type]}</td><td>${esc(r.data.unit || '–')}</td><td>${esc((r.type === 'memo' ? r.data.ref : r.data.month) || '–')}</td>
           <td>${esc(new Date(r.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }))}</td>
           <td class="act">${btn('s-view', 'View', r)}${btn('s-edit', 'Edit', r)}${btn('s-xlsx', 'Download Excel', r)}${btn('s-html', 'Download HTML', r)}${btn('s-del', 'Delete', r, 'danger')}</td></tr>`).join('')}
         </tbody></table></div><p class="hint" id="nomatch" hidden>Nothing saved matches.</p>`;
     },
     calc: () => ({ o: {}, warn: {} })
   };
-  const uniq = a => [...new Set(a.filter(Boolean))];
-  const units = r => uniq([r.data.plate, r.data.section, ...r.data.memos].map(d => d.unit)).join(', ');
-  const refs = r => uniq(r.data.memos.map(m => m.ref)).join(', ');
-  const label = r => uniq([units(r), r.data.plate.month, r.data.section.month, refs(r)]).join(' · ') || 'Sheets without unit or month';
+  function filterRows() {
+    if (!$('#find')) return;
+    const q = $('#find').value.toLowerCase().split(/\s+/).filter(Boolean); let hits = 0;
+    document.querySelectorAll('[data-row]').forEach(tr => {
+      const t = [tr.querySelector('input').value, ...[...tr.cells].slice(1, 5).map(c => c.textContent)].join(' ').toLowerCase();
+      tr.hidden = !!(kind && tr.dataset.row !== kind) || !q.every(w => t.includes(w)); hits += !tr.hidden;
+    });
+    $('#nomatch').hidden = hits > 0;
+  }
+  const nameOf = r => Exporter.fileName(stateOf(r), r.type);
   const rec = b => saved.find(r => r.id === b.dataset.id);
-  const linked = () => saved.find(r => r.id === state.savedId);
-  // True when any of the three sheets holds typing that is not in Saved Sheets
-  const unsaved = () => { const c = content(state), r = linked(); return !sheetsOf(c).every(noEntries) && !(r && JSON.stringify(r.data) === JSON.stringify(c)); };
-
-  function saveSet(asNew) {
-    const data = content(state);
-    if (sheetsOf(data).every(noEntries)) return alert('All three sheets are empty. Enter the details first, then save.');
+  // The sheet on screen, and the saved file it came from
+  const sheet = () => (tab === 'memo' ? state.memos[state.memo] : state[tab]);
+  const linked = d => saved.find(r => r.id === d.savedId);
+  const unsaved = d => { const r = linked(d); return !noEntries(d) && !(r && JSON.stringify(r.data) === JSON.stringify(strip(d))); };
+  // Two saved files never get the same name: the second becomes "name (2)"
+  function freeName(type, d, id) {
+    const used = new Set(saved.filter(r => r.id !== id).map(r => nameOf(r).toLowerCase())), base = Exporter.fileName(stateWith(type, d, 3), type);
+    if (!used.has(base.toLowerCase())) return d.file.trim() ? base : '';
+    let k = 2; while (used.has(`${base} (${k})`.toLowerCase())) k++;
+    return `${base} (${k})`;
+  }
+  function saveSheet(asNew) {
+    const d = sheet();
+    if (noEntries(d)) return alert(`${TYPES[tab]} is empty. Enter the details first, then save.`);
     saved = loadSaved();                                     // another browser tab may have added some
-    const old = asNew ? null : linked(), id = old ? old.id : Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    const r = { id, at: Date.now(), data };
+    const old = asNew ? null : linked(d), id = old ? old.id : Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const data = strip(d); data.file = freeName(tab, data, id);
+    const r = { id, at: Date.now(), type: tab, bomv: 3, data };
     if (!storeSaved(old ? saved.map(x => (x.id === id ? r : x)) : [...saved, r])) return;
-    state.savedId = id; persist(); buttons(); status(old ? 'Changes to all 3 sheets saved' : 'All 3 sheets saved in Saved Sheets');
+    d.savedId = id; d.file = data.file; persist(); buttons(); status('Saved: ' + nameOf(r));
+  }
+  function rename(el) {
+    saved = loadSaved(); const r = saved.find(x => x.id === el.dataset.name); if (!r) return render(true);
+    const was = r.data.file; r.data.file = el.value; r.data.file = freeName(r.type, r.data, r.id);
+    if (!storeSaved(saved)) return;
+    sheetsOf(state).forEach(d => { if (d.savedId === r.id && d.file === was) d.file = r.data.file; });
+    persist(); el.value = nameOf(r); status('Renamed: ' + nameOf(r));
   }
   function startNew() {
-    if (unsaved() && !confirm('The three sheets have entries that are not in Saved Sheets. Clear all three and start new?')) return;
-    state = blankState(); persist(); render();
+    if (unsaved(sheet()) && !confirm(`${TYPES[tab]} has entries that are not saved. Clear it and start new?`)) return;
+    state[tab] = blankState()[tab]; persist(); render();
   }
   function editSaved(r) {
-    if (unsaved() && !confirm('The three sheets have entries that are not in Saved Sheets. Replace them with the saved ones?')) return;
-    state = { ...stateOf(r), savedId: r.id };
-    $('#viewer').close(); persist(); go('plate');
+    const d = { ...clone(r.data), savedId: r.id };
+    let i = r.type === 'memo' ? state.memos.findIndex(m => m.savedId === r.id) : -1;
+    if (r.type === 'memo' && i < 0) { i = state.memos.findIndex(noEntries); if (i < 0) i = state.memos.length; }   // use a blank memo, else add one
+    const now = r.type === 'memo' ? state.memos[i] : state[r.type];
+    if (now && unsaved(now) && !confirm(`${TYPES[r.type]} has entries that are not saved. Replace them with “${nameOf(r)}”?`)) return;
+    if (r.type === 'memo') { state.memos[i] = d; state.memo = i; } else state[r.type] = d;
+    $('#viewer').close(); persist(); go(r.type);
   }
   function go(t) { tab = t; history.replaceState(null, '', '#' + t); render(); }
+  function nameBox() {
+    if (tab === 'saved') return; const el = $('#fname'), d = sheet();
+    if (el.value !== d.file) el.value = d.file;
+    el.placeholder = Exporter.autoName(state, tab);          // used when no name is typed
+  }
   function buttons() {
     document.body.dataset.tab = tab; if (tab === 'saved') return;
-    const on = !!linked();
-    $('#saveBtn span').textContent = on ? 'Save changes' : 'Save all 3 sheets'; $('#saveNew').hidden = !on;
+    const on = !!linked(sheet()); nameBox();
+    $('#saveBtn span').textContent = on ? 'Save changes' : 'Save'; $('#saveNew').hidden = !on;
   }
 
   // BOM cells show the result; the formula appears while the cell is being edited, as in Excel
@@ -233,7 +277,7 @@
   function render(keep) {
     const w = $('.wrap'), pos = keep && w ? [w.scrollLeft, w.scrollTop, $('#main').scrollTop] : null;
     document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab));
-    $('#fields').innerHTML = views[tab].fields(); $('#main').innerHTML = views[tab].html(); document.querySelectorAll('[data-size]').forEach(sizeBad); recalc(); buttons();
+    $('#fields').innerHTML = views[tab].fields(); $('#main').innerHTML = views[tab].html(); document.querySelectorAll('[data-size]').forEach(sizeBad); recalc(); buttons(); if (tab === 'saved') filterRows();
     if (pos) { $('.wrap').scrollLeft = pos[0]; $('.wrap').scrollTop = pos[1]; $('#main').scrollTop = pos[2]; }
   }
 
@@ -253,11 +297,8 @@
     if (blank(r.size)) { el.value = Calc.joinSize(r); sizeBad(el); }     // a typed size stays as typed, like the sample
   }
   document.addEventListener('input', e => {
-    if (e.target.id === 'find') {
-      const q = e.target.value.toLowerCase().split(/\s+/).filter(Boolean); let hits = 0;
-      document.querySelectorAll('[data-row]').forEach(tr => { const t = [...tr.cells].slice(0, 5).map(c => c.textContent).join(' ').toLowerCase(); tr.hidden = !q.every(w => t.includes(w)); hits += !tr.hidden; });
-      $('#nomatch').hidden = hits > 0; return;
-    }
+    if (e.target.id === 'fname') { sheet().file = e.target.value; return persist(); }
+    if (e.target.id === 'find') return filterRows();
     if (isCell(e.target)) return cellType(e.target);
     if (e.target.dataset.size) return typeSize(e.target);
     const p = e.target.dataset.p; if (!p) return;
@@ -271,6 +312,8 @@
   document.addEventListener('focusout', e => { const el = e.target; if (isCell(el) && el.isConnected && !el.classList.contains('bad')) el.value = cellShow(el); });
   document.addEventListener('change', e => {
     if (e.target.dataset.size && !e.target.value.trim()) e.target.value = Calc.joinSize(state.plate.rows[e.target.dataset.size]);   // left empty: show the size from TK, W, L
+    if (e.target.id === 'kind') { kind = e.target.value; return filterRows(); }
+    if (e.target.dataset.name) return rename(e.target);
     if (e.target.id === 'pick') { state.memo = +e.target.value; persist(); render(); }
     else if (/^memos\.\d+\.(ref|date)$/.test(e.target.dataset.p || '')) $('#pick').options[state.memo].textContent = `${state.memos[state.memo].ref || '(no ref)'} · ${Calc.date(state.memos[state.memo].date)}`;
     else if (e.target.id === 'unit' && tab === 'memo') $('#prefix').textContent = Calc.refPrefix(e.target.value);
@@ -305,28 +348,28 @@
   // CANTER-26-27-067 -> CANTER-26-27-068, one past the highest open or saved number with the same prefix
   function nextRef() {
     const m = /^(.*?)(\d+)$/.exec(state.memos[state.memo].ref || ''); if (!m) return '';
-    const top = Math.max(...[...state.memos, ...saved.flatMap(r => r.data.memos)].map(x => { const y = /^(.*?)(\d+)$/.exec(x.ref || ''); return y && y[1] === m[1] ? +y[2] : 0; }));
+    const top = Math.max(...[...state.memos, ...saved.filter(r => r.type === 'memo').map(r => r.data)].map(x => { const y = /^(.*?)(\d+)$/.exec(x.ref || ''); return y && y[1] === m[1] ? +y[2] : 0; }));
     return m[1] + String(top + 1).padStart(m[2].length, '0');
   }
   function newMemo(copy) {
-    const base = copy ? clone(state.memos[state.memo]) : memo();
-    state.memos.push({ ...base, ref: nextRef(), date: '' }); state.memo = state.memos.length - 1; persist(); render();
+    const base = copy ? clone(state.memos[state.memo]) : memo(); delete base.savedId;
+    state.memos.push({ ...base, file: '', ref: nextRef(), date: '' }); state.memo = state.memos.length - 1; persist(); render();
   }
 
   const themeLabel = () => { $('#theme').textContent = document.documentElement.dataset.theme === 'dark' ? 'Light theme' : 'Dark theme'; };
   const actions = {
-    save: () => saveSet(false), 'save-new': () => saveSet(true), 'new-set': startNew,
-    's-view'(b) { const r = viewing = rec(b); $('#viewTitle').textContent = label(r); $('#viewFrame').srcdoc = Exporter.html(stateOf(r), 'all'); $('#viewer').showModal(); },
+    save: () => saveSheet(false), 'save-new': () => saveSheet(true), 'new-set': startNew,
+    's-view'(b) { const r = viewing = rec(b); $('#viewTitle').textContent = nameOf(r); $('#viewFrame').srcdoc = Exporter.html(stateOf(r), r.type); $('#viewer').showModal(); },
     's-edit': b => editSaved(rec(b)), 'view-edit': () => editSaved(viewing), 'view-close': () => $('#viewer').close(),
-    's-xlsx': b => Exporter.xlsx(stateOf(rec(b)), 'all'),
-    's-html': b => Exporter.saveHtml(stateOf(rec(b)), 'all'),
-    's-del'(b) { const r = rec(b); if (confirm(`Delete all three saved sheets of “${label(r)}”? This cannot be undone.`) && storeSaved(loadSaved().filter(x => x.id !== r.id))) render(); },
+    's-xlsx': b => Exporter.xlsx(stateOf(rec(b)), rec(b).type),
+    's-html': b => Exporter.saveHtml(stateOf(rec(b)), rec(b).type),
+    's-del'(b) { const r = rec(b); if (confirm(`Delete “${nameOf(r)}” from Saved Sheets? This cannot be undone.`) && storeSaved(loadSaved().filter(x => x.id !== r.id))) render(); },
     theme() {
       const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
       document.documentElement.dataset.theme = t; themeLabel();
       try { localStorage.setItem('rm-inventory-theme', t); } catch (e) { /* applies until the page is closed */ }
     },
-    pdf: () => Exporter.pdf(state, tab), xlsx: () => Exporter.xlsx(state, tab), 'xlsx-all': () => Exporter.xlsx(state, 'all'),
+    pdf: () => Exporter.pdf(state, tab), xlsx: () => Exporter.xlsx(state, tab),
     backup: () => Exporter.save(new Blob([JSON.stringify({ ...state, saved }, null, 1)], { type: 'application/json' }), `RM_INVENTORY_backup_${today()}.json`),
     restore: () => $('#file').click(),
     clear() { if (confirm('Clear every entry on the three entry tabs, including all open memos? Saved Sheets are kept.')) { state = blankState(); persist(); render(); } },
@@ -355,10 +398,10 @@
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
     let s; try { s = JSON.parse(await f.text()); } catch (err) { /* reported below */ }
     if (!valid(s)) return alert('This is not a backup file from this website.');
-    const list = Array.isArray(s.saved) ? s.saved.map(readRec).filter(Boolean) : null; delete s.saved;    // older backups have no saved sheets
+    const list = Array.isArray(s.saved) ? s.saved.flatMap(readRec) : null; delete s.saved;    // older backups have no saved sheets
     if (!confirm(list ? `Replace all entries and Saved Sheets with this backup (${list.length} saved)?` : 'Replace all entries with this backup? Saved Sheets are kept.')) return;
     if (list && !storeSaved(list)) return;
-    state = upgrade(s); persist(); render();
+    state = relink(upgrade(s)); persist(); render();
   });
   // Keep two open tabs in step so one does not overwrite the other
   window.addEventListener('storage', e => { if (e.key === KEY && e.newValue) { state = load(); render(true); }
