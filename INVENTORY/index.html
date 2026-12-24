@@ -35,14 +35,14 @@
 </svg>
 <div class="toolbar">
   <div class="actions">
-    <button class="primary entry" data-act="save" id="saveBtn"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg><span>Save all 3 sheets</span></button>
+    <label class="pre entry"><span>File name</span><input id="fname" autocomplete="off" spellcheck="false" maxlength="100"></label>
+    <button class="primary entry" data-act="save" id="saveBtn"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg><span>Save</span></button>
     <button class="entry" data-act="save-new" id="saveNew"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg>Save as new</button>
     <button class="entry" data-act="new-set"><svg class="ic" aria-hidden="true"><use href="#i-new"/></svg>Start new</button>
     <div class="group entry" role="group" aria-label="Download">
       <span><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg>Download</span>
       <button data-act="pdf" aria-label="Download PDF">PDF</button>
       <button data-act="xlsx" aria-label="Download Excel">Excel</button>
-      <button data-act="xlsx-all" aria-label="Download all 3 sheets in one Excel">All 3 sheets in Excel</button>
     </div>
     <details class="menu"><summary>More</summary><div>
       <button data-act="backup">Save backup file</button>
@@ -57,7 +57,7 @@
 <main id="main"></main>
 <dialog id="viewer" aria-labelledby="viewTitle">
   <div class="viewbar"><strong id="viewTitle"></strong><button data-act="view-edit">Edit</button><button data-act="view-close">Close</button></div>
-  <iframe id="viewFrame" sandbox title="Saved sheets"></iframe>
+  <iframe id="viewFrame" sandbox title="Saved sheet"></iframe>
 </dialog>
 <script src="lib/exceljs.min.js"></script>
 <script src="lib/jspdf.umd.min.js"></script>
