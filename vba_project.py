@@ -1,15 +1,3 @@
-"""
-Builds an Excel VBA project file (xl/vbaProject.bin) straight from the .bas /
-.txt source files, without Excel.
-
-It follows Microsoft's published formats:
-  * [MS-CFB]  Compound File Binary format (the container),
-  * [MS-OVBA] Office VBA File Format (dir stream, compression, PROJECT stream).
-
-The project is written "source only": _VBA_PROJECT has version 0xFFFF, so Excel
-compiles the code itself the first time the workbook is opened, on any
-Excel version or bitness.
-"""
 import random
 import struct
 import uuid
