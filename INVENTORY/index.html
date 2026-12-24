@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RM Inventory – Micro-Tech CNC</title>
+<script>
+  // Set the theme before the page draws: saved choice first, otherwise the computer's setting
+  (function () {
+    var t; try { t = localStorage.getItem('rm-inventory-theme'); } catch (e) { /* storage blocked */ }
+    if (t !== 'dark' && t !== 'light') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><strong>Micro-Tech CNC Private Limited</strong><span>Raw material inventory</span></div>
+  <nav role="tablist" aria-label="Sheets">
+    <button role="tab" data-tab="plate">RM Plate Plan</button>
+    <button role="tab" data-tab="section">RM Inventory</button>
+    <button role="tab" data-tab="memo">Trip Memo</button>
+    <button role="tab" data-tab="saved">Saved Sheets</button>
+  </nav>
+  <div class="save" id="save" role="status"></div>
+  <button class="theme" id="theme" data-act="theme"></button>
+</header>
+<svg hidden>
+  <symbol id="i-save" viewBox="0 0 16 16"><path d="M2.5 2.5h8.6l2.4 2.4v8.6h-11zM5 2.5v3.6h5V2.5M4.8 13.5V9.2h6.4v4.3"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 16 16"><path d="M5.5 5.5h8v8h-8zM10.5 5.5v-3h-8v8h3"/></symbol>
+  <symbol id="i-new" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="i-down" viewBox="0 0 16 16"><path d="M8 2.5v7.7M4.8 7.2 8 10.4l3.2-3.2M2.8 13.5h10.4"/></symbol>
+  <symbol id="i-bin" viewBox="0 0 16 16"><path d="M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.7 9h6.6l.7-9"/></symbol>
+</svg>
+<div class="toolbar">
+  <div class="actions">
+    <button class="primary entry" data-act="save" id="saveBtn"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg><span>Save all 3 sheets</span></button>
+    <button class="entry" data-act="save-new" id="saveNew"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg>Save as new</button>
+    <button class="entry" data-act="new-set"><svg class="ic" aria-hidden="true"><use href="#i-new"/></svg>Start new</button>
+    <div class="group entry" role="group" aria-label="Download">
+      <span><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg>Download</span>
+      <button data-act="pdf" aria-label="Download PDF">PDF</button>
+      <button data-act="xlsx" aria-label="Download Excel">Excel</button>
+      <button data-act="xlsx-all" aria-label="Download all 3 sheets in one Excel">All 3 sheets in Excel</button>
+    </div>
+    <details class="menu"><summary>More</summary><div>
+      <button data-act="backup">Save backup file</button>
+      <button data-act="restore">Restore from backup</button>
+      <button data-act="clear">Clear all entries</button>
+      <button data-act="sample">Load data from original Excel</button>
+    </div></details>
+    <input type="file" id="file" accept=".json" hidden>
+  </div>
+  <div id="fields" class="fields"></div>
+</div>
+<main id="main"></main>
+<dialog id="viewer" aria-labelledby="viewTitle">
+  <div class="viewbar"><strong id="viewTitle"></strong><button data-act="view-edit">Edit</button><button data-act="view-close">Close</button></div>
+  <iframe id="viewFrame" sandbox title="Saved sheets"></iframe>
+</dialog>
+<script src="lib/exceljs.min.js"></script>
+<script src="lib/jspdf.umd.min.js"></script>
+<script src="lib/jspdf.plugin.autotable.min.js"></script>
+<script src="js/data.js"></script>
+<script src="js/calc.js"></script>
+<script src="js/export.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
