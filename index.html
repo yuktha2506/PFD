@@ -63,6 +63,18 @@
   .top .name { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 2px; }
   .top .name input { width: 240px; }
   nav.tabs { display: flex; gap: 2px; padding: 0 20px; overflow-x: auto; }
+  nav.tabs button.symtoggle { border: 1px solid var(--line); border-radius: 6px; margin: 4px 0; padding: 4px 12px; font-weight: 600; color: var(--accent); }
+  nav.tabs button.symtoggle[hidden] { display: none; }
+  /* symbol bar: part of the sticky header, so it stays in view while scrolling */
+  .symbar { display: flex; flex-direction: column; gap: 6px; padding: 8px 20px 9px; border-top: 1px solid var(--line); background: var(--card); }
+  .symbar[hidden] { display: none; }
+  .symgrp { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .symgrp > b { font-size: 12px; color: var(--muted); width: 150px; flex: none; }
+  .symbar button.sy { height: 30px; min-width: 32px; padding: 0 7px; display: inline-flex; align-items: center; gap: 5px;
+    font-size: 17px; line-height: 1; font-family: "Segoe UI Symbol", "Cambria Math", "Segoe UI", sans-serif; }
+  .symbar button.sy small { font: 12px "Segoe UI", system-ui, sans-serif; color: var(--muted); }
+  .symbar button.sy:hover { border-color: var(--accent); background: var(--accent-soft); }
+  .symhint { font-size: 12px; color: var(--muted); }
   nav.tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; padding: 9px 16px; font-weight: 600; color: var(--muted); white-space: nowrap; }
   nav.tabs button:hover { color: var(--ink); background: var(--bg); }
   nav.tabs button.on { color: var(--accent); border-bottom-color: var(--accent); }
@@ -84,7 +96,7 @@
   .f { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--label); }
   .f.wide { grid-column: span 2; }
   .f small { font-weight: 400; color: var(--muted); }
-  input[type=text], textarea, select {
+  input[type=text], input[type=number], textarea, select {
     font: inherit; font-weight: 400; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: var(--ink); width: 100%;
   }
   textarea { resize: vertical; min-height: 34px; overflow: hidden; line-height: 1.35; }
@@ -147,6 +159,20 @@
 
   /* tables */
   .tw { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; margin-top: 12px; }
+  /* Frozen column headings (as Excel's Freeze Panes): while a table is scrolled under the page header, its heading
+     row is moved down to stay just below the header (see floatHeads). */
+  table.t thead th { position: relative; z-index: 3; }
+  /* Frozen left columns: SL and the description (PFMEA: Process function, Control Plan: Product characteristics)
+     stay in place while the table scrolls sideways. --l0 / --l1 are their left edges (set in floatHeads). */
+  table.t.fmea [data-col="sl"], table.t.cpt [data-col="sl"] { position: sticky !important; left: var(--l0, 0px); z-index: 2; }
+  table.t.fmea [data-col="fn"], table.t.cpt [data-col="productChar"] { position: sticky !important; left: var(--l1, 0px); z-index: 2;
+    box-shadow: 4px 0 5px -3px rgba(0, 0, 0, .28); }
+  :where(table.t.fmea, table.t.cpt) td:where([data-col="sl"], [data-col="fn"], [data-col="productChar"]) { background: var(--card); }
+  /* cover the 1-2px of scrolled cells that would show left of the frozen SL column (shared table borders) */
+  table.t.fmea [data-col="sl"], table.t.cpt [data-col="sl"] { border-left-width: 0; }   /* the box around the table is the edge */
+  table.t.fmea thead th[data-col="sl"], table.t.cpt thead th[data-col="sl"],
+  table.t.fmea thead th[data-col="fn"], table.t.cpt thead th[data-col="productChar"] { z-index: 4; background: var(--th-bg); }
+  table.t.floating thead th { box-shadow: inset 0 -1px 0 var(--th-line), 0 3px 4px rgba(0, 0, 0, .18); }
   table.t { border-collapse: collapse; width: 100%; }
   table.t th { background: var(--th-bg); font-size: 11.5px; font-weight: 600; text-align: center; padding: 6px 5px; border: 1px solid var(--th-line); }
   table.t td { border: 1px solid var(--line); padding: 3px; vertical-align: top; }
@@ -161,7 +187,31 @@
   table.t input.sln::placeholder { color: var(--muted); }
   .fmea { min-width: 1900px; }
   .fmea col.w { width: 150px; }
-  .cpt { min-width: 1350px; }
+  .cpt { min-width: 1650px; }
+  label.rowcount { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; }
+  label.rowcount input { width: 90px; font-weight: 600; }
+  .mergebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 12px 0 8px; padding: 8px 12px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--accent-soft); font-size: 13px; }
+  .mergebar .mbtns { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+  .mergebar .muted { flex-basis: 100%; }
+  table.t td.mc { position: relative; padding-top: 15px; cursor: pointer; }
+  table.t td.mc textarea, table.t td.mc input[type=text] { cursor: text; }
+  table.t td.mc:hover:not(.picked) { background: color-mix(in srgb, var(--accent-soft) 50%, transparent); }
+  input.cellpick { position: absolute; top: 1px; right: 2px; width: 13px; height: 13px; margin: 0; opacity: .35; cursor: pointer; }
+  td.mc:hover > input.cellpick, input.cellpick:checked { opacity: 1; }
+  table.t td.picked { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+  label.colhide { display: inline-flex; margin-right: 4px; vertical-align: middle; cursor: pointer; }
+  label.colhide input { width: 13px; height: 13px; margin: 0; cursor: pointer; }
+  .hiddencols { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 8px; padding: 6px 12px;
+    border: 1px dashed var(--line); border-radius: 8px; font-size: 13px; }
+  .hiddencols label.check { margin: 0; font-weight: 400; }
+  .mergebar select { width: auto; padding: 3px 6px; }
+  table.t td.merged { background: var(--accent-soft); vertical-align: middle; }
+  .fmearows { margin: 10px 0 2px; gap: 18px; align-items: center; flex-wrap: wrap; }
+  .cpnote { font-size: 13px; color: var(--muted); }
+  .cpnote.ok { color: var(--ok); }
+  .cpnote.warn { background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn-ink); border-radius: 8px; padding: 4px 10px; }
+  .cpnote button { margin-left: 6px; }
 
   .cp-pick { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
   .cp-pick button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
@@ -214,7 +264,14 @@
     <button data-tab="pfmea">3 · PFMEA</button>
     <button data-tab="cp">4 · Control Plan</button>
     <button data-tab="file">Project file</button>
+    <span class="grow"></span>
+    <button type="button" id="symToggle" class="symtoggle" aria-controls="symbar" title="Show or hide the symbol bar">Symbols ▴</button>
   </nav>
+  <div class="symbar" id="symbar" hidden role="toolbar" aria-label="Symbols: click to type one at the cursor">
+    <div class="symgrp" id="symGdt"><b>1. GD&amp;T symbols</b></div>
+    <div class="symgrp" id="symCommon"><b>2. Common symbols</b></div>
+    <span class="symhint">Click in a box, then on a symbol: it is typed where the cursor is.</span>
+  </div>
 </header>
 
 <main class="wrap">
@@ -269,7 +326,7 @@
     moveSymbols: ["transport"], productChar: "", processChar: "" });                  // Process Flow
   // A PFMEA process can be linked to a Process Flow step (stepId): its number and name are then kept the same in both.
   const newFmeaProc = (step) => ({ id: uid(), stepId: step ? step.id : "", no: step ? step.no : "", desc: step ? step.desc : "", fmea: [{}] }); // PFMEA
-  const newCpProc = () => ({ id: uid(), no: "", desc: "", machine: "", control: "", resp: "", reaction: "", rows: [{}] }); // Control Plan
+  const newCpProc = () => ({ id: uid(), no: "", desc: "", machine: "", reaction: "", rows: [{}] }); // Control Plan
   const DEFAULT_STAGES = () => [{ label: "Proto type", on: false }, { label: "Pre-Launch", on: false }, { label: "Production", on: true }];
   const newCp = () => ({ stageList: DEFAULT_STAGES(), keyContact: "", cpNo: "", coreTeam: "", controlledBy: "",
     supplier: "Microtech CNC Pvt Ltd", note: DEFAULT_NOTE, amendments: [{}], procs: [newCpProc()] });   // one process per Control Plan (= one sheet)
@@ -324,6 +381,16 @@
           p.rows.forEach((r) => (r.size = p.sample));
         }
         delete p.sample;
+        // Older saves: one Responsibility per process -> the responsibility of each row.
+        if (String(p.resp || "").trim() && !p.rows.some((r) => String(r.resp || "").trim())) {
+          p.rows.forEach((r) => (r.resp = p.resp));
+        }
+        delete p.resp;
+        // Older saves: one Control method per process -> the control method of each row.
+        if (String(p.control || "").trim() && !p.rows.some((r) => String(r.control || "").trim())) {
+          p.rows.forEach((r) => (r.control = p.control));
+        }
+        delete p.control;
       });
       if (!c.procs.length) c.procs = [newCpProc()];
       return c;
@@ -373,6 +440,19 @@
   const prefs = (() => { try { return JSON.parse(localStorage.getItem(PREFS)) || {}; } catch (e) { return {}; } })();
   let tab = prefs.tab || "details";
   let cpIndex = 0;
+  // Control Plan merging: ticked rows ("k.i.j", not saved) and the columns the Merge buttons act on
+  const CP_MERGE = [["lc", "Least count"], ["size", "Sample size"], ["freq", "Sample freq."], ["poka", "Poka-yoke"], ["control", "Control method"], ["resp", "Responsibility"]];
+  const FMEA_MERGE = [["sl", "SL #"], ["fn", "Process function"], ["mode", "Failure mode"], ["effect", "Effect"], ["sev", "SEV"], ["cls", "Class"],
+    ["cause", "Cause"], ["occ", "OCC"], ["prevention", "Prevention"], ["detection", "Detection"], ["det", "DET"], ["rpn", "RPN"],
+    ["action", "Recommended action"], ["resp", "Responsibility"], ["taken", "Actions taken"], ["s", "S"], ["o", "O"], ["d", "D"], ["rpn2", "RPN (after)"]];
+  // per section: the columns offered, the columns a saved merge may have, the rows, the process, the selection prefix
+  const MERGE = {
+    cp: { cols: CP_MERGE, valid: ["sl", ...CP_MERGE.map((c) => c[0])], rows: (p) => p.rows,
+      proc: (i) => doc.controlPlans[cpIndex].procs[i], sel: () => "cp" + cpIndex },
+    fmea: { cols: FMEA_MERGE, valid: FMEA_MERGE.map((c) => c[0]), rows: (p) => p.fmea,
+      proc: (i) => doc.fmeaProcs[i], sel: () => "fmea" },
+  };
+  const cpSel = new Set();   // ticked rows of both sections: "<sel>.<i>.<j>"
 
   // The project that is open: {id, name, savedAt, dirty}. Kept in this browser, so a reload keeps it.
   const PROJ = "pfd-editor-project-v1";
@@ -438,6 +518,258 @@
     return s !== "" && !(/^\d+$/.test(s) && +s >= 1 && +s <= 10);
   };
   const hasText = (o) => (o == null ? false : typeof o === "object" ? Object.values(o).some(hasText) : String(o).trim() !== "");
+
+  // PFMEA process -> its Control Plan sheet(s): same process name (and number, where both have one);
+  // a process without a name is matched by its number. A process carried over several sheets gives several.
+  const normName = (v) => String(v || "").trim().replace(/\s+/g, " ").toLowerCase();
+  function cpSheetsOf(s, D = doc) {
+    const no = normName(s.no), desc = normName(s.desc);
+    if (!no && !desc) return [];
+    return D.controlPlans.map((c, k) => k).filter((k) => {
+      const p = D.controlPlans[k].procs[0] || {}, pno = normName(p.no), pdesc = normName(p.desc);
+      return desc ? pdesc === desc && (!no || !pno || pno === no) : !pdesc && pno === no;
+    });
+  }
+  const cpRowCount = (ks) => ks.reduce((a, k) => a + doc.controlPlans[k].procs[0].rows.length, 0);
+  // Gives the Control Plan of PFMEA process i the same number of rows. Rows are added to / taken off the end
+  // of its last sheet (each sheet keeps at least one row). Returns false if nothing was changed.
+  function cpRowsLikeFmea(i, ask = true) {
+    const s = doc.fmeaProcs[i], ks = cpSheetsOf(s), want = s.fmea.length;
+    if (!ks.length) return false;
+    const lists = ks.map((k) => doc.controlPlans[k].procs[0].rows);
+    let total = cpRowCount(ks);
+    if (total === want) return false;
+    if (want > total) {
+      const last = lists[lists.length - 1];
+      while (total++ < want) last.push({});
+      return true;
+    }
+    const cut = lists.map(() => 0);   // rows to take off each sheet
+    let extra = total - want;
+    for (let n = lists.length - 1; n >= 0 && extra > 0; n--) { cut[n] = Math.min(extra, lists[n].length - 1); extra -= cut[n]; }
+    const gone = lists.flatMap((r, n) => r.slice(r.length - cut[n]));
+    const full = gone.filter(hasText).length;
+    if (full && ask && !confirm(`The Control Plan of process ${stepNo(s, i)} gets ${total - gone.length} rows instead of ${total}: `
+      + `${full} of the rows taken off its end ${full === 1 ? "has" : "have"} entries that will be deleted. Continue?`)) return false;
+    lists.forEach((r, n) => r.splice(r.length - cut[n]));
+    ks.forEach((k) => clipMerges(doc.controlPlans[k].procs[0]));
+    return true;
+  }
+  // Merged cells of a Control Plan process: {f, a, b} = rows a..b of field f are one cell holding row a's entry.
+  // Kept valid when rows are added / removed (see also cpMerges in app.js).
+  // (PFMEA: a merge never goes over a page break, i.e. a row with newPage)
+  function mergeList(proc, kind = "cp") {
+    const rows = MERGE[kind].rows(proc), n = rows.length, out = [];
+    (Array.isArray(proc.merges) ? proc.merges : []).forEach((m) => {
+      if (!m || !MERGE[kind].valid.includes(m.f)) return;
+      const a = Math.max(0, Math.floor(+m.a)), b = Math.min(n - 1, Math.floor(+m.b));
+      if (!(b > a) || out.some((o) => o.f === m.f && a <= o.b && b >= o.a)) return;
+      if (rows.slice(a + 1, b + 1).some((r) => r && r.newPage)) return;
+      out.push({ f: m.f, a, b });
+    });
+    return out;
+  }
+  const cpMergeList = (proc) => mergeList(proc, "cp");
+  const clipMerges = (proc, kind = "cp") => { if (proc.merges) proc.merges = mergeList(proc, kind); };
+  function mergesRowAdded(proc, j) {   // a new row at j + 1
+    (proc.merges || []).forEach((m) => { if (m.a > j) { m.a++; m.b++; } else if (m.b > j) m.b++; });
+  }
+  function mergesRowDeleted(proc, j, kind = "cp") { // before rows.splice(j, 1): the row after the first of a merge takes its entry
+    const rows = MERGE[kind].rows(proc);
+    (proc.merges || []).forEach((m) => {
+      if (j < m.a) { m.a--; m.b--; } else if (j <= m.b) {
+        if (j === m.a && m.b > m.a && rows[j + 1] && rows[j][m.f] != null) rows[j + 1][m.f] = rows[j][m.f];
+        m.b--;
+      }
+    });
+  }
+  // a page break put on row j of a PFMEA process: merges over it are cut in two
+  function mergesSplitAt(proc, j) {
+    const rows = proc.fmea, out = [];
+    (proc.merges || []).forEach((m) => {
+      if (m.a < j && j <= m.b) {
+        out.push({ f: m.f, a: m.a, b: j - 1 }, { f: m.f, a: j, b: m.b });
+        if (rows[m.a][m.f] != null && rows[j][m.f] == null) rows[j][m.f] = rows[m.a][m.f];
+      } else out.push(m);
+    });
+    proc.merges = out;
+    clipMerges(proc, "fmea");
+  }
+  // selected cells (not saved): "<sel>.<i>.<field>.<row>"
+  const selKey = (kind, i) => `${MERGE[kind].sel()}.${i}.`;
+  const clearSel = (i, kind = "cp") => [...cpSel].forEach((key) => { if (key.startsWith(selKey(kind, i))) cpSel.delete(key); });
+  function selCells(i, kind = "cp") {   // {field: [rows]}
+    const out = {};
+    [...cpSel].filter((key) => key.startsWith(selKey(kind, i))).forEach((key) => {
+      const [, , f, j] = key.split(".");
+      (out[f] = out[f] || []).push(+j);
+    });
+    return out;
+  }
+  const colPick = { cp: "lc", fmea: "sl" };   // the column of "Merge whole column"
+  // "Merge cells" tools above a table
+  function mergeBar(kind, i, merges, what) {
+    const cols = MERGE[kind].cols;
+    return `<div class="mergebar">
+        <b>Merge cells</b>
+        <span class="mbtns">
+          <button type="button" class="primary" data-act="rowsMerge" data-kind="${kind}" data-i="${i}" data-mode="sel">Merge selected cells</button>
+          <button type="button" data-act="rowsUnmerge" data-kind="${kind}" data-i="${i}" data-mode="sel">Unmerge selected cells</button>
+          <button type="button" data-act="selClear" data-kind="${kind}" data-i="${i}">Clear selection</button>
+        </span>
+        <span class="mbtns">Whole column:
+          <select data-colpick="${kind}" aria-label="Column">${cols.map(([f, label]) => `<option value="${f}"${colPick[kind] === f ? " selected" : ""}>${esc(label)}</option>`).join("")}</select>
+          <button type="button" data-act="rowsMerge" data-kind="${kind}" data-i="${i}" data-mode="col">Merge all rows</button>
+          <button type="button" data-act="rowsUnmerge" data-kind="${kind}" data-i="${i}" data-mode="col">Unmerge column</button>
+          <button type="button" data-act="rowsUnmerge" data-kind="${kind}" data-i="${i}" data-mode="all">Unmerge everything</button>
+        </span>
+        <span class="muted">Merging is per column: click the cells to join (anywhere outside the text box, or the small box ☐ in the top corner) (for example two cells
+          of ${kind === "fmea" ? "SEV or Potential cause" : "Sample size"}), then <b>Merge selected cells</b>. Cells ticked in different columns are merged in each column separately.
+          A merged cell keeps the first entry; Excel gets the same merged cells.${what || ""}${merges.length ? ` · ${merges.length} merged cell${merges.length === 1 ? "" : "s"} now` : ""}</span>
+      </div>`;
+  }
+  // a mergeable cell of row j: left out under a merged cell, spanning its rows on the first one;
+  // pick = [kind, i] adds the small selection box
+  function mergedTd(merges, f, j, inner, cls = "", pick = null) {
+    if (merges.some((m) => m.f === f && j > m.a && j <= m.b)) return "";
+    const m = merges.find((x) => x.f === f && x.a === j);
+    let box = "", on = false;
+    if (pick) {
+      on = cpSel.has(selKey(pick[0], pick[1]) + f + "." + j);
+      box = `<input type="checkbox" class="cellpick" data-mcell="${pick[0]}" data-i="${pick[1]}" data-f="${f}" data-j="${j}"${on ? " checked" : ""} title="Select this cell to merge it with other cells of this column">`;
+    }
+    const c = [m ? "merged" : "", pick ? "mc" : "", on ? "picked" : "", cls].filter(Boolean).join(" ");
+    return m ? `<td data-col="${f}" rowspan="${m.b - m.a + 1}" class="${c}" title="Rows ${m.a + 1}–${m.b + 1} merged">${box}${inner}</td>`
+      : `<td data-col="${f}"${c ? ` class="${c}"` : ""}>${box}${inner}</td>`;
+  }
+  // Columns that can be hidden while typing (website only; Excel keeps every column). prefs.hideCols = {fmea:[], cp:[]}
+  const COL_KEYS = {
+    fmea: FMEA_MERGE.map((c) => c[0]),
+    cp: ["sl", "productChar", "cls", "spec", "method", ...CP_MERGE.map((c) => c[0])],
+  };
+  const TABLE_OF = { fmea: "table.t.fmea", cp: "table.t.cpt" };
+  const hiddenCols = (kind) => ((prefs.hideCols || {})[kind] || []).filter((k) => COL_KEYS[kind].includes(k));
+  function applyHidden() {
+    let el = document.getElementById("hideStyle");
+    if (!el) { el = document.createElement("style"); el.id = "hideStyle"; document.head.appendChild(el); }
+    el.textContent = Object.keys(COL_KEYS).flatMap((kind) => hiddenCols(kind).map((k) => `${TABLE_OF[kind]} [data-col="${k}"]{display:none}`)).join("\n");
+  }
+  // header cells (with the tick box) and <col>s get data-col, so a hidden column disappears with its cells
+  const headRow = (kind, heads) => heads.map((h, n) => {
+    const k = COL_KEYS[kind][n];
+    if (!k) return `<th>${esc(h)}</th>`;
+    return `<th data-col="${k}"><label class="colhide" title="Untick to hide this column while typing (only on this page — the Excel file keeps every column)"><input type="checkbox" checked data-hidecol="${k}" data-kind="${kind}"></label>${esc(h)}</th>`;
+  }).join("");
+  const colsWithKeys = (kind, colgroup) => { let n = 0; return colgroup.replace(/<col(?=[ >])/g, () => { const k = COL_KEYS[kind][n++]; return k ? `<col data-col="${k}"` : "<col"; }); };
+  // the list of hidden columns above a table: tick one to show it again
+  function hiddenBar(kind, heads) {
+    const list = hiddenCols(kind);
+    if (!list.length) return "";
+    return `<div class="hiddencols"><b>Hidden columns:</b>
+        ${list.map((k) => `<label class="check" title="Tick to show this column again"><input type="checkbox" data-hidecol="${k}" data-kind="${kind}"> ${esc(heads[COL_KEYS[kind].indexOf(k)])}</label>`).join("")}
+        <button type="button" data-act="showAllCols" data-kind="${kind}">Show all</button>
+        <span class="muted">(hidden only here while typing; the Excel file and PDF keep every column)</span></div>`;
+  }
+
+  // RPN of a PFMEA row ("path|sev|occ|det"): ratings of a merged cell come from its first row
+  function rpnOf(spec) {
+    const [p, a, b, c] = spec.split("|"), m = /^fmeaProcs\.(\d+)\.fmea\.(\d+)$/.exec(p);
+    if (!m) { const row = getPath(p) || {}; return rpn(row[a], row[b], row[c]); }
+    const s = doc.fmeaProcs[+m[1]], j = +m[2], ms = mergeList(s, "fmea");
+    const v = (f) => { const x = ms.find((q) => q.f === f && j >= q.a && j <= q.b); return (s.fmea[x ? x.a : j] || {})[f]; };
+    return rpn(v(a), v(b), v(c));
+  }
+  function refreshRpn(path) {
+    const m = /^fmeaProcs\.(\d+)\./.exec(path);
+    if (!m) return;
+    document.querySelectorAll(`[data-rpn^="fmeaProcs.${m[1]}.fmea."]`).forEach((td) => {
+      const v = rpnOf(td.dataset.rpn);
+      td.textContent = v;
+      td.classList.toggle("hi", v >= 100);
+    });
+  }
+  // "SL merges in the Control Plan too": the SL cells merged in PFMEA process i are merged in the same rows of
+  // its Control Plan (row 1 of the PFMEA process = row 1 of the Control Plan, over its sheets in order)
+  // On unless switched off on the PFMEA process (cpSlLink: false).
+  const slOn = (s) => !!s && s.cpSlLink !== false;
+  const hasSlMerge = (s) => mergeList(s, "fmea").some((m) => m.f === "sl");
+  function cpSlLikeFmea(i, D = doc) {
+    const s = D.fmeaProcs[i];
+    if (!slOn(s) || !Array.isArray(s.fmea)) return;
+    const sl = mergeList(s, "fmea").filter((m) => m.f === "sl");
+    let off = 0;
+    cpSheetsOf(s, D).forEach((k) => {
+      const p = D.controlPlans[k].procs[0], n = p.rows.length;
+      p.merges = (p.merges || []).filter((m) => m.f !== "sl");
+      sl.forEach((m) => { const a = m.a - off, b = m.b - off; if (a >= 0 && b < n && b > a) p.merges.push({ f: "sl", a, b }); });
+      if (!p.merges.length) delete p.merges;
+      off += n;
+    });
+  }
+
+  // PFMEA "Process function / Requirement" -> Control Plan of the same process, same row:
+  // the text goes to "Product characteristics", its numbers (with Ø, ±, tolerances, units) to
+  // "Product / process specification / tolerance". A Control Plan box follows only while it is empty or
+  // still holds what was copied before, so anything typed in the Control Plan is kept.
+  const NUM_RE = /(?:[⌀Ø∅±]\s*|\b(?:Ra|Rz|R|M)\s?|(?<![A-Za-z\d.]))\d+(?:\.\d+)?(?:\s*[±+\-\/x×]+\s*\d+(?:\.\d+)?)*(?:\s?[A-Za-z]{1,2}\d{1,2}\b)?(?:\s*(?:mm|µm|μm|deg|microns?)\b|°)?/g;
+  const specOf = (v) => (String(v || "").match(NUM_RE) || []).map((x) => x.trim()).join(", ");
+  // the words without the numbers: "Length 0.5±1.6" -> "Length", "Bore Ø12 H7, depth 15 mm" -> "Bore, depth"
+  const charOf = (v) => String(v || "").replace(NUM_RE, " ")
+    .replace(/[ \t]+/g, " ").replace(/ *([,;:]) */g, "$1 ").replace(/([,;:] )+/g, "$1")
+    .split("\n").map((l) => l.replace(/^[\s,;:\-–=]+|[\s,;:\-–=]+$/g, "")).filter(Boolean).join("\n");
+  function cpRowOf(s, j, make) {   // row j of the process, counted over its Control Plan sheets in order
+    const ks = cpSheetsOf(s);
+    if (!ks.length) return null;
+    let off = 0;
+    for (const k of ks) {
+      const rows = doc.controlPlans[k].procs[0].rows;
+      if (j < off + rows.length) return rows[j - off];
+      off += rows.length;
+    }
+    if (!make) return null;
+    const rows = doc.controlPlans[ks[ks.length - 1]].procs[0].rows, start = off - rows.length;   // the last sheet gets the rows
+    while (start + rows.length <= j) rows.push({});
+    return rows[j - start];
+  }
+  function follow(row, f, was, now) {
+    const cur = String(row[f] || "").trim();
+    if (cur && cur !== String(was || "").trim()) return false;
+    if (String(now || "").trim()) row[f] = now; else delete row[f];
+    return true;
+  }
+  function fnToCp(i, j, was, now) {
+    const s = doc.fmeaProcs[i];
+    if (!s) return;
+    const row = cpRowOf(s, j, String(now || "").trim() !== "");
+    if (!row) return;
+    follow(row, "productChar", charOf(was), charOf(now));
+    follow(row, "spec", specOf(was), specOf(now));
+  }
+  // Control Plan sheet k: fill its empty Product characteristics / specification from the PFMEA
+  function cpFillFromFmea(k) {
+    const i = doc.fmeaProcs.findIndex((s) => cpSheetsOf(s).includes(k));
+    if (i < 0) return -1;
+    const s = doc.fmeaProcs[i];
+    let n = 0;
+    s.fmea.forEach((r, j) => {
+      if (!String(r.fn || "").trim()) return;
+      const row = cpRowOf(s, j, true);
+      const a = charOf(r.fn) && follow(row, "productChar", "", charOf(r.fn)) && String(row.productChar || "") === charOf(r.fn);
+      const b = specOf(r.fn) && follow(row, "spec", "", specOf(r.fn));
+      if (a || b) n++;
+    });
+    return n;
+  }
+
+  // after a PFMEA row is added / deleted: the linked Control Plan follows
+  const followCp = (i) => {
+    const s = doc.fmeaProcs[i];
+    if (!s) return;
+    if (s.cpLink) cpRowsLikeFmea(i);
+    if (slOn(s)) cpSlLikeFmea(i);
+  };
+  // every PFMEA process -> its Control Plan (before showing the Control Plan or building a file)
+  const syncAllSl = (D = doc) => { if (D && Array.isArray(D.fmeaProcs) && Array.isArray(D.controlPlans)) D.fmeaProcs.forEach((s, i) => cpSlLikeFmea(i, D)); };
 
   // field builders
   function field(label, path, o = {}) {
@@ -509,11 +841,12 @@
     </section>
     <section class="card">
       <h2>Downloaded Excel file</h2>
-      <p class="hint">By default everything in the Excel file can be edited, so Merge &amp; Center, inserting rows and the other
-        Excel tools all work.</p>
-      <label class="check"><input type="checkbox" data-path="header.lockExcel"${doc.header.lockExcel ? " checked" : ""}> Lock the
-        format's fixed text: only your entries can be typed in (Excel then turns off Merge &amp; Center and inserting rows;
-        Review › Unprotect Sheet turns them back on, no password)</label>
+      <p class="hint">The format's fixed parts (titles, headings, labels, logo, symbol legend) are locked in the downloaded Excel
+        file: only what you fill in here can be typed over there. The PFD symbols and their arrows can still be moved.</p>
+      <label class="check"><input type="checkbox" data-path="header.lockExcel"${doc.header.lockExcel !== false ? " checked" : ""}> Lock the
+        format's fixed parts (recommended)</label>
+      <p class="hint" style="margin:8px 0 0">Excel does not allow <b>Merge &amp; Center</b> (or inserting rows) on a locked sheet. To merge
+        cells: Review › <b>Unprotect Sheet</b> (no password), merge, then Review › <b>Protect Sheet</b> to lock it again.</p>
     </section>
     <p class="muted">The Control Plan's own details (stage, control plan no., key contact…) are on the <b>Control Plan</b> tab.</p>`;
   }
@@ -605,24 +938,54 @@
     const pageOf = new Map();
     pages.forEach((pg, n) => pg.forEach((pt) => pageOf.set(pt, n + 1)));
 
-    const tableRows = (pt, sl) => pt.rows.map((j, k) => {
-      const s = doc.fmeaProcs[pt.i], r = s.fmea[j], p = `fmeaProcs.${pt.i}.fmea.${j}`;
-      const r1 = rpn(r.sev, r.occ, r.det), r2 = rpn(r.s, r.o, r.d);
-      const split = k > 0 ? ` <button class="icon" type="button" data-act="fmeaSplit" data-i="${pt.i}" data-j="${j}" title="Start a new page from this row (the process continues there)">⤓</button>` : "";
-      return `<tr>
-        <td class="sl"><input type="text" class="num sln" data-path="${p}.sl" value="${esc(r.sl || "")}" placeholder="${esc(sl[j])}" title="SL # (leave empty for automatic numbering)"></td>
-        <td>${cellArea(p + ".fn")}</td><td>${cellArea(p + ".mode")}</td><td>${cellArea(p + ".effect")}</td>
-        <td>${cellNum(p + ".sev")}</td><td>${cellArea(p + ".cls")}</td><td>${cellArea(p + ".cause")}</td>
-        <td>${cellNum(p + ".occ")}</td><td>${cellArea(p + ".prevention")}</td><td>${cellArea(p + ".detection")}</td>
-        <td>${cellNum(p + ".det")}</td><td class="rpn${r1 >= 100 ? " hi" : ""}" data-rpn="${p}|sev|occ|det">${r1}</td>
-        <td>${cellArea(p + ".action")}</td><td>${cellArea(p + ".resp")}</td><td>${cellArea(p + ".taken")}</td>
-        <td>${cellNum(p + ".s")}</td><td>${cellNum(p + ".o")}</td><td>${cellNum(p + ".d")}</td>
-        <td class="rpn${r2 >= 100 ? " hi" : ""}" data-rpn="${p}|s|o|d">${r2}</td>
+    const tableRows = (pt, sl) => {
+      const s = doc.fmeaProcs[pt.i], merges = mergeList(s, "fmea");
+      return pt.rows.map((j, k) => {
+        const r = s.fmea[j], p = `fmeaProcs.${pt.i}.fmea.${j}`;
+        const r1 = rpnOf(`${p}|sev|occ|det`), r2 = rpnOf(`${p}|s|o|d`);
+        const split = k > 0 ? ` <button class="icon" type="button" data-act="fmeaSplit" data-i="${pt.i}" data-j="${j}" title="Start a new page from this row (the process continues there)">⤓</button>` : "";
+        const td = (f, inner, cls) => mergedTd(merges, f, j, inner, cls, ["fmea", pt.i]);
+        const area = (f) => td(f, cellArea(`${p}.${f}`));
+        const num = (f) => td(f, cellNum(`${p}.${f}`));
+        return `<tr>
+        ${td("sl", `<input type="text" class="num sln" data-path="${p}.sl" value="${esc(r.sl || "")}" placeholder="${esc(sl[j])}" title="SL # (leave empty for automatic numbering)">`, "sl")}
+        ${area("fn")}${area("mode")}${area("effect")}${num("sev")}${area("cls")}${area("cause")}
+        ${num("occ")}${area("prevention")}${area("detection")}${num("det")}
+        ${td("rpn", r1, `rpn${r1 >= 100 ? " hi" : ""}" data-rpn="${p}|sev|occ|det`)}
+        ${area("action")}${area("resp")}${area("taken")}${num("s")}${num("o")}${num("d")}
+        ${td("rpn2", r2, `rpn${r2 >= 100 ? " hi" : ""}" data-rpn="${p}|s|o|d`)}
         <td class="acts">${rowActs("fmeaAdd", "fmeaDel", `data-i="${pt.i}" data-j="${j}"`)}${split}</td></tr>`;
-    }).join("");
+      }).join("");
+    };
+
+    // "Number of rows" of a process (all its pages) and the optional link to its Control Plan
+    const fmeaRowsBar = (s, i) => {
+      let note = "";
+      if (s.cpLink || (slOn(s) && hasSlMerge(s))) {
+        const ks = cpSheetsOf(s), n = s.fmea.length;
+        const name = esc(stepNo(s, i) + " – " + ((s.desc || "").trim().split("\n")[0] || "(no name yet)"));
+        if (!(s.no || "").trim() && !(s.desc || "").trim()) note = `<span class="cpnote">Type the process number or name to find its Control Plan.</span>`;
+        else if (!ks.length) note = `<span class="cpnote warn">No Control Plan has process <b>${name}</b> yet.
+            <button type="button" data-act="fmeaCpMake" data-i="${i}">Create it with ${n} row${n === 1 ? "" : "s"}</button></span>`;
+        else {
+          const have = cpRowCount(ks), where = ks.length > 1 ? `${ks.length} Control Plan sheets` : esc(cpName(ks[0]));
+          note = have === n ? `<span class="cpnote ok">✓ ${where}: ${have} row${have === 1 ? "" : "s"}, the same</span>`
+            : `<span class="cpnote warn">${where}: ${have} row${have === 1 ? "" : "s"}.
+                <button type="button" data-act="fmeaCpSync" data-i="${i}">Make it ${n}</button></span>`;
+        }
+      }
+      return `<div class="row fmearows">
+          <label class="rowcount">Number of rows <input type="number" min="1" max="200" step="1" value="${s.fmea.length}" data-fmearows="${i}" aria-label="Number of PFMEA rows for this process"></label>
+          <label class="check" style="margin:0" title="When ticked, the Control Plan of this process (same process name) gets the same number of rows">
+            <input type="checkbox" data-cplink="${i}"${s.cpLink ? " checked" : ""}> Same number of rows in the Control Plan</label>
+          <label class="check" style="margin:0" title="When ticked, SL cells merged here are merged in the same rows of this process's Control Plan">
+            <input type="checkbox" data-cpsllink="${i}"${slOn(s) ? " checked" : ""}> SL merges in the Control Plan too</label>
+          ${note}
+        </div>`;
+    };
 
     const card = (pt) => {
-      const i = pt.i, s = doc.fmeaProcs[i], sl = PFDGenerator.slNumbers(s.fmea);
+      const i = pt.i, s = doc.fmeaProcs[i], sl = PFDGenerator.slNumbers(s.fmea, mergeList(s, "fmea"));
       const lastRow = pt.rows[pt.rows.length - 1];
       const isLastPart = lastRow === s.fmea.length - 1;
       let head;
@@ -647,16 +1010,20 @@
             ${i > 0 ? `<label class="check" style="margin:0"><input type="checkbox" data-path="fmeaProcs.${i}.fmeaNewPage"${s.fmeaNewPage === true ? " checked" : ""}> Starts a new page</label>` : ""}
             <span class="grow"></span>
             <button class="icon del" type="button" data-act="fmeaProcDel" data-i="${i}">Delete process</button>
-          </div>${hint}${stepHeader(s, i, "fmeaProcs." + i, linkSelect(s, i))}`;
+          </div>${hint}${stepHeader(s, i, "fmeaProcs." + i, linkSelect(s, i))}${fmeaRowsBar(s, i)}`;
       }
       const buttons = `<div class="row" style="margin-top:10px">
           <button class="add" type="button" data-act="fmeaAdd" data-i="${i}" data-j="${lastRow}">+ Add row</button>
           ${isLastPart ? `<button class="add" type="button" data-act="fmeaContinue" data-i="${i}">+ Continue this process on a new page</button>` : ""}
         </div>`;
+      const fm = mergeList(s, "fmea");
+      const mbar = mergeBar("fmea", i, fm, s.fmea.some((r, j) => j > 0 && r.newPage) ? " Cells are not merged over a page break." : "");
       return `<section class="card step${pt.cont ? " cont" : ""}">
         ${head}
-        <div class="tw"><table class="t fmea">${colgroup}
-          <thead><tr>${heads.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead>
+        ${mbar}
+        ${hiddenBar("fmea", heads)}
+        <div class="tw"><table class="t fmea">${colsWithKeys("fmea", colgroup)}
+          <thead><tr>${headRow("fmea", heads)}</tr></thead>
           <tbody>${tableRows(pt, sl)}</tbody></table></div>
         ${buttons}
       </section>`;
@@ -709,7 +1076,18 @@
   const cpCont = (k) => k > 0 && cpKey(doc.controlPlans[k]) !== null && cpKey(doc.controlPlans[k]) === cpKey(doc.controlPlans[k - 1]);
   const cpLabel = (c, k) => { const p = c.procs[0] || {}; return (cpCont(k) ? "↳ continued: " : stepNo(p, k) + " – ") + ((p.desc || "").trim().split("\n")[0].slice(0, 28) || "(no name yet)"); };
 
+  // CP side of "Same number of rows in the Control Plan" (ticked on a PFMEA process)
+  function fmeaLinkNote(k) {
+    const i = doc.fmeaProcs.findIndex((s) => (s.cpLink || (slOn(s) && hasSlMerge(s))) && cpSheetsOf(s).includes(k));
+    if (i < 0) return "";
+    const s = doc.fmeaProcs[i], what = [];
+    if (s.cpLink) what.push(`changing its row count (${s.fmea.length} row${s.fmea.length === 1 ? "" : "s"}) changes this one too`);
+    if (slOn(s) && hasSlMerge(s)) what.push("its merged SL cells are merged here too");
+    return `<span class="cpnote">Linked to PFMEA process <b>${esc(stepNo(s, i))}</b>: ${what.join("; ")}.</span>`;
+  }
+
   function viewCP() {
+    syncAllSl();
     if (cpIndex >= doc.controlPlans.length) cpIndex = 0;
     const k = cpIndex, cp = doc.controlPlans[k], P = "controlPlans." + k;
     const pick = doc.controlPlans.map((c, i) =>
@@ -722,29 +1100,39 @@
         <input type="text" data-path="${P}.stageList.${n}.label" value="${esc(st.label)}" placeholder="Stage name">
         <button class="icon del" type="button" data-act="stageDel" data-n="${n}" title="Remove this stage">×</button>
       </div>`).join("") + `<button class="add" type="button" data-act="stageAdd">+ Add stage</button>`;
-    const heads = ["SL #", "Product characteristics", "Spl. char. class", "Product / process specification / tolerance",
-      "Methods – evaluation / measurement technique", "Least count", "Sample size", "Sample freq.", "Poka-yoke (mistake proofing)", ""];
+    const heads = ["SL", "Product characteristics", "Spl. char. class", "Product / process specification / tolerance",
+      "Methods – evaluation / measurement technique", "Least count", "Sample size", "Sample freq.", "Poka-yoke (mistake proofing)", "Control method", "Responsibility", ""];
     const sections = cp.procs.map((d, i) => {
       const p = `${P}.procs.${i}`;
+      const merges = cpMergeList(d);
+      const slNo = PFDGenerator.slNumbers(d.rows.map(() => ({})), merges);   // merged SL cells (from the PFMEA) count once
+      const slFromFmea = merges.some((m) => m.f === "sl");
       const rows = d.rows.map((r, j) => `<tr>
-        <td class="sl">${j + 1}</td><td>${cellArea(`${p}.rows.${j}.productChar`)}</td><td>${cellArea(`${p}.rows.${j}.cls`)}</td>
-        <td>${cellArea(`${p}.rows.${j}.spec`)}</td><td>${cellArea(`${p}.rows.${j}.method`)}</td><td>${cellArea(`${p}.rows.${j}.lc`)}</td>
-        <td>${cellArea(`${p}.rows.${j}.size`)}</td><td>${cellArea(`${p}.rows.${j}.freq`)}</td>
-        <td>${cellArea(`${p}.rows.${j}.poka`)}</td>
+        ${mergedTd(merges, "sl", j, slNo[j], "sl")}
+        <td data-col="productChar">${cellArea(`${p}.rows.${j}.productChar`)}</td><td data-col="cls">${cellArea(`${p}.rows.${j}.cls`)}</td>
+        <td data-col="spec">${cellArea(`${p}.rows.${j}.spec`)}</td><td data-col="method">${cellArea(`${p}.rows.${j}.method`)}</td>${CP_MERGE.map((c) => mergedTd(merges, c[0], j, cellArea(`${p}.rows.${j}.${c[0]}`), "", ["cp", i])).join("")}
         <td class="acts">${rowActs("cpRowAdd", "cpRowDel", `data-i="${i}" data-j="${j}"`)}</td></tr>`).join("");
+      const mergebar = mergeBar("cp", i, merges.filter((m) => m.f !== "sl"),
+        slFromFmea ? " The merged SL cells come from the PFMEA (SL merges in the Control Plan too)." : "");
       return `<section class="card step" id="cpstep-${d.id}">
         <h3 style="margin-bottom:10px">Process of ${cpName(k)}</h3>
         ${stepHeader(d, k, p, `<label class="f grow">Machine, device, jig, tools<textarea data-path="${p}.machine" rows="1">${esc(d.machine)}</textarea></label>`)}
-        <p class="hint" style="margin:4px 0 8px">These three boxes apply to <b>all rows of this process</b> — in the Control Plan they are
-          one merged cell next to the rows (Control method, Resp, Reaction plan). Sample size and frequency are typed
-          <b>in each row</b> below; merge them in Excel where needed.</p>
+        <p class="hint" style="margin:4px 0 8px">The reaction plan applies to <b>all rows of this process</b> — in the Control Plan it is
+          one merged cell next to the rows. Least count, sample size, frequency, poka-yoke, control method and responsibility
+          are typed <b>in each row</b> below; to make one cell over several rows, use <b>Merge cells</b> above the table.</p>
         <div class="grid">
-          ${field("Control method", p + ".control", { area: true })}
-          ${field("Responsibility", p + ".resp", { area: true })}
           ${field("Reaction plan", p + ".reaction", { area: true })}
         </div>
-        <div class="tw"><table class="t cpt"><colgroup><col><col><col style="width:90px"><col><col><col style="width:100px"><col style="width:110px"><col style="width:110px"><col><col></colgroup>
-          <thead><tr>${heads.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>
+        <div class="row" style="margin-top:12px">
+          <label class="rowcount">Number of rows <input type="number" min="1" max="200" step="1" value="${d.rows.length}" data-rowcount="${i}" aria-label="Number of rows for this process"></label>
+          <span class="muted">Type how many rows this process needs (or use the arrows): the rows are added or removed straight away.</span>
+          ${fmeaLinkNote(k)}
+          ${doc.fmeaProcs.some((s) => cpSheetsOf(s).includes(k)) ? `<button type="button" data-act="cpFromFmea" title="Fill the empty Product characteristics and specification boxes from the PFMEA's Process function / Requirement">Fill from PFMEA</button>` : ""}
+        </div>
+        ${mergebar}
+        ${hiddenBar("cp", heads)}
+        <div class="tw"><table class="t cpt">${colsWithKeys("cp", `<colgroup><col><col><col style="width:90px"><col><col><col style="width:100px"><col style="width:110px"><col style="width:110px"><col><col style="width:150px"><col style="width:140px"><col></colgroup>`)}
+          <thead><tr>${headRow("cp", heads)}</tr></thead><tbody>${rows}</tbody></table></div>
         <div class="row" style="margin-top:10px"><button class="add" type="button" data-act="cpRowAdd" data-i="${i}" data-j="${d.rows.length - 1}">+ Add row</button></div>
       </section>`;
     }).join("");
@@ -843,13 +1231,95 @@
 
   const VIEWS = { details: viewDetails, pfd: viewPFD, pfmea: viewPFMEA, cp: viewCP, file: viewFile };
 
+  // ------------------------------------------------------------ symbol bar
+  // GD&T and common drawing symbols, typed at the cursor of the box being worked in (PFD, PFMEA, Control Plan).
+  const GDT_SYMBOLS = [
+    ["⏤", "Straightness"], ["⏥", "Flatness"], ["○", "Circularity (roundness)"], ["⌭", "Cylindricity"],
+    ["⌒", "Profile of a line"], ["⌓", "Profile of a surface"], ["∠", "Angularity"], ["⟂", "Perpendicularity"],
+    ["∥", "Parallelism"], ["⌖", "Position"], ["◎", "Concentricity / coaxiality"], ["⌯", "Symmetry"],
+    ["↗", "Circular runout"], ["⌰", "Total runout"],
+    ["Ⓜ", "Maximum material condition (MMC)"], ["Ⓛ", "Least material condition (LMC)"], ["Ⓟ", "Projected tolerance zone"],
+    ["Ⓕ", "Free state"], ["Ⓣ", "Tangent plane"],
+  ];
+  const COMMON_SYMBOLS = [
+    ["⌀", "Diameter"], ["±", "Plus or minus"], ["⌴", "Counterbore"], ["~", "Tilde"], ["°", "Degree"],
+    ["✓", "Tick"], ["↧", "Depth"], ["√", "Surface roughness"],
+  ];
+  const SYM_TABS = ["pfd", "pfmea", "cp"];
+  const symBtn = ([ch, name], label) =>
+    `<button type="button" class="sy" data-sym="${esc(ch)}" title="${esc(name)} ${esc(ch)}" aria-label="${esc(name)}">${esc(ch)}${label ? `<small>${esc(name)}</small>` : ""}</button>`;
+  $("symGdt").insertAdjacentHTML("beforeend", GDT_SYMBOLS.map((x) => symBtn(x, false)).join(""));
+  $("symCommon").insertAdjacentHTML("beforeend", COMMON_SYMBOLS.map((x) => symBtn(x, true)).join(""));
+  // The last box typed in: a symbol goes there even if the click moved the focus.
+  const typable = (el) => el && el.isConnected && el.dataset && el.dataset.path && !el.dataset.rating && !el.readOnly &&
+    (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && el.type === "text"));
+  let lastBox = null;
+  document.addEventListener("focusin", (e) => { if (typable(e.target)) lastBox = e.target; });
+  // Keep the cursor in the box: the symbol buttons never take the focus.
+  $("symbar").addEventListener("mousedown", (e) => { if (e.target.closest("[data-sym]")) e.preventDefault(); });
+  $("symbar").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-sym]");
+    if (!b) return;
+    const el = typable(document.activeElement) ? document.activeElement : typable(lastBox) ? lastBox : null;
+    if (!el) { status("Click in the box you are typing in first, then on the symbol.", "err"); return; }
+    const ch = b.dataset.sym;
+    const start = el.selectionStart != null ? el.selectionStart : el.value.length;
+    const end = el.selectionEnd != null ? el.selectionEnd : start;
+    el.focus();
+    el.setRangeText(ch, start, end, "end");
+    el.dispatchEvent(new Event("input", { bubbles: true }));   // saved like typing
+    if (el.tagName === "TEXTAREA") grow(el);
+  });
+  // Frozen headings: a table whose top has gone under the sticky page header gets its heading row moved down by
+  // that much (to at most its last row), so the column names stay in view while its rows scroll by.
+  function floatHeads() {
+    const hdr = document.querySelector("header"), top = hdr ? hdr.getBoundingClientRect().bottom : 0;
+    document.querySelectorAll("#view table.t").forEach((t) => {
+      const head = t.tHead;
+      if (!head) return;
+      // frozen left columns: the description starts where the SL column ends (0 if SL is hidden)
+      const sl = head.querySelector('th[data-col="sl"]');
+      const l1 = sl && getComputedStyle(sl).display !== "none" ? sl.offsetWidth : 0;
+      if (t.style.getPropertyValue("--l1") !== l1 + "px") t.style.setProperty("--l1", l1 + "px");
+      const r = t.getBoundingClientRect(), hh = head.offsetHeight;
+      const off = Math.round(Math.min(Math.max(0, top - r.top), Math.max(0, r.height - hh - 30)));
+      if (String(off) === t.dataset.float) return;
+      t.dataset.float = off;
+      t.classList.toggle("floating", off > 0);
+      // the whole heading row moves as one piece (moving each cell separately lets Chrome draw a scrolled cell over a frozen one)
+      const tr = head.rows[0];
+      if (tr) { tr.style.transform = off ? `translateY(${off}px)` : ""; tr.style.position = off ? "relative" : ""; tr.style.zIndex = off ? "5" : ""; }
+    });
+  }
+  let floatQueued = false;
+  const queueFloat = () => { if (!floatQueued) { floatQueued = true; requestAnimationFrame(() => { floatQueued = false; floatHeads(); }); } };
+  window.addEventListener("scroll", queueFloat, { passive: true });
+  window.addEventListener("resize", queueFloat);
+  if (window.ResizeObserver) new ResizeObserver(queueFloat).observe(document.querySelector("header"));
+
+  function showSymbols() {
+    const on = SYM_TABS.includes(tab);
+    $("symToggle").hidden = !on;
+    $("symbar").hidden = !on || !!prefs.symbolsHidden;
+    $("symToggle").textContent = prefs.symbolsHidden ? "Symbols ▾" : "Symbols ▴";
+    $("symToggle").setAttribute("aria-expanded", String(!prefs.symbolsHidden));
+  }
+  $("symToggle").addEventListener("click", () => {
+    prefs.symbolsHidden = !prefs.symbolsHidden;
+    savePrefs();
+    showSymbols();
+  });
+
   function render(keepScroll = true) {
     const y = window.scrollY;
+    showSymbols();
+    applyHidden();
     $("view").innerHTML = VIEWS[tab]();
     document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
     document.querySelectorAll("#view textarea").forEach(grow);
     if (tab === "file") { wireUpload(); refreshList(false); }
     if (keepScroll) window.scrollTo(0, y);
+    queueFloat();
   }
   function grow(t) {
     t.style.height = "auto";
@@ -868,19 +1338,14 @@
       return;
     }
     if (path === "header.enactmentDate") syncEffDate(doc.header.enactmentDate, el.value);
+    const fnAt = /^fmeaProcs\.(\d+)\.fmea\.(\d+)\.fn$/.exec(path), fnWas = fnAt ? getPath(path) : null;
     setPath(path, el.value);
+    if (fnAt) fnToCp(+fnAt[1], +fnAt[2], fnWas, el.value);
     if (el.tagName === "TEXTAREA") grow(el);
     if (syncName(path, el)) return;
     if (el.dataset.rating) {
       el.classList.toggle("bad", badRating(el.value));
-      const rowPath = path.slice(0, path.lastIndexOf("."));
-      document.querySelectorAll(`[data-rpn^="${rowPath}|"]`).forEach((td) => {
-        const [p, a, b, c] = td.dataset.rpn.split("|");
-        const row = getPath(p) || {};
-        const v = rpn(row[a], row[b], row[c]);
-        td.textContent = v;
-        td.classList.toggle("hi", v >= 100);
-      });
+      refreshRpn(path);
     }
     save();
   }
@@ -954,20 +1419,16 @@
     const selfPath = rows[at].p;
     fields.forEach((f) => {
       if (filled(self[f]) || !filled(src.r[f])) return;
-      self[f] = src.r[f];
       const box = document.querySelector(`[data-path="${selfPath}.${f}"]`);
+      if (!box) return;   // inside a merged cell (only its first row has a box)
+      self[f] = src.r[f];
       if (box) {
         box.value = src.r[f];
         if (box.tagName === "TEXTAREA") grow(box);
         if (box.dataset.rating) box.classList.toggle("bad", badRating(box.value));
       }
     });
-    document.querySelectorAll(`[data-rpn^="${selfPath}|"]`).forEach((td) => {
-      const [, a, b, c] = td.dataset.rpn.split("|");
-      const v = rpn(self[a], self[b], self[c]);
-      td.textContent = v;
-      td.classList.toggle("hi", v >= 100);
-    });
+    refreshRpn(selfPath);
     save();
   }
   document.addEventListener("input", onEdit);
@@ -1029,29 +1490,66 @@
         !confirm(`Delete process ${stepNo(p, i)} and its rows from the PFMEA? (The Process Flow and Control Plan are not changed.)`)) return false;
       doc.fmeaProcs.splice(i, 1);
     },
-    fmeaAdd(d) { doc.fmeaProcs[+d.i].fmea.splice(+d.j + 1, 0, {}); },
+    fmeaAdd(d) {
+      const s = doc.fmeaProcs[+d.i];
+      mergesRowAdded(s, +d.j);
+      s.fmea.splice(+d.j + 1, 0, {});
+      clearSel(+d.i, "fmea");
+      followCp(+d.i);
+    },
     fmeaDel(d) {
       const rows = doc.fmeaProcs[+d.i].fmea, j = +d.j;
       if (hasText(Object.assign({}, rows[j], { newPage: "" })) && !confirm("Delete this PFMEA row?")) return false;
       // keep the page break when the first row of a continued part is deleted
       if (rows[j].newPage && rows[j + 1] && !rows[j + 1].newPage) rows[j + 1].newPage = true;
+      if (rows.length > 1) mergesRowDeleted(doc.fmeaProcs[+d.i], j, "fmea");
       rows.splice(j, 1);
       if (!rows.length) rows.push({});
       delete rows[0].newPage;
+      clipMerges(doc.fmeaProcs[+d.i], "fmea");
+      clearSel(+d.i, "fmea");
+      followCp(+d.i);
     },
     fmeaContinue(d) {
       doc.fmeaProcs[+d.i].fmea.push({ newPage: true });
+      followCp(+d.i);
       return () => { const c = [...document.querySelectorAll("#view .step.cont")].pop(); if (c) c.scrollIntoView({ block: "center" }); };
     },
-    fmeaSplit(d) { doc.fmeaProcs[+d.i].fmea[+d.j].newPage = true; },
+    fmeaSplit(d) {
+      const s = doc.fmeaProcs[+d.i];
+      s.fmea[+d.j].newPage = true;
+      mergesSplitAt(s, +d.j);
+      followCp(+d.i);
+    },
     fmeaJoin(d) { delete doc.fmeaProcs[+d.i].fmea[+d.j].newPage; },
     // A nameless process whose SL does not start at 1: move its rows into the process before, on a new page.
     fmeaProcJoin(d) {
       const i = +d.i, p = doc.fmeaProcs[i], prev = doc.fmeaProcs[i - 1];
       const rows = p.fmea.map((r) => Object.assign({}, r));
       rows[0].newPage = true;
+      const off = prev.fmea.length;
+      if (p.merges && p.merges.length) prev.merges = (prev.merges || []).concat(p.merges.map((m) => ({ f: m.f, a: m.a + off, b: m.b + off })));
       prev.fmea.push(...rows);
       doc.fmeaProcs.splice(i, 1);
+      followCp(i - 1);
+    },
+    // linked to the Control Plan: give it the same number of rows / create it
+    fmeaCpSync(d) {
+      if (!cpRowsLikeFmea(+d.i)) return false;
+      cpSlLikeFmea(+d.i);
+      status("The Control Plan now has the same number of rows as the PFMEA process.", "ok");
+    },
+    fmeaCpMake(d) {
+      const i = +d.i, s = doc.fmeaProcs[i];
+      const st = s.stepId ? doc.steps.find((x) => x.id === s.stepId) : null;
+      // an untouched first Control Plan is used rather than adding one after it
+      const blank = doc.controlPlans.length === 1 && !hasText(Object.assign({}, doc.controlPlans[0].procs[0], { id: "" }));
+      const c = blank ? doc.controlPlans[0] : cpLike(doc.controlPlans[doc.controlPlans.length - 1], doc.header);
+      Object.assign(c.procs[0], { no: s.no || "", desc: s.desc || "", machine: (st && st.machine) || c.procs[0].machine || "" });
+      c.procs[0].rows = s.fmea.map(() => ({}));
+      if (!blank) doc.controlPlans.push(c);
+      cpSlLikeFmea(i);
+      status(`Control Plan for process ${stepNo(s, i)} created with ${s.fmea.length} row${s.fmea.length === 1 ? "" : "s"} (${cpName(doc.controlPlans.indexOf(c))}).`, "ok");
     },
     // Fill empty process numbers / names (and machines) from the Process Flow; adds processes if there are fewer.
     copyNames(d) {
@@ -1082,7 +1580,13 @@
       doc.revisions.splice(+d.j, 1);
       if (!doc.revisions.length) doc.revisions.push({});
     },
-    cpPick(d) { cpIndex = +d.k; },
+    cpPick(d) { cpIndex = +d.k; cpSel.clear(); },
+    cpFromFmea() {
+      const n = cpFillFromFmea(cpIndex);
+      if (n < 0) { alert("No PFMEA process has the same process name as this Control Plan."); return false; }
+      status(n ? `Filled ${n} row${n === 1 ? "" : "s"} from the PFMEA (boxes that already had text were kept).` : "Nothing to fill: the boxes already have text or the PFMEA rows are empty.", n ? "ok" : "err");
+      if (!n) return false;
+    },
     stageAdd() { doc.controlPlans[cpIndex].stageList.push({ label: "", on: false }); },
     stageDel(d) {
       const list = doc.controlPlans[cpIndex].stageList;
@@ -1090,11 +1594,11 @@
       list.splice(+d.n, 1);
     },
     // The process of the Control Plan shown carried on on a new sheet: same number, name, machine and
-    // the four merged boxes, new empty rows. In Excel it has no title block (only the column headings).
+    // the reaction plan, new empty rows. In Excel it has no title block (only the column headings).
     cpContinue(d) {
       const k = +d.k, cur = doc.controlPlans[k], c = cpLike(cur, doc.header), p = cur.procs[0];
       if (!(p.desc || "").trim()) { alert("Type the process name first: a sheet carries on the process with the same number and name."); return false; }
-      ["no", "desc", "machine", "control", "resp", "reaction"].forEach((f) => (c.procs[0][f] = p[f]));
+      ["no", "desc", "machine", "reaction"].forEach((f) => (c.procs[0][f] = p[f]));
       c.amendments = JSON.parse(JSON.stringify(cur.amendments));
       doc.controlPlans.splice(k + 1, 0, c);
       cpIndex = k + 1;
@@ -1118,13 +1622,96 @@
       doc.controlPlans.splice(+d.k, 1);
       cpIndex = 0;
     },
-    cpRowAdd(d) { doc.controlPlans[cpIndex].procs[+d.i].rows.splice(+d.j + 1, 0, {}); },
+    cpRowAdd(d) {
+      const proc = doc.controlPlans[cpIndex].procs[+d.i];
+      mergesRowAdded(proc, +d.j);
+      proc.rows.splice(+d.j + 1, 0, {});
+      clearSel(+d.i);
+    },
     cpRowDel(d) {
-      const rows = doc.controlPlans[cpIndex].procs[+d.i].rows, j = +d.j;
+      const proc = doc.controlPlans[cpIndex].procs[+d.i], rows = proc.rows, j = +d.j;
       if (hasText(rows[j]) && !confirm("Delete this Control Plan row?")) return false;
+      if (rows.length > 1) mergesRowDeleted(proc, j);
       rows.splice(j, 1);
       if (!rows.length) rows.push({});
+      clipMerges(proc);
+      clearSel(+d.i);
     },
+    // Merge per column: the selected cells of a column (from the first to the last selected), or all rows of
+    // one column. PFMEA: never over a page break (a whole column is merged page by page).
+    rowsMerge(d) {
+      const kind = d.kind || "cp", M = MERGE[kind], i = +d.i, proc = M.proc(i), rows = M.rows(proc);
+      const label = (f) => (M.cols.find((c) => c[0] === f) || [f, f])[1];
+      const breaks = rows.map((r, j) => j > 0 && !!r.newPage);
+      const spans = [];   // {f, a, b}
+      let single = [];
+      if (d.mode === "col") {
+        const f = colPick[kind];
+        let a = 0;
+        rows.forEach((r, j) => { if (j > 0 && breaks[j]) { if (j - 1 > a) spans.push({ f, a, b: j - 1 }); a = j; } });
+        if (rows.length - 1 > a) spans.push({ f, a, b: rows.length - 1 });
+        if (!spans.length) { alert("This process has only one row" + (breaks.some(Boolean) ? " on each page" : "") + ": add rows first."); return false; }
+      } else {
+        const sel = selCells(i, kind);
+        Object.entries(sel).forEach(([f, js]) => {
+          const a = Math.min(...js), b = Math.max(...js);
+          if (b > a) spans.push({ f, a, b }); else single.push(label(f));
+        });
+        if (!spans.length) { alert("Select at least two cells in the same column (the small box ☐ in the top corner of a cell), then press Merge selected cells."); return false; }
+        const over = spans.filter((x) => breaks.slice(x.a + 1, x.b + 1).some(Boolean));
+        if (over.length) { alert(`The cells selected in ${over.map((x) => label(x.f)).join(", ")} are on different pages: cells cannot be merged over a page break.`); return false; }
+      }
+      let merges = mergeList(proc, kind);
+      const plans = spans.map(({ f, a, b }) => {
+        let lo = a, hi = b;   // a merge already overlapping in the column is joined into the new one
+        merges.forEach((m) => { if (m.f === f && m.a <= hi && m.b >= lo) { lo = Math.min(lo, m.a); hi = Math.max(hi, m.b); } });
+        const vals = [];
+        for (let j = lo; j <= hi; j++) { const v = String(rows[j][f] == null ? "" : rows[j][f]).trim(); if (v && !vals.includes(v)) vals.push(v); }
+        return { f, lo, hi, vals };
+      });
+      const clash = [...new Set(plans.filter((x) => x.vals.length > 1).map((x) => label(x.f)))];
+      if (clash.length && !confirm(`The cells being merged have different entries in: ${clash.join(", ")}.\n`
+        + "The merged cell keeps the first entry; the others are deleted. Continue?")) return false;
+      plans.forEach(({ f, lo, hi, vals }) => {
+        merges = merges.filter((m) => !(m.f === f && m.a <= hi && m.b >= lo));
+        merges.push({ f, a: lo, b: hi });
+        if (f === "rpn" || f === "rpn2") return;   // calculated: nothing stored
+        for (let j = lo; j <= hi; j++) delete rows[j][f];
+        if (vals.length) rows[lo][f] = vals[0];
+      });
+      proc.merges = merges;
+      clearSel(i, kind);
+      if (kind === "fmea") followCp(i);
+      status(plans.map((x) => `${label(x.f)}: rows ${x.lo + 1}–${x.hi + 1}`).join(" · ") + " merged."
+        + (single.length ? ` (Only one cell was selected in ${single.join(", ")}: not merged.)` : ""), "ok");
+    },
+    rowsUnmerge(d) {
+      const kind = d.kind || "cp", i = +d.i, proc = MERGE[kind].proc(i);
+      const all = mergeList(proc, kind);
+      const mine = (m) => MERGE[kind].cols.some((c) => c[0] === m.f);   // (CP: SL merges come from the PFMEA)
+      let drop;
+      if (d.mode === "all") drop = (m) => mine(m);
+      else if (d.mode === "col") drop = (m) => m.f === colPick[kind];
+      else {
+        const sel = selCells(i, kind);
+        if (!Object.keys(sel).length) { alert("Select a merged cell first (the small box ☐ in its top corner)."); return false; }
+        drop = (m) => (sel[m.f] || []).some((j) => j >= m.a && j <= m.b);
+      }
+      const keep = all.filter((m) => !drop(m));
+      if (keep.length === all.length) { status("Nothing merged there.", "err"); return false; }
+      proc.merges = keep;
+      clearSel(i, kind);
+      if (kind === "fmea") followCp(i);
+      status(`${all.length - keep.length} merged cell${all.length - keep.length === 1 ? "" : "s"} unmerged; the entry stays in the first row.`, "ok");
+    },
+    showAllCols(d) {
+      prefs.hideCols = Object.assign({}, prefs.hideCols, { [d.kind]: [] });
+      savePrefs();
+      applyHidden();
+      render();
+      return false;   // nothing in the document changed
+    },
+    selClear(d) { clearSel(+d.i, d.kind || "cp"); render(); return false; },   // nothing saved
     amAdd(d) { doc.controlPlans[cpIndex].amendments.splice(+d.j + 1, 0, {}); },
     amDel(d) {
       const a = doc.controlPlans[cpIndex].amendments, j = +d.j;
@@ -1194,6 +1781,124 @@
     save();
     render();
     if (typeof after === "function") after();
+  });
+
+  // Control Plan: "Number of rows" makes the process have exactly that many rows at once.
+  // Rows taken away come off the end; if any of them has entries, that is asked first.
+  document.addEventListener("change", (e) => {
+    const el = e.target;
+    if (!el.dataset || el.dataset.rowcount == null) return;
+    const rows = doc.controlPlans[cpIndex].procs[+el.dataset.rowcount].rows;
+    let n = Math.round(+el.value);
+    if (!Number.isFinite(n) || n < 1) n = 1;
+    if (n > 200) n = 200;
+    if (n === rows.length) { el.value = n; return; }
+    if (n < rows.length) {
+      const full = rows.slice(n).filter(hasText).length;
+      if (full && !confirm(`Rows ${n + 1} to ${rows.length} are taken away; ${full} of them ${full === 1 ? "has" : "have"} entries that will be deleted. Continue?`)) {
+        el.value = rows.length;
+        return;
+      }
+      rows.splice(n);
+      clipMerges(doc.controlPlans[cpIndex].procs[+el.dataset.rowcount]);
+    } else {
+      while (rows.length < n) rows.push({});
+    }
+    clearSel(+el.dataset.rowcount);
+    save();
+    render();
+    const again = document.querySelector(`[data-rowcount="${el.dataset.rowcount}"]`);
+    if (again) again.focus();
+    status(`This process now has ${n} row${n === 1 ? "" : "s"}.`, "ok");
+  });
+
+  // Control Plan merge tools: ticking rows / columns (no redraw needed)
+  document.addEventListener("change", (e) => {
+    const el = e.target;
+    if (!el.dataset) return;
+    if (el.dataset.hidecol != null) {
+      const kind = el.dataset.kind, set = new Set(hiddenCols(kind));
+      if (el.checked) set.delete(el.dataset.hidecol); else set.add(el.dataset.hidecol);
+      prefs.hideCols = Object.assign({}, prefs.hideCols, { [kind]: COL_KEYS[kind].filter((k) => set.has(k)) });
+      savePrefs();
+      applyHidden();
+      render();
+      return;
+    }
+    if (el.dataset.mcell != null) {
+      const key = selKey(el.dataset.mcell, el.dataset.i) + el.dataset.f + "." + el.dataset.j;
+      if (el.checked) cpSel.add(key); else cpSel.delete(key);
+      el.closest("td").classList.toggle("picked", el.checked);
+    } else if (el.dataset.colpick != null) {
+      colPick[el.dataset.colpick] = el.value;
+      document.querySelectorAll(`[data-colpick="${el.dataset.colpick}"]`).forEach((x) => (x.value = el.value));
+    }
+  });
+
+  // Clicking a mergeable cell outside its text box ticks / unticks the cell for Merge
+  document.addEventListener("click", (e) => {
+    const td = e.target.closest && e.target.closest("td.mc");
+    if (!td || e.target.closest("textarea, input, select, button, a, label")) return;
+    const box = td.querySelector(":scope > input.cellpick");
+    if (!box) return;
+    box.checked = !box.checked;
+    box.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+
+  // PFMEA: "Number of rows" of a process (all its pages; rows come off / go on at the end) and the
+  // optional "Same number of rows in the Control Plan" link.
+  document.addEventListener("change", (e) => {
+    const el = e.target;
+    if (!el.dataset || (el.dataset.fmearows == null && el.dataset.cplink == null && el.dataset.cpsllink == null)) return;
+    const i = +(el.dataset.fmearows != null ? el.dataset.fmearows : el.dataset.cplink != null ? el.dataset.cplink : el.dataset.cpsllink), s = doc.fmeaProcs[i];
+    if (!s) return;
+    let msg;
+    if (el.dataset.cpsllink != null) {
+      s.cpSlLink = el.checked;
+      if (el.checked) {
+        cpSlLikeFmea(i);
+        msg = cpSheetsOf(s).length ? "The SL cells merged in this PFMEA process are now merged in its Control Plan too."
+          : "No Control Plan has this process yet — use Create it, or give a Control Plan the same process name.";
+      } else {
+        cpSheetsOf(s).forEach((k) => {   // the SL cells merged from here are unmerged in the Control Plan
+          const p = doc.controlPlans[k].procs[0];
+          if (p.merges) { p.merges = p.merges.filter((m) => m.f !== "sl"); if (!p.merges.length) delete p.merges; }
+        });
+        msg = "SL merges are no longer copied to the Control Plan; its SL cells are unmerged.";
+      }
+    } else if (el.dataset.cplink != null) {
+      s.cpLink = el.checked;
+      if (!s.cpLink) msg = "The Control Plan is no longer changed with this PFMEA process.";
+      else if (!cpSheetsOf(s).length) msg = "No Control Plan has this process yet — use Create it, or give a Control Plan the same process name.";
+      else msg = cpRowsLikeFmea(i) ? "The Control Plan now has the same number of rows." : "Linked to the Control Plan.";
+      if (s.cpLink) cpSlLikeFmea(i);
+    } else {
+      const rows = s.fmea;
+      let n = Math.round(+el.value);
+      if (!Number.isFinite(n) || n < 1) n = 1;
+      if (n > 200) n = 200;
+      if (n === rows.length) { el.value = n; return; }
+      if (n < rows.length) {
+        const full = rows.slice(n).filter((r) => hasText(Object.assign({}, r, { newPage: "" }))).length;
+        if (full && !confirm(`PFMEA rows ${n + 1} to ${rows.length} are taken away; ${full} of them ${full === 1 ? "has" : "have"} entries that will be deleted. Continue?`)) {
+          el.value = rows.length;
+          return;
+        }
+        rows.splice(n);
+        delete rows[0].newPage;
+        clipMerges(s, "fmea");
+      } else {
+        while (rows.length < n) rows.push({});
+      }
+      msg = `This PFMEA process now has ${n} row${n === 1 ? "" : "s"}.`;
+      if (s.cpLink && cpRowsLikeFmea(i)) msg += " Its Control Plan too.";
+      cpSlLikeFmea(i);
+    }
+    save();
+    render();
+    const again = document.querySelector(el.dataset.cplink != null ? `[data-cplink="${i}"]` : el.dataset.cpsllink != null ? `[data-cpsllink="${i}"]` : `[data-fmearows="${i}"]`);
+    if (again) again.focus();
+    status(msg, "ok");
   });
 
   document.addEventListener("change", (e) => {
@@ -1480,13 +2185,14 @@
   }
   // The document as one web page: each sheet (PFD, PFMEA, Control Plans) is chosen from a list.
   const htmlBlob = (d, name, savedAt) => {
+    syncAllSl(d);
     const h = d.header || {};
     return new Blob([PFDGenerator.buildHtml({ doc: d, title: name, savedAt,
       subtitle: [h.customer, h.partName, h.microtechPartNo].map((v) => String(v || "").trim()).filter(Boolean).join(" · ") })], { type: "text/html" });
   };
-  const xlsxBlob = (d = doc) => new Blob([PFDGenerator.buildWorkbook({ doc: d, protect: !!(d.header && d.header.lockExcel) }).bytes], {
+  const xlsxBlob = (d = doc) => (syncAllSl(d), new Blob([PFDGenerator.buildWorkbook({ doc: d, protect: !(d.header && d.header.lockExcel === false) }).bytes], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  });
+  }));
 
   $("dlExcel").addEventListener("click", () => {
     if (!checkRatings()) return;
