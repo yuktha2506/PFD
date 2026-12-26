@@ -1,3 +1,36 @@
+"""
+Local web server for the PFD / PFMEA / Control Plan generator.
+
+    python server.py            -> http://localhost:8090
+    python server.py 8100       -> another port
+
+Serves the website and turns an uploaded, edited workbook into a customer PDF
+with Excel on this PC (export_pdf.ps1). Needs Windows with Microsoft Excel.
+Other PCs on the network can use http://<this-PC's-IP>:8090.
+Uses standard Python; pymupdf (already installed here) joins the per-sheet PDFs.
+
+Running under IIS: the PDF is made by desktop Excel on the PC that runs this file, so
+  - Microsoft Excel (desktop, activated) must be installed on that PC;
+  - the account that runs this file must be able to start Excel. Best: run "python server.py" as a
+    normal Windows user who has opened Excel once (e.g. a scheduled task "At log on" of that user),
+    and let IIS forward the site to it (URL Rewrite + Application Request Routing, rewrite to
+    http://127.0.0.1:8090/{R:1}). If IIS starts Python itself (HttpPlatformHandler / FastCGI), set the
+    application pool's Identity to that user and "Load User Profile" to True.
+
+Saved projects (the "Project file" tab) are kept as JSON files in the "projects" folder next to
+this file, so everyone using the site sees the same list:
+    GET    /api/projects        -> [{"id", "name", "savedAt", "customer", "partName", ...}]
+    GET    /api/projects/<id>   -> {"id", "name", "savedAt", "doc"}
+    POST   /api/projects        -> body {"name", "doc"} (+ "id" and "baseSavedAt" to save over one);
+                                   409 when someone else saved it after baseSavedAt (unless "force")
+    DELETE /api/projects/<id>
+Back up the "projects" folder to keep them safe.
+
+POST /api/pdf with the workbook as the body (header X-File-Name) returns the PDF. With the
+header "X-Split: 1" it returns JSON instead: {"name", "pdf"} for the whole document plus
+"parts": one PDF each for the PFD, the PFMEA and the Control Plan (all its sheets), as
+{"name", "pdf"} with the PDF in base64.
+"""
 import base64
 import json
 import os
