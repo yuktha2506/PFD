@@ -1952,7 +1952,6 @@ ${sheets.map((s, k) => `<section class="sheet" data-w="${s.W}" data-h="${s.H}" a
     return out;
   }
 
-  // the workbook's sheets in order: {name, cells: Map("r,c" -> text), merges, shapes, maxRow, maxCol}
   async function readXlsx(buf) {
     const files = await unzip(buf), dec = new TextDecoder();
     const txt = (name) => (files[name] ? dec.decode(files[name]) : "");
