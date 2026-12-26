@@ -1,12 +1,3 @@
-/*
- * PFD / PFMEA / Control Plan Excel generator.
- *
- * buildWorkbook(cfg) returns the bytes of an .xlsx file whose fixed parts
- * (logo, titles, document numbers, labels, column headers, symbol legend,
- * borders, column widths, print setup) come from template-data.js, which is
- * extracted from "FORMAT PFD,FMEA,CP.xlsx". The input areas of the format are
- * filled from the data entered on the website (cfg.doc).
- */
 (function (root) {
   "use strict";
 
@@ -1865,6 +1856,516 @@ ${sheets.map((s, k) => `<section class="sheet" data-w="${s.W}" data-h="${s.H}" a
 `;
   }
 
-  root.PFDGenerator = { buildWorkbook, buildHtml, blankDoc, slNumbers, SYMBOL_COLS, DEFAULTS };
+  // ------------------------------------------------------------ import an Excel file
+  // Reads an .xlsx / .xlsm (the user's existing PFD, PFMEA and Control Plan sheets, in this format or a
+  // similar one) and returns what the website can use:
+  //   { header: {...}, steps: [...] | null, fmeaProcs: [...] | null, cps: [{cp: {...}, procs: [...]}] | null,
+  //     report: [{sheet, section, row, columns: [{col, label, field}], missing: [field], counts}], skipped: [sheet] }
+  // Each sheet's heading row is found by its column names; columns whose names are not recognised are left
+  // out (the website's columns that are not in the file stay empty). Processes are the merged process
+  // number / name cells; other merged cells become the website's merged cells. Process Flow symbols are
+  // read from the shapes' columns (F storage ... M rejection, as in the format).
+
+  const IMPORT_FIELDS = {
+    pfd: [
+      ["no", (n) => /\b(process step|step no|op no|operation no|process no)\b|^step$|^s ?no$|^sl ?no$/.test(n)],
+      ["desc", (n) => /process desc|operation|description|^process$/.test(n)],
+      ["machine", (n) => /machine|facility|equipment/.test(n)],
+      ["variation", (n) => /variation|source/.test(n)],
+      ["productChar", (n) => /product char/.test(n)],
+      ["processChar", (n) => /process char/.test(n)],
+    ],
+    pfmea: [
+      ["proc", (n) => /process (description|name|step|no|number)|^process$|^operation/.test(n)],
+      ["sl", (n, c) => /^(sl|slno|sno|srno|sn|serialno|itemno)$/.test(c)],
+      ["fn", (n) => /function|requirement/.test(n)],
+      ["mode", (n) => /failure mode|^mode/.test(n)],
+      ["effect", (n) => /effect/.test(n)],
+      ["cause", (n) => /cause|mechanism/.test(n)],
+      ["prevention", (n) => /prevent/.test(n)],
+      ["detection", (n) => /(control|current).*detect|detection control/.test(n)],
+      ["cls", (n) => /^class|classification|^spl|special/.test(n)],
+      ["action", (n) => /recommend/.test(n)],
+      ["resp", (n) => /respons|target/.test(n)],
+      ["taken", (n) => /taken/.test(n)],
+      ["rpn", (n, c) => /rpn$/.test(c)],
+      ["sev", (n, c) => /(^|results?)(sev|severity|s)$/.test(c) || /sev$/.test(c)],
+      ["occ", (n, c) => /(^|results?)(occ|occurrence|occurence|o)$/.test(c) || /occ$/.test(c)],
+      ["det", (n, c) => /(^|results?)(det|detection|d)$/.test(c) || /det$/.test(c)],
+    ],
+    cp: [
+      ["no", (n) => /process no|process number|op no|operation no|process step|^process$/.test(n)],
+      ["desc", (n) => /process name|operation desc|description|^operation$/.test(n)],
+      ["machine", (n) => /machine|device|jig|tool|facility/.test(n)],
+      ["sl", (n, c) => /^(sl|slno|sno|srno|sn|serialno|no)$/.test(c)],
+      ["productChar", (n) => /product char|^characteristic|^product$/.test(n)],
+      ["cls", (n) => /spl|special|class/.test(n)],
+      ["spec", (n) => /specification|tolerance/.test(n)],
+      ["control", (n) => /control method/.test(n)],
+      ["method", (n) => /evaluation|measurement|^methods?$|instrument|gauge|gage/.test(n)],
+      ["lc", (n) => /least count|resolution/.test(n)],
+      ["size", (n) => /size|^sample$/.test(n)],
+      ["freq", (n) => /freq/.test(n)],
+      ["poka", (n) => /poka|mistake|error proof/.test(n)],
+      ["resp", (n) => /^resp|responsib/.test(n)],
+      ["reaction", (n) => /reaction/.test(n)],
+    ],
+  };
+  // fields that say which section a heading row belongs to
+  const IMPORT_KEYS = { pfd: ["desc", "variation", "processChar", "productChar", "machine"],
+    pfmea: ["mode", "effect", "cause", "prevention", "detection", "fn"], cp: ["productChar", "spec", "lc", "reaction", "poka", "control", "method"] };
+  const MERGEABLE = { pfmea: ["sl", "fn", "mode", "effect", "sev", "cls", "cause", "occ", "prevention", "detection", "det", "rpn", "action", "resp", "taken", "s", "o", "d", "rpn2"],
+    cp: ["sl", "lc", "size", "freq", "poka", "control", "resp"] };
+  const GROUP_FIELDS = { pfd: ["no", "desc"], pfmea: ["proc"], cp: ["no", "desc", "machine", "reaction"] };
+
+  const normLabel = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const xmlText = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (m, d) => String.fromCodePoint(+d))
+    .replace(/&amp;/g, "&").replace(/_x000D_/g, "").replace(/\r\n?/g, "\n");
+  const cellRef = (ref) => { const m = /^([A-Z]+)(\d+)$/.exec(ref); return m ? { c: colNum(m[1]), r: +m[2] } : null; };
+
+  // ZIP -> {name: Uint8Array}; stored and deflated entries (DecompressionStream, as in every current browser)
+  async function unzip(buf) {
+    const u8 = new Uint8Array(buf), dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    let eocd = -1;
+    for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    if (eocd < 0) throw new Error("this is not an .xlsx file (save it in Excel as “Excel Workbook (*.xlsx)” first)");
+    const n = dv.getUint16(eocd + 10, true);
+    let p = dv.getUint32(eocd + 16, true);
+    const out = {}, dec = new TextDecoder();
+    for (let k = 0; k < n; k++) {
+      if (dv.getUint32(p, true) !== 0x02014b50) break;
+      const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+      const nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+      const off = dv.getUint32(p + 42, true), name = dec.decode(u8.subarray(p + 46, p + 46 + nlen));
+      p += 46 + nlen + xlen + clen;
+      if (!/\.(xml|rels)$/i.test(name)) continue;
+      const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true);
+      const data = u8.subarray(start, start + csize);
+      if (method === 0) out[name] = data;
+      else if (method === 8) {
+        if (typeof DecompressionStream === "undefined") throw new Error("this browser cannot read compressed files; use a current Edge or Chrome");
+        const ds = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+        out[name] = new Uint8Array(await new Response(ds).arrayBuffer());
+      }
+    }
+    return out;
+  }
+
+  // the workbook's sheets in order: {name, cells: Map("r,c" -> text), merges, shapes, maxRow, maxCol}
+  async function readXlsx(buf) {
+    const files = await unzip(buf), dec = new TextDecoder();
+    const txt = (name) => (files[name] ? dec.decode(files[name]) : "");
+    const rels = (name) => {
+      const out = {}, base = name.replace(/[^/]+$/, ""), x = txt(name.replace(/([^/]+)$/, "_rels/$1.rels"));
+      for (const m of x.matchAll(/<Relationship\b[^>]*>/g)) {
+        const id = /\bId="([^"]+)"/.exec(m[0]), t = /\bTarget="([^"]+)"/.exec(m[0]);
+        if (!id || !t) continue;
+        let target = t[1].startsWith("/") ? t[1].slice(1) : base + t[1];
+        const parts = [];
+        target.split("/").forEach((s) => { if (s === "..") parts.pop(); else if (s !== ".") parts.push(s); });
+        out[id[1]] = parts.join("/");
+      }
+      return out;
+    };
+    const shared = [];
+    for (const m of txt("xl/sharedStrings.xml").matchAll(/<si>([\s\S]*?)<\/si>/g)) {
+      const body = m[1].replace(/<rPh\b[\s\S]*?<\/rPh>/g, "");
+      shared.push(xmlText([...body.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map((t) => t[1]).join("")));
+    }
+    const wbx = txt("xl/workbook.xml"), wrels = rels("xl/workbook.xml"), sheets = [];
+    for (const m of wbx.matchAll(/<sheet\b[^>]*>/g)) {
+      const name = /\bname="([^"]*)"/.exec(m[0]), rid = /\br:id="([^"]+)"/.exec(m[0]);
+      const state = /\bstate="([^"]+)"/.exec(m[0]);
+      if (!name || !rid || !wrels[rid[1]] || (state && state[1] !== "visible")) continue;
+      const path = wrels[rid[1]], x = txt(path);
+      if (!x) continue;
+      const cells = new Map();
+      let maxRow = 0, maxCol = 0;
+      for (const c of x.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+        const ref = /\br="([A-Z]+\d+)"/.exec(c[1]), body = c[2] || "";
+        if (!ref) continue;
+        const t = (/\bt="([^"]+)"/.exec(c[1]) || [])[1];
+        let v = "";
+        if (t === "inlineStr") v = xmlText([...body.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map((q) => q[1]).join(""));
+        else {
+          const vv = /<v>([\s\S]*?)<\/v>/.exec(body);
+          if (vv) v = t === "s" ? shared[+vv[1]] || "" : t === "b" ? (vv[1] === "1" ? "TRUE" : "FALSE") : t === "e" ? "" : xmlText(vv[1]);
+          // numbers as Excel shows them: 0.30000000000000004 -> 0.3, 2.0000000000000001E-4 -> 0.0002
+          if (!t && /^-?\d+(\.\d+)?(E[-+]?\d+)?$/i.test(v) && (/E/i.test(v) || /\.\d{9,}$/.test(v))) {
+            const n = +(+v).toPrecision(10);
+            v = Math.abs(n) >= 1e-6 || n === 0 ? n.toFixed(12).replace(/\.?0+$/, "") : String(n);
+          }
+        }
+        v = String(v).replace(/\u00a0/g, " ");
+        if (!v.trim()) continue;
+        const rc = cellRef(ref[1]);
+        cells.set(rc.r + "," + rc.c, v);
+        maxRow = Math.max(maxRow, rc.r); maxCol = Math.max(maxCol, rc.c);
+      }
+      const merges = [];
+      for (const mm of x.matchAll(/<mergeCell\b[^>]*\bref="([A-Z]+\d+):([A-Z]+\d+)"/g)) {
+        const a = cellRef(mm[1]), b = cellRef(mm[2]);
+        if (a && b) merges.push({ r1: a.r, c1: a.c, r2: b.r, c2: b.c });
+      }
+      // shapes (Process Flow symbols): the column and row they start in (1-based), connectors and pictures left out
+      const shapes = [], srels = rels(path);
+      for (const d of x.matchAll(/<drawing\b[^>]*r:id="([^"]+)"/g)) {
+        const dx = txt(srels[d[1]] || "");
+        for (const a of dx.matchAll(/<xdr:(twoCellAnchor|oneCellAnchor)\b[^>]*>([\s\S]*?)<\/xdr:\1>/g)) {
+          const body = a[2];
+          if (!/^\s*<xdr:from>[\s\S]*?<\/xdr:from>(?:\s*<xdr:to>[\s\S]*?<\/xdr:to>|\s*<xdr:ext\b[^>]*\/>)?\s*<xdr:(sp|grpSp)\b/.test(body)) continue;
+          const f = /<xdr:from>\s*<xdr:col>(\d+)<\/xdr:col>\s*<xdr:colOff>(-?\d+)<\/xdr:colOff>\s*<xdr:row>(\d+)<\/xdr:row>/.exec(body);
+          if (!f) continue;
+          const t = /<xdr:to>\s*<xdr:col>(\d+)<\/xdr:col>\s*<xdr:colOff>(-?\d+)<\/xdr:colOff>\s*<xdr:row>(\d+)<\/xdr:row>/.exec(body);
+          shapes.push({ c: +f[1] + 1, r: +f[3] + 1, r2: t ? +t[3] + 1 : +f[3] + 1 });
+        }
+      }
+      // manual page breaks: a new page starts at row id + 1
+      const breaks = new Set();
+      const rb = /<rowBreaks\b[\s\S]*?<\/rowBreaks>/.exec(x);
+      if (rb) for (const b of rb[0].matchAll(/<brk\b[^>]*\bid="(\d+)"/g)) breaks.add(+b[1] + 1);
+      sheets.push({ name: xmlText(name[1]), cells, merges, shapes, breaks, maxRow, maxCol });
+    }
+    return sheets;
+  }
+
+  // text of a cell; inside a merged area the top-left cell's text when fill is true, else ""
+  function sheetTools(sh) {
+    const at = (r, c) => sh.cells.get(r + "," + c) || "";
+    const mergeOf = (r, c) => sh.merges.find((m) => r >= m.r1 && r <= m.r2 && c >= m.c1 && c <= m.c2) || null;
+    const get = (r, c, fill) => {
+      const m = mergeOf(r, c);
+      if (!m) return at(r, c);
+      if (m.r1 === r && m.c1 === c) return at(r, c);
+      return fill ? at(m.r1, m.c1) : "";
+    };
+    return { at, mergeOf, get };
+  }
+
+  // the column headings of row r (with a second heading row under it: Size / Freq, Sev / Occ / Det ...)
+  function labelsAt(sh, r) {
+    const { get, mergeOf } = sheetTools(sh);
+    const labels = {};
+    if (r < 1) return { labels, two: false };
+    const subRow = (r) => {
+      let n = 0, other = 0;
+      for (let c = 1; c <= sh.maxCol; c++) {
+        const m = mergeOf(r, c);
+        if (m && m.r1 < r) continue;
+        const v = normLabel(get(r, c, false));
+        if (!v) continue;
+        if (/^(size|freq|frequency|sev|occ|det|rpn|s e v|o c c|d e t|r p n|s|o|d|actions taken|no|product|process)$/.test(v)) n++; else other++;
+      }
+      return n >= 1 && other <= 2;
+    };
+    const two = r < sh.maxRow && subRow(r + 1);
+    for (let c = 1; c <= sh.maxCol; c++) {
+      const m = mergeOf(r, c);
+      if (m && m.r1 < r) continue;   // part of a heading started above
+      let t = get(r, c, true);
+      if (two) { const m2 = mergeOf(r + 1, c); if (!(m2 && m2.r1 <= r)) t += " " + get(r + 1, c, false); }
+      if (normLabel(t)) labels[c] = t.replace(/\s+/g, " ").trim();
+    }
+    return { labels, two };
+  }
+  // the website columns of a section that headings match: {field: col}
+  function matchCols(section, labels) {
+    const cols = {}, used = new Set();
+    let takenSeen = false;
+    Object.keys(labels).map(Number).sort((a, b) => a - b).forEach((c) => {
+      const n = normLabel(labels[c]), cc = n.replace(/ /g, "");
+      for (const [f, test] of IMPORT_FIELDS[section]) {
+        if (!test(n, cc)) continue;
+        let field = f;
+        // PFMEA ratings after "Actions taken" (or a second time) are the revised S / O / D / RPN
+        if (section === "pfmea" && ["sev", "occ", "det", "rpn"].includes(f) && (takenSeen || used.has(f))) field = { sev: "s", occ: "o", det: "d", rpn: "rpn2" }[f];
+        if (used.has(field)) continue;
+        used.add(field);
+        cols[field] = c;
+        if (field === "taken") takenSeen = true;
+        break;
+      }
+    });
+    return cols;
+  }
+  // the heading of a section in row r (0 = the sheet has no heading row: the rows start at row 1)
+  function headAt(sh, section, r) {
+    const { labels, two } = labelsAt(sh, r);
+    const cols = matchCols(section, labels);
+    let end = r < 1 ? 0 : two ? r + 1 : r;
+    if (r >= 1) sh.merges.forEach((m) => { if (m.r1 === r && m.c1 >= 1 && m.r2 > end && m.r2 <= r + 2) end = m.r2; });
+    const score = Object.keys(cols).length + IMPORT_KEYS[section].filter((f) => cols[f]).length;
+    return { section, row: r, end, cols, labels, score };
+  }
+
+  // the heading row of a sheet: {section, row, end, cols: {field: col}, labels: {col: label}, score}
+  // A whole-workbook import needs 3 recognised columns (one of them typical of the section); a section's own
+  // import takes a single one (minCols 1).
+  function findHeading(sh, only, minCols = 3) {
+    let best = null;
+    for (let r = 1; r <= Math.min(sh.maxRow, 60); r++) {
+      for (const section of only || Object.keys(IMPORT_FIELDS)) {
+        const h = headAt(sh, section, r), n = Object.keys(h.cols).length;
+        if (n >= minCols && (minCols < 3 || IMPORT_KEYS[section].some((f) => h.cols[f])) && (!best || h.score > best.score)) best = h;
+      }
+    }
+    // the sheet name settles a close call
+    if (best && !only) {
+      const nm = sh.name.toLowerCase();
+      const hint = /control|\bcp\b/.test(nm) ? "cp" : /fmea/.test(nm) ? "pfmea" : /pfd|flow/.test(nm) ? "pfd" : null;
+      if (hint && hint !== best.section) {
+        const again = findHeading(sh, [hint], minCols);
+        if (again && again.score >= best.score - 2) best = again;
+      }
+    }
+    return best;
+  }
+
+  // title-block details: the text to the right of a label (above the heading row)
+  const LABELS = [
+    [/name of the customer|^customer( name)?$/, "customer"],
+    [/^part name|part name description|^part description/, "partName"],
+    [/cus.*part|customer part|part number rev|part no rev/, "cusPartNo"],
+    [/microtech part|internal part|our part/, "microtechPartNo"],
+    [/^core team/, "coreTeam"],
+    [/team member/, "teamMembers"],
+    [/enactment date|^date of issue/, "enactment"],
+    [/^prepared by/, "preparedBy"],
+    [/^approved by/, "approvedBy"],
+    [/^pfd no/, "pfdNo"],
+    [/^rev no|^revision no/, "pfdRevNo"],
+    [/^rev date|^revision date/, "pfdRevDate"],
+    [/^fmea no/, "fmeaNo"],
+    [/^key ?contact/, "keyContact"],
+    [/^model/, "model"],
+    [/^control plan no|^cp no/, "cpNo"],
+    [/^controlled by/, "controlledBy"],
+    [/^supplier/, "supplier"],
+  ];
+  function readLabels(sh, upto) {
+    const { get, mergeOf } = sheetTools(sh), out = {};
+    for (let r = 1; r < upto; r++) {
+      for (let c = 1; c <= sh.maxCol; c++) {
+        const t = get(r, c, false);
+        if (!t) continue;
+        const n = normLabel(t);
+        const hit = LABELS.find(([re]) => re.test(n));
+        if (!hit || out[hit[1]] != null) continue;
+        const m = mergeOf(r, c);
+        let v = "";
+        for (let c2 = (m ? m.c2 : c) + 1; c2 <= sh.maxCol && !v; c2++) {
+          const w = get(r, c2, false);
+          if (!w) continue;
+          if (LABELS.some(([re]) => re.test(normLabel(w)))) break;   // the next label: no value
+          v = w.trim();
+        }
+        // a date stored as a number
+        if (v && /date/.test(n) && /^\d{5}(\.\d+)?$/.test(v)) {
+          const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(+v) * 864e5);
+          v = String(d.getUTCDate()).padStart(2, "0") + "-" + String(d.getUTCMonth() + 1).padStart(2, "0") + "-" + d.getUTCFullYear();
+        }
+        if (v) out[hit[1]] = v;
+      }
+    }
+    return out;
+  }
+
+  // the rows of a table, grouped by process: [{top, rows: [{r, v: {field: text}}], merges: [{f, a, b}], g: {field: text}}]
+  function readTable(sh, head) {
+    const { get, mergeOf } = sheetTools(sh), section = head.section, cols = head.cols;
+    const fields = Object.keys(cols);
+    if (!fields.length) return [];
+    const width = Math.max(...Object.values(cols)) - Math.min(...Object.values(cols)) + 1;
+    const groupBy = section === "pfmea" ? ["proc"] : section === "cp" ? ["no", "desc"] : ["no"];
+    const groupCol = groupBy.map((f) => cols[f]).find(Boolean) || (section === "pfd" ? cols.desc : null);
+    const perRow = section === "pfd" && !groupCol;   // a Process Flow without step numbers or names: a step per row
+    const groups = [];
+    let empty = 0;
+    for (let r = head.end + 1; r <= sh.maxRow; r++) {
+      // the end of the table: a footer (revision history, appendix, note ...) or a row merged across the table
+      const texts = [], lead = [], firstCol = Math.min(...Object.values(cols));
+      for (let c = 1; c <= sh.maxCol; c++) { const t = get(r, c, false); if (t) { texts.push(normLabel(t)); if (c <= firstCol + 2) lead.push(normLabel(t)); } }
+      if (lead.some((t) => /^(revision|rev no|rev #|amendment|appendix|note\b|signature|prepared by|approved by|reviewed by)/.test(t))) break;
+      if (sh.merges.some((m) => m.r1 === r && m.r2 === r && m.c2 - m.c1 + 1 >= Math.max(4, width * 0.6))) break;
+      if (!texts.length && !sh.merges.some((m) => r > m.r1 && r <= m.r2 && groupCol && m.c1 <= groupCol && m.c2 >= groupCol)) {
+        if (++empty >= 8) break;
+        continue;
+      }
+      empty = 0;
+      // a new process where its number / name cell starts (or the first row)
+      const gm = groupCol ? mergeOf(r, groupCol) : null;
+      const startsGroup = perRow || (groupCol ? (gm ? gm.r1 === r : !!get(r, groupCol, false)) : !groups.length);
+      if (startsGroup || !groups.length) groups.push({ top: r, rows: [], g: {} });
+      const g = groups[groups.length - 1], v = {};
+      fields.forEach((f) => {
+        const c = cols[f];
+        if ((GROUP_FIELDS[section] || []).includes(f)) {
+          const t = get(r, c, true).trim();
+          if (t && !g.g[f]) g.g[f] = t;
+          if (section !== "pfd") return;
+        }
+        const t = get(r, c, false).trim();
+        if (t) v[f] = t;
+      });
+      g.rows.push({ r, v });
+    }
+    // trailing empty rows of a process are dropped; merged cells inside a process become merges
+    groups.forEach((g) => {
+      const rowFields = fields.filter((f) => !(GROUP_FIELDS[section] || []).includes(f));
+      while (g.rows.length > 1 && !rowFields.some((f) => g.rows[g.rows.length - 1].v[f])) g.rows.pop();
+      const first = g.rows[0].r, last = g.rows[g.rows.length - 1].r;
+      g.merges = [];
+      (MERGEABLE[section] || []).forEach((f) => {
+        const c = cols[f];
+        if (!c) return;
+        sh.merges.forEach((m) => {
+          if (m.c1 !== c || m.r2 <= m.r1) return;
+          const a = Math.max(m.r1, first), b = Math.min(m.r2, last);
+          if (b > a) g.merges.push({ f, a: a - first, b: b - first });
+        });
+      });
+      // rows skipped as empty inside the process are kept (the merges count rows)
+      const byRow = new Map(g.rows.map((x) => [x.r, x]));
+      g.rows = [];
+      for (let r = first; r <= last; r++) g.rows.push(byRow.get(r) || { r, v: {} });
+    });
+    return groups;
+  }
+
+  // "10 - Raw material receiving" -> {no: "10", desc: "Raw material receiving"}
+  function splitProc(t) {
+    const m = /^\s*(\d+[A-Za-z]?(?:\.\d+)?)\s*(?:[-–:.)]\s*|\s+)([\s\S]*)$/.exec(t || "");
+    return m ? { no: m[1], desc: m[2].trim() } : { no: "", desc: String(t || "").trim() };
+  }
+  const SYMBOL_AT = Object.fromEntries(Object.entries(SYMBOL_COLS).map(([k, c]) => [c + 1, k]));   // 1-based column -> symbol
+
+  async function importXlsx(buf) {
+    const sheets = await readXlsx(buf);
+    const out = { header: {}, steps: null, fmeaProcs: null, cps: null, report: [], skipped: [] };
+    for (const sh of sheets) {
+      const head = findHeading(sh);
+      if (!head) { out.skipped.push(sh.name); continue; }
+      sectionData(sh, head, out);
+    }
+    return out;
+  }
+
+  // one sheet's table (heading head) -> out.header / out.steps / out.fmeaProcs / out.cps, and a line of out.report
+  function sectionData(sh, head, out) {
+    {
+      const labels = readLabels(sh, head.row);
+      const groups = readTable(sh, head);
+      const { section, cols } = head;
+      const allFields = IMPORT_FIELDS[section].map((x) => x[0]).concat(section === "pfmea" ? ["s", "o", "d", "rpn2"] : []);
+      const rep = { sheet: sh.name, section, row: head.row,
+        columns: Object.entries(cols).sort((a, b) => a[1] - b[1]).map(([f, c]) => ({ col: c, label: head.labels[c], field: f })),
+        missing: allFields.filter((f) => !cols[f] && !(section === "cp" && f === "no" && cols.desc)), processes: groups.length,
+        rows: groups.reduce((n, g) => n + g.rows.length, 0) };
+      out.report.push(rep);
+      const h = out.header;
+      const setH = (k, v) => { if (v && !h[k]) h[k] = v; };
+      ["customer", "partName", "cusPartNo", "microtechPartNo", "preparedBy", "approvedBy"].forEach((k) => setH(k, labels[k]));
+      if (section === "pfd") {
+        ["coreTeam", "pfdNo", "pfdRevNo", "pfdRevDate"].forEach((k) => setH(k, labels[k]));
+        setH("enactmentDate", labels.enactment);
+        let steps = groups.map((g) => {
+          const first = g.rows[0];
+          const s = { no: g.g.no || "", desc: (first.v.desc || g.g.desc || "").trim(), machine: first.v.machine || "", variation: first.v.variation || "",
+            productChar: first.v.productChar || "", processChar: first.v.processChar || "", symbols: [], moveTo: "", moveBy: "", moveSymbols: [] };
+          if (!cols.no) { const sp = splitProc(s.desc); if (sp.no) Object.assign(s, sp); }
+          // a second row of the step: where the part goes next ("Moving to ...") and by what
+          g.rows.slice(1).forEach((x) => {
+            if (x.v.desc && !s.moveTo) s.moveTo = x.v.desc;
+            if (x.v.machine && !s.moveBy) s.moveBy = x.v.machine;
+          });
+          const last = g.rows[g.rows.length - 1].r;
+          sh.shapes.forEach((sp) => {
+            const k = SYMBOL_AT[sp.c];
+            if (!k || sp.r < g.top || sp.r > last) return;
+            const list = sp.r === g.top ? s.symbols : s.moveSymbols;
+            if (!list.includes(k)) list.push(k);
+          });
+          if (!s.moveSymbols.length) s.moveSymbols = ["transport"];
+          return s;
+        });
+        const any = (s) => ["no", "desc", "machine", "variation", "productChar", "processChar"].some((k) => s[k]) || s.symbols.length;
+        if (cols.no || cols.desc) steps = steps.filter(any);
+        else while (steps.length && !any(steps[steps.length - 1])) steps.pop();   // a step per row: rows keep their places
+        if (steps.length) out.steps = (out.steps || []).concat(steps);
+      } else if (section === "pfmea") {
+        setH("fmeaEnactmentDate", labels.enactment);
+        ["keyContact", "model", "teamMembers", "fmeaNo"].forEach((k) => setH(k, labels[k]));
+        if (labels.coreTeam) setH("teamMembers", labels.coreTeam);
+        const procs = groups.map((g) => {
+          const p = splitProc(g.g.proc || "");
+          const rows = g.rows.map((x, j) => {
+            const o = Object.assign({}, x.v);
+            delete o.rpn; delete o.rpn2;
+            if (j > 0 && sh.breaks.has(x.r)) o.newPage = true;   // the process carries on on a new page
+            return o;
+          });
+          // SL # as typed only where it differs from the automatic 1, 2, 3 ...
+          if (rows.every((o, j) => !o.sl || o.sl === slNumbers(rows.map(() => ({})), g.merges)[j])) rows.forEach((o) => delete o.sl);
+          return { no: p.no, desc: p.desc, fmea: rows.length ? rows : [{}], merges: g.merges, fmeaNewPage: sh.breaks.has(g.top) };
+        });
+        if (procs.length) out.fmeaProcs = (out.fmeaProcs || []).concat(procs);
+      } else if (section === "cp") {
+        setH("coreTeam", labels.coreTeam);
+        const cp = { cpNo: labels.cpNo || "", keyContact: labels.keyContact || "", coreTeam: labels.coreTeam || "",
+          controlledBy: labels.controlledBy || "", supplier: labels.supplier || "" };
+        const procs = groups.map((g) => {
+          let no = g.g.no || "", desc = g.g.desc || "";
+          if (!cols.no && desc) { const sp = splitProc(desc); if (sp.no) { no = sp.no; desc = sp.desc; } }
+          // "10 - Turning" in the process number column (no name column): number and name
+          if (!cols.desc && no && !/^\s*\d+[A-Za-z]?(\.\d+)?\s*$/.test(no)) { const sp = splitProc(no); if (sp.no && sp.desc) { no = sp.no; desc = sp.desc; } }
+          const rows = g.rows.map((x) => { const o = Object.assign({}, x.v); delete o.sl; ["no", "desc", "machine", "reaction"].forEach((k) => delete o[k]); return o; });
+          return { no, desc, machine: g.g.machine || "", reaction: g.g.reaction || "", rows: rows.length ? rows : [{}],
+            merges: g.merges.filter((m) => m.f !== "sl") };
+        });
+        if (procs.length) (out.cps = out.cps || []).push({ cp, procs, sheet: sh.name });
+      }
+    }
+    return out;
+  }
+
+  // ---- one section's import (the Import button of the PFD, PFMEA or Control Plan tab): any number of columns,
+  // even one; the website decides which column goes where.
+  const importSheets = (buf) => readXlsx(buf);
+  // the best heading row of sheet sh for the section, else the first row with text (0: no text at all)
+  function importGuess(sh, section) {
+    const h = findHeading(sh, [section], 1);
+    if (h) return h;
+    for (let r = 1; r <= Math.min(sh.maxRow, 60); r++) {
+      for (let c = 1; c <= sh.maxCol; c++) if (sh.cells.get(r + "," + c)) return headAt(sh, section, r);
+    }
+    return headAt(sh, section, 0);
+  }
+  // the columns of the table under heading row `row`: [{col, letter, label, samples: [text]}]
+  function importColumns(sh, row) {
+    const { labels, two } = labelsAt(sh, row);
+    const { get } = sheetTools(sh), from = row < 1 ? 1 : two ? row + 2 : row + 1;
+    const out = [];
+    for (let c = 1; c <= sh.maxCol; c++) {
+      const samples = [];
+      for (let r = from; r <= sh.maxRow && r < from + 400 && samples.length < 3; r++) {
+        const t = get(r, c, false).trim();
+        if (t && !samples.includes(t)) samples.push(t);
+      }
+      if (labels[c] || samples.length) out.push({ col: c, letter: colName(c), label: labels[c] || "", samples });
+    }
+    return out;
+  }
+  // the section read with the columns chosen: cols {field: col} -> {header, steps | fmeaProcs | cps, report}
+  function importSection(sh, section, row, cols) {
+    const head = headAt(sh, section, row);
+    head.cols = Object.assign({}, cols);
+    const out = { header: {}, steps: null, fmeaProcs: null, cps: null, report: [], skipped: [] };
+    if (Object.keys(head.cols).length) sectionData(sh, head, out);
+    return out;
+  }
+
+  root.PFDGenerator = { buildWorkbook, buildHtml, blankDoc, slNumbers, SYMBOL_COLS, DEFAULTS, importXlsx,
+    importSheets, importGuess, importHeadAt: headAt, importColumns, importSection };
   if (typeof module !== "undefined") module.exports = root.PFDGenerator;
 })(typeof window !== "undefined" ? window : globalThis);
