@@ -202,6 +202,20 @@
   table.t td.picked { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
   label.colhide { display: inline-flex; margin-right: 4px; vertical-align: middle; cursor: pointer; }
   label.colhide input { width: 13px; height: 13px; margin: 0; cursor: pointer; }
+  .imp-sum { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-top: 12px; background: var(--accent-soft); font-size: 13px; }
+  .imp-sum ul { margin: 0; padding-left: 18px; }
+  .imp-card { padding-top: 12px; padding-bottom: 12px; }
+  .imp-head { align-items: center; gap: 10px; flex-wrap: wrap; }
+  .imp-where { align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 6px; }
+  .imp-where select { max-width: 340px; }
+  .imp-where label { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+  .imp-map td { vertical-align: middle; font-size: 13px; }
+  .imp-map td.c { text-align: center; font-weight: 600; }
+  .imp-map tr.on td { background: var(--accent-soft); }
+  .imp-map select { width: 100%; }
+  .imp-modes { margin-top: 10px; display: grid; gap: 4px; }
+  .imp-sum li { margin: 4px 0 8px; }
+  .imp-cols { font-size: 12.5px; margin-top: 2px; }
   .hiddencols { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 8px; padding: 6px 12px;
     border: 1px dashed var(--line); border-radius: 8px; font-size: 13px; }
   .hiddencols label.check { margin: 0; font-weight: 400; }
@@ -1177,6 +1191,396 @@
       </section>`;
   }
 
+  // ---- Import from Excel (PFDGenerator.importXlsx reads the file; here it becomes the project's data)
+  let imported = null;   // {name, res}
+  const IMPORT_NAMES = {
+    pfd: { no: "Process step", desc: "Process description", machine: "Machine / facility", variation: "Sources of variation",
+      productChar: "Product characteristics", processChar: "Process characteristics" },
+    pfmea: Object.assign({ proc: "Process no. & name" }, Object.fromEntries(FMEA_MERGE.map(([f, l]) => [f, l]))),
+    cp: { no: "Process no.", desc: "Process name", machine: "Machine, device, jig, tools", sl: "SL", productChar: "Product characteristics",
+      cls: "Spl. char. class", spec: "Specification / tolerance", method: "Methods (evaluation / measurement)", lc: "Least count",
+      size: "Sample size", freq: "Sample freq.", poka: "Poka-yoke", control: "Control method", resp: "Responsibility", reaction: "Reaction plan" },
+  };
+  const SECTION_NAMES = { pfd: "Process Flow (PFD)", pfmea: "PFMEA", cp: "Control Plan" };
+  function importHtml() {
+    if (!imported) return "";
+    const { name, res } = imported;
+    const names = (sec, list) => list.map((f) => esc((IMPORT_NAMES[sec] || {})[f] || f)).join(", ");
+    const sheets = res.report.map((r) => {
+      const what = r.section === "pfd" ? `${r.processes} step${r.processes === 1 ? "" : "s"}`
+        : r.section === "cp" ? `${r.processes} process${r.processes === 1 ? "" : "es"} (one Control Plan each), ${r.rows} rows`
+          : `${r.processes} process${r.processes === 1 ? "" : "es"}, ${r.rows} rows`;
+      return `<li><b>Sheet “${esc(r.sheet)}”</b> → <b>${SECTION_NAMES[r.section]}</b>: ${what} <span class="muted">(headings in row ${r.row})</span>
+          <div class="imp-cols">Columns read: ${names(r.section, r.columns.map((c) => c.field))}</div>
+          ${r.missing.length ? `<div class="imp-cols muted">Not in the file — left empty to fill in: ${names(r.section, r.missing)}</div>` : ""}</li>`;
+    }).join("");
+    const h = res.header, hk = Object.keys(h).filter((k) => String(h[k] || "").trim());
+    const found = ["steps", "fmeaProcs", "cps"].filter((k) => res[k]).map((k) => ({ steps: "Process Flow", fmeaProcs: "PFMEA", cps: "Control Plan" }[k]));
+    if (!res.report.length) return `<p class="suggest">No PFD, PFMEA or Control Plan table was recognised in “${esc(name)}”. The sheets need a row of
+      column headings such as <i>Process Description, Potential Failure Mode, Product Characteristics</i>.</p>`;
+    return `<div class="imp-sum">
+        <p style="margin:0 0 6px"><b>Found in “${esc(name)}”:</b></p>
+        <ul>${sheets}</ul>
+        ${res.skipped.length ? `<p class="muted" style="margin:4px 0">Not recognised (skipped): ${res.skipped.map((n) => "“" + esc(n) + "”").join(", ")}</p>` : ""}
+        ${hk.length ? `<p class="muted" style="margin:4px 0">Title block: ${hk.length} detail${hk.length === 1 ? "" : "s"} (customer, part name, prepared by …)</p>` : ""}
+        <div class="row" style="margin-top:10px">
+          <button type="button" class="primary" data-act="xlsNew">Import as a new project</button>
+          <button type="button" data-act="xlsInto" title="Replaces the ${found.join(", ")} of the project open now; its other parts and details stay">Put into the current project (replaces its ${found.join(", ")})</button>
+          <button type="button" data-act="xlsCancel">Cancel</button>
+        </div>
+      </div>`;
+  }
+  // the imported data -> project d (fresh: a new project; else only the parts found are replaced)
+  function applyImport(d, res, fresh) {
+    const norm = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9]+/g, "");   // "Drilling-1" = "Drilling -1"
+    Object.entries(res.header).forEach(([k, v]) => { if (String(v || "").trim() && (fresh || !String(d.header[k] || "").trim())) d.header[k] = v; });
+    if (res.steps) {
+      d.steps = res.steps.map((s) => Object.assign(newStep(), s));
+      // PFMEA processes linked to the old steps: linked again to the step with the same name, else unlinked
+      (d.fmeaProcs || []).forEach((q) => {
+        if (!q.stepId || d.steps.some((x) => x.id === q.stepId)) return;
+        const st = d.steps.find((x) => norm(x.desc) && norm(x.desc) === norm(q.desc) && !d.fmeaProcs.some((o) => o.stepId === x.id));
+        q.stepId = st ? st.id : "";
+      });
+    }
+    if (res.fmeaProcs) {
+      d.fmeaProcs = res.fmeaProcs.map((p) => {
+        const q = Object.assign(newFmeaProc(), p);
+        if (!q.merges || !q.merges.length) delete q.merges;
+        if (!p.fmeaNewPage) delete q.fmeaNewPage;
+        // linked to the Process Flow step with the same name (and number)
+        const st = d.steps.find((x) => norm(x.desc) && norm(x.desc) === norm(q.desc) && (!norm(q.no) || !norm(x.no) || norm(x.no) === norm(q.no)));
+        if (st && !d.fmeaProcs.some((o) => o.stepId === st.id)) q.stepId = st.id;
+        return q;
+      });
+      // one Process Flow step per PFMEA process at most
+      const seen = new Set();
+      d.fmeaProcs.forEach((q) => { if (q.stepId && seen.has(q.stepId)) q.stepId = ""; else if (q.stepId) seen.add(q.stepId); });
+    }
+    if (res.cps) {
+      const like = fresh ? null : (d.controlPlans || [])[0];
+      d.controlPlans = res.cps.flatMap((c) => c.procs.map((p) => {
+        const cp = like ? cpLike(like, d.header) : newCp();
+        Object.entries(c.cp).forEach(([k, v]) => { if (String(v || "").trim()) cp[k] = v; });
+        cp.amendments[0].date = d.header.enactmentDate || "";
+        const q = Object.assign(newCpProc(), p);
+        if (!q.merges || !q.merges.length) delete q.merges;
+        cp.procs = [q];
+        return cp;
+      }));
+    }
+    return fix(d);
+  }
+  function finishImport(what) {
+    cpIndex = 0;
+    cpSel.clear();
+    imported = null;
+    save();
+    tab = "pfd";
+    savePrefs();
+    render(false);
+    window.scrollTo(0, 0);
+    status(what, "ok");
+  }
+
+  // ---- Import into one section: the "Import from Excel" card at the top of the Process Flow, PFMEA and
+  // Control Plan tabs. Any number of the file's columns (even one) is matched to the website's columns.
+  // secImp: {sec, name, sheets, si, row, cols: [{col, letter, label, samples}], map: {col: field}, mode, target, start}
+  let secImp = null, secPending = "";
+  const SEC_FIELDS = {
+    pfd: ["no", "desc", "machine", "variation", "productChar", "processChar"],
+    pfmea: ["proc", ...FMEA_MERGE.map((c) => c[0]).filter((f) => f !== "rpn" && f !== "rpn2")],
+    cp: ["no", "desc", "machine", "productChar", "cls", "spec", "method", "lc", "size", "freq", "poka", "control", "resp", "reaction"],
+  };
+  const SEC_ID = { pfd: ["no", "desc"], pfmea: ["proc"], cp: ["no", "desc"] };   // the columns that name the process
+  const SEC_WHAT = { pfd: "Process Flow", pfmea: "PFMEA", cp: "Control Plan" };
+  const normKey = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+  const secMapped = () => Object.values(secImp.map);
+  const secIded = () => SEC_ID[secImp.sec].some((f) => secMapped().includes(f));
+  // sheet si with its heading row (row undefined: the best guess); the columns are matched again
+  function secHead(si, row) {
+    const sh = secImp.sheets[si], sec = secImp.sec;
+    const h = row == null ? PFDGenerator.importGuess(sh, sec) : PFDGenerator.importHeadAt(sh, sec, row);
+    secImp.si = si;
+    secImp.row = h.row;
+    secImp.cols = PFDGenerator.importColumns(sh, h.row);
+    secImp.map = {};
+    Object.entries(h.cols).forEach(([f, c]) => { if (SEC_FIELDS[sec].includes(f)) secImp.map[c] = f; });
+  }
+  function secRead() {
+    const cols = {};
+    Object.entries(secImp.map).forEach(([c, f]) => (cols[f] = +c));
+    return PFDGenerator.importSection(secImp.sheets[secImp.si], secImp.sec, secImp.row, cols);
+  }
+  // the Control Plan sheets of the process of sheet k: k and the sheets that carry it on
+  function cpRun(k) {
+    const ks = [k];
+    while (ks[ks.length - 1] + 1 < doc.controlPlans.length && cpCont(ks[ks.length - 1] + 1)) ks.push(ks[ks.length - 1] + 1);
+    return ks;
+  }
+  function secImportCard(sec) {
+    const cur = secImp && secImp.sec === sec ? secImp : null;
+    const head = `<div class="row imp-head">
+        <b>Import from Excel</b>
+        <span class="hint" style="margin:0">Already have some of these columns in Excel — even only one or two? Bring them in here; the other columns are not changed.</span>
+        <span class="grow"></span>
+        <button type="button" class="${cur ? "" : "primary"}" data-act="secPick" data-sec="${sec}">${cur ? "Choose another file…" : "Import from Excel…"}</button>
+        <input type="file" id="secFile" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+      </div>`;
+    if (!cur) return `<section class="card imp-card">${head}</section>`;
+    const sheetSel = cur.sheets.map((sh, n) => `<option value="${n}"${n === cur.si ? " selected" : ""}>${esc(sh.name)}</option>`).join("");
+    const opts = (f) => `<option value="">— not imported —</option>` + SEC_FIELDS[sec].map((x) =>
+      `<option value="${x}"${x === f ? " selected" : ""}>${esc(secFieldName(sec, x))}</option>`).join("");
+    const rows = cur.cols.map((c) => `<tr class="${cur.map[c.col] ? "on" : ""}">
+        <td class="c">${c.letter}</td><td>${esc(c.label) || `<span class="muted">(no heading)</span>`}</td>
+        <td class="muted">${c.samples.map((s) => esc(s.length > 40 ? s.slice(0, 40) + "…" : s)).join(" · ") || "(empty)"}</td>
+        <td><select data-impmap="${c.col}" aria-label="Column ${c.letter} goes into">${opts(cur.map[c.col] || "")}</select></td></tr>`).join("");
+    const n = secMapped().length, res = n ? secRead() : null;
+    let count = "";
+    if (res) {
+      const list = sec === "pfd" ? res.steps || [] : sec === "pfmea" ? res.fmeaProcs || [] : (res.cps || []).flatMap((c) => c.procs);
+      const rowsN = sec === "pfd" ? list.length : list.reduce((a, p) => a + (sec === "pfmea" ? p.fmea : p.rows).length, 0);
+      count = sec === "pfd" ? `${rowsN} step${rowsN === 1 ? "" : "s"} read`
+        : `${rowsN} row${rowsN === 1 ? "" : "s"} read` + (secIded() ? ` in ${list.length} process${list.length === 1 ? "" : "es"}` : "");
+    }
+    let where = "";
+    if (cur.mode === "fill") {
+      if (secIded()) {
+        where = `<p class="hint" style="margin:6px 0 0">The rows go to the ${sec === "pfd" ? "step" : "process"} with the same
+          ${sec === "pfmea" ? "process number / name" : "number or name"}, from its first row; ${sec === "pfd" ? "steps" : "processes"} that are not here yet go into the empty ones first, then are added at the end.</p>`;
+      } else if (sec === "pfd") {
+        const o = doc.steps.map((s, i) => `<option value="${i}"${i === cur.start ? " selected" : ""}>${esc(stepNo(s, i) + " – " + ((s.desc || "").split("\n")[0].slice(0, 40) || "(no name yet)"))}</option>`).join("");
+        where = `<div class="row imp-where"><label>Starting at step <select data-impstart>${o}<option value="${doc.steps.length}"${cur.start >= doc.steps.length ? " selected" : ""}>(new steps at the end)</option></select></label>
+          <span class="muted">one file row per step, in order; steps are added if needed</span></div>`;
+      } else {
+        const o = sec === "pfmea"
+          ? doc.fmeaProcs.map((s, i) => `<option value="${i}"${i === cur.target ? " selected" : ""}>${esc(stepNo(s, i) + " – " + ((s.desc || "").split("\n")[0].slice(0, 40) || "(no name yet)"))}</option>`).join("")
+          : doc.controlPlans.map((c, k) => cpCont(k) ? "" : `<option value="${k}"${k === cur.target ? " selected" : ""}>${esc(cpName(k) + " – " + cpLabel(c, k))}</option>`).join("");
+        where = `<div class="row imp-where"><label>Into ${sec === "pfmea" ? "process" : ""} <select data-imptarget>${o}</select></label>
+          <label>from row <input type="number" min="1" data-impstart value="${cur.start + 1}" style="width:70px"></label>
+          <span class="muted">rows are added if needed</span></div>`;
+      }
+    }
+    return `<section class="card imp-card">${head}
+      <div class="imp-sum">
+        <div class="row imp-where">
+          <span>File: <b>${esc(cur.name)}</b></span>
+          <label>Sheet <select data-impsheet>${sheetSel}</select></label>
+          <label>Column headings in row <input type="number" min="0" data-improw value="${cur.row}" style="width:70px"></label>
+          <span class="muted">(0 = the sheet has no heading row)</span>
+        </div>
+        ${cur.cols.length ? `<p class="hint" style="margin:8px 0 4px">Choose where each column goes (recognised headings are already chosen). Columns left on
+          <i>not imported</i> are skipped.</p>
+        <div class="tw"><table class="t imp-map"><colgroup><col style="width:60px"><col style="width:28%"><col><col style="width:250px"></colgroup>
+          <thead><tr><th>Column</th><th>Heading in the file</th><th>First values</th><th>Goes into</th></tr></thead><tbody>${rows}</tbody></table></div>`
+          : `<p class="suggest" style="margin:8px 0">This sheet has nothing under row ${cur.row}.</p>`}
+        <div class="imp-modes">
+          <label class="check"><input type="radio" name="impmode" data-impmode value="fill"${cur.mode === "fill" ? " checked" : ""}>
+            <span><b>Fill into the rows already here</b> — only the columns chosen are written; empty cells in the file change nothing</span></label>
+          <label class="check"><input type="radio" name="impmode" data-impmode value="replace"${cur.mode === "replace" ? " checked" : ""}>
+            <span><b>Replace the whole ${SEC_WHAT[sec]}</b> with the file's rows (the columns not chosen are left empty)</span></label>
+        </div>
+        ${where}
+        <div class="row" style="margin-top:10px">
+          <button type="button" class="primary" data-act="secGo"${n ? "" : " disabled"}>Import ${n} column${n === 1 ? "" : "s"}</button>
+          <button type="button" data-act="secCancel">Cancel</button>
+          <span class="muted">${n ? count : "Choose at least one column."}</span>
+        </div>
+      </div></section>`;
+  }
+  const secFieldName = (sec, f) => (IMPORT_NAMES[sec] || {})[f] || f;
+  // Imported Control Plan rows: a Product characteristic with a number in it and no specification is split as when
+  // typed from the PFMEA: "Length 0.5±1.6" -> Product characteristics "Length", specification "0.5±1.6".
+  function cpSplitChars(res) {
+    (res.cps || []).forEach((c) => c.procs.forEach((p) => p.rows.forEach((r) => {
+      const pc = String(r.productChar || "");
+      if (!pc.trim() || String(r.spec || "").trim() || !specOf(pc)) return;
+      r.spec = specOf(pc);
+      const ch = charOf(pc);
+      if (ch) r.productChar = ch; else delete r.productChar;
+    })));
+  }
+  // Imported PFMEA processes (indices) -> their Control Plan: the text of each Process function / Requirement goes into
+  // the empty Product characteristics, its numbers into the empty specification / tolerance (as when typed).
+  // make: a process without a Control Plan gets one (an empty Control Plan first, else a new one at the end).
+  // Returns {cells, made}.
+  function importFnToCp(list, make) {
+    const blank = (v) => !String(v == null ? "" : v).trim(), out = { cells: 0, made: 0 };
+    list.forEach((i) => {
+      const s = doc.fmeaProcs[i];
+      if (!s || !s.fmea.some((r) => !blank(r.fn))) return;
+      if (!cpSheetsOf(s).length) {
+        if (!make || (blank(s.no) && blank(s.desc))) return;
+        const free = doc.controlPlans.findIndex((x, n) => !cpCont(n) && blank((x.procs[0] || {}).no) && blank((x.procs[0] || {}).desc) && !hasText((x.procs[0] || {}).rows));
+        let q;
+        if (free >= 0) q = doc.controlPlans[free].procs[0];
+        else {
+          const cp = cpLike(doc.controlPlans[Math.min(cpIndex, doc.controlPlans.length - 1)], doc.header);
+          doc.controlPlans.push(cp);
+          q = cp.procs[0];
+        }
+        q.no = s.no || "";
+        q.desc = s.desc || "";
+        out.made++;
+      }
+      s.fmea.forEach((r, j) => {
+        if (blank(r.fn)) return;
+        const row = cpRowOf(s, j, true);
+        if (!row) return;
+        const before = [row.productChar, row.spec].join("\u0000");
+        fnToCp(i, j, "", r.fn);
+        if ([row.productChar, row.spec].join("\u0000") !== before) out.cells++;
+      });
+      if (s.cpLink) cpRowsLikeFmea(i, false);
+      if (slOn(s)) cpSlLikeFmea(i);
+    });
+    return out;
+  }
+  const cpNote = (r) => " The empty Product characteristics / specifications of the Control Plan were filled from the Process function / Requirement" +
+    (r.made ? ` (${r.made} Control Plan${r.made === 1 ? "" : "s"} added for processes that had none)` : "") + ".";
+  // fill mode: writes the chosen columns into the section; returns {cells, over (cells that had other text), added}
+  function secFill(res) {
+    const sec = secImp.sec, fields = secMapped(), ided = secIded(), out = { cells: 0, over: 0, added: 0, used: 0, fmea: new Set() };
+    // an empty process / step on the website (no number, no name, nothing in its rows): filled before new ones are added
+    const blank = (v) => !String(v == null ? "" : v).trim();
+    const emptyStep = (x) => ["no", "desc", "machine", "variation", "productChar", "processChar", "moveTo", "moveBy"].every((k) => blank(x[k])) && !(x.symbols || []).length;
+    const put = (o, src, keys) => keys.forEach((k) => {
+      const v = src[k];
+      if (v == null || String(v).trim() === "") return;
+      const old = String(o[k] == null ? "" : o[k]).trim();
+      if (old && old !== String(v).trim()) out.over++;
+      o[k] = v;
+      out.cells++;
+    });
+    const addMerges = (proc, merges, start, keys, kind) => {
+      const add = (merges || []).filter((m) => keys.includes(m.f)).map((m) => ({ f: m.f, a: m.a + start, b: m.b + start }));
+      if (!add.length) return;
+      proc.merges = (proc.merges || []).filter((m) => !add.some((a) => a.f === m.f && a.a <= m.b && m.a <= a.b)).concat(add);
+      clipMerges(proc, kind);
+    };
+    if (sec === "pfd") {
+      const keys = fields.filter((f) => f !== "no" && f !== "desc").concat(fields.filter((f) => f === "no" || f === "desc"));
+      let pos = secImp.start;
+      (res.steps || []).forEach((s) => {
+        let st = null;
+        if (ided) {
+          st = doc.steps.find((x, i) => normKey(s.no) ? normKey(stepNo(x, i)) === normKey(s.no) : normKey(s.desc) && normKey(x.desc) === normKey(s.desc));
+        } else st = doc.steps[pos++];
+        if (!st && ided && (st = doc.steps.find(emptyStep))) out.used++;
+        if (!st) { st = newStep(); doc.steps.push(st); out.added++; }
+        put(st, s, keys);
+        if (fields.includes("desc") && s.moveTo) st.moveTo = s.moveTo;
+        if (fields.includes("machine") && s.moveBy) st.moveBy = s.moveBy;
+        if (s.symbols.length) { st.symbols = s.symbols.slice(); st.moveSymbols = s.moveSymbols.slice(); }
+        // PFMEA processes linked to the step keep its number and name
+        doc.fmeaProcs.forEach((p) => { if (p.stepId === st.id) { p.no = st.no || ""; p.desc = st.desc || ""; } });
+      });
+    } else if (sec === "pfmea") {
+      const keys = fields.filter((f) => f !== "proc");
+      (res.fmeaProcs || []).forEach((p) => {
+        let i = secImp.target, start = secImp.start;
+        if (ided) {
+          start = 0;
+          i = doc.fmeaProcs.findIndex((x, k) => normKey(p.desc)
+            ? normKey(x.desc) === normKey(p.desc) && (!normKey(p.no) || !normKey(x.no) || normKey(x.no) === normKey(p.no))
+            : normKey(p.no) && normKey(stepNo(x, k)) === normKey(p.no));
+          if (i < 0) {
+            i = doc.fmeaProcs.findIndex((x) => blank(x.no) && blank(x.desc) && !hasText(x.fmea));
+            if (i >= 0) {
+              const q = doc.fmeaProcs[i];
+              q.no = p.no || "";
+              q.desc = p.desc || "";
+              // linked to an empty Process Flow step: the step gets the name too (as when typed); else no link
+              const st = q.stepId ? doc.steps.find((x) => x.id === q.stepId) : null;
+              if (st && blank(st.no) && blank(st.desc)) { st.no = q.no; st.desc = q.desc; }
+              else if (st) q.stepId = "";
+              out.used++;
+            }
+          }
+          if (i < 0) {
+            const q = newFmeaProc();
+            q.no = p.no || "";
+            q.desc = p.desc || "";
+            const st = doc.steps.find((x) => normKey(x.desc) && normKey(x.desc) === normKey(q.desc) && !doc.fmeaProcs.some((o) => o.stepId === x.id));
+            if (st) q.stepId = st.id;
+            doc.fmeaProcs.push(q);
+            i = doc.fmeaProcs.length - 1;
+            out.added++;
+          }
+        }
+        const s = doc.fmeaProcs[i];
+        if (!s) return;
+        p.fmea.forEach((r, j) => {
+          while (s.fmea.length <= start + j) s.fmea.push({});
+          const row = s.fmea[start + j], was = row.fn;
+          put(row, r, keys);
+          if (keys.includes("fn") && row.fn !== was) fnToCp(i, start + j, was, row.fn);
+        });
+        addMerges(s, p.merges, start, keys, "fmea");
+        out.fmea.add(i);
+        followCp(i);
+      });
+    } else {
+      const keys = fields.filter((f) => !["no", "desc", "machine", "reaction"].includes(f));
+      (res.cps || []).forEach((c) => c.procs.forEach((p) => {
+        let ks = null, start = secImp.start;
+        if (ided) {
+          start = 0;
+          const k = doc.controlPlans.findIndex((x) => {
+            const q = x.procs[0] || {};
+            return normKey(p.desc) ? normKey(q.desc) === normKey(p.desc) && (!normKey(p.no) || !normKey(q.no) || normKey(q.no) === normKey(p.no))
+              : normKey(p.no) && normKey(q.no) === normKey(p.no);
+          });
+          const free = k >= 0 ? -1 : doc.controlPlans.findIndex((x, n) => !cpCont(n) && blank((x.procs[0] || {}).no) && blank((x.procs[0] || {}).desc) && !hasText((x.procs[0] || {}).rows));
+          if (k >= 0) ks = cpRun(k);
+          else if (free >= 0) {
+            const q = doc.controlPlans[free].procs[0];
+            q.no = p.no || "";
+            q.desc = p.desc || "";
+            ks = [free];
+            out.used++;
+          } else {
+            const cp = cpLike(doc.controlPlans[cpIndex], doc.header);
+            cp.procs[0].no = p.no || "";
+            cp.procs[0].desc = p.desc || "";
+            doc.controlPlans.push(cp);
+            ks = [doc.controlPlans.length - 1];
+            out.added++;
+          }
+        } else ks = cpRun(Math.min(secImp.target, doc.controlPlans.length - 1));
+        // title block details of the file go into empty ones
+        const cp0 = doc.controlPlans[ks[0]];
+        Object.entries(c.cp || {}).forEach(([k, v]) => { if (String(v || "").trim() && !String(cp0[k] || "").trim()) cp0[k] = v; });
+        ["machine", "reaction"].forEach((f) => {
+          if (!fields.includes(f) || !String(p[f] || "").trim()) return;
+          ks.forEach((k, n) => { const q = doc.controlPlans[k].procs[0]; if (n === 0) put(q, p, [f]); else q[f] = p[f]; });
+        });
+        const lists = ks.map((k) => doc.controlPlans[k].procs[0].rows);
+        const at = (j) => {   // row j over the sheets; the last sheet gets the new rows
+          let off = 0;
+          for (let n = 0; n < lists.length; n++) {
+            if (j < off + lists[n].length || n === lists.length - 1) {
+              while (off + lists[n].length <= j) lists[n].push({});
+              return { n, j: j - off, row: lists[n][j - off] };
+            }
+            off += lists[n].length;
+          }
+        };
+        p.rows.forEach((r, j) => {
+          // the numbers taken out of the Product characteristic go into the specification with it
+          put(at(start + j).row, r, keys.includes("productChar") && !keys.includes("spec") ? keys.concat("spec") : keys);
+        });
+        // merges inside one sheet
+        (p.merges || []).filter((m) => keys.includes(m.f)).forEach((m) => {
+          const a = at(start + m.a), b = at(start + m.b);
+          if (a.n !== b.n) return;
+          addMerges(doc.controlPlans[ks[a.n]].procs[0], [{ f: m.f, a: a.j, b: b.j }], 0, keys, "cp");
+        });
+      }));
+    }
+    return out;
+  }
+
   function viewFile() {
     const cur = proj
       ? `Open now: <b>${esc(proj.name)}</b> · ${dirty ? `<span class="dirty">unsaved changes</span>` : "saved " + esc(when(proj.savedAt))}`
@@ -1200,6 +1604,20 @@
           <button type="button" data-act="projRefresh">Refresh list</button>
         </div>
         <div id="projList">${projListHtml()}</div>
+      </section>
+      <section class="card" id="importCard">
+        <h2>Import from an Excel file</h2>
+        <p class="hint">Already have the PFD, PFMEA or Control Plan in Excel? Choose the file (.xlsx / .xlsm): each sheet's column
+          headings are recognised (as in the format: <i>Process Description, SL #, Potential Failure Mode, SEV … Product
+          Characteristics, Least Count, Sample Size …</i>) and the rows are read into the website, where every row can then be
+          edited. Columns that are not in the file stay empty. Processes come from the merged process number / name cells; other
+          merged cells stay merged; Process Flow symbols are read from the shapes; the title block (customer, part name,
+          prepared by …) is read too. Nothing is changed until you press one of the Import buttons.</p>
+        <div class="row">
+          <button type="button" class="primary" data-act="xlsPick">Choose Excel file…</button>
+          <input type="file" id="xlsFile" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+        </div>
+        <div id="importOut">${importHtml()}</div>
       </section>
       <section class="card">
         <h2>Copy on this PC</h2>
@@ -1314,7 +1732,7 @@
     const y = window.scrollY;
     showSymbols();
     applyHidden();
-    $("view").innerHTML = VIEWS[tab]();
+    $("view").innerHTML = (SEC_ID[tab] ? secImportCard(tab) : "") + VIEWS[tab]();
     document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
     document.querySelectorAll("#view textarea").forEach(grow);
     if (tab === "file") { wireUpload(); refreshList(false); }
@@ -1725,6 +2143,73 @@
       status("Saved the project file “" + baseName() + ".pfd.json”.", "ok");
       return false;
     },
+    xlsPick() { $("xlsFile").click(); return false; },
+    secPick(d) { secPending = d.sec; $("secFile").click(); return false; },
+    secCancel() { secImp = null; render(); return false; },
+    secGo() {
+      if (!secImp || !secMapped().length) return false;
+      const sec = secImp.sec, res = secRead(), what = SEC_WHAT[sec], name = secImp.name;
+      cpSplitChars(res);
+      const empty = !(sec === "pfd" ? res.steps : sec === "pfmea" ? res.fmeaProcs : res.cps);
+      if (empty) { status(`No rows were found under the heading row in “${name}”.`, "err"); return false; }
+      const backup = JSON.stringify(doc);
+      // empty document details are filled from the sheet's title block
+      Object.entries(res.header).forEach(([k, v]) => { if (String(v || "").trim() && !String(doc.header[k] || "").trim()) doc.header[k] = v; });
+      let msg;
+      if (secImp.mode === "replace") {
+        if (!confirm(`The whole ${what} of this project will be replaced by the rows in “${name}” (the columns not chosen are left empty). Continue?`)) { doc = JSON.parse(backup); return false; }
+        const only = { header: {}, steps: null, fmeaProcs: null, cps: null };
+        only[{ pfd: "steps", pfmea: "fmeaProcs", cp: "cps" }[sec]] = res[{ pfd: "steps", pfmea: "fmeaProcs", cp: "cps" }[sec]];
+        doc = applyImport(doc, only, false);
+        if (sec === "cp") cpIndex = 0;
+        msg = `Replaced the ${what} with the rows from “${name}”: every row can now be edited.`;
+        if (sec === "pfmea") { msg += cpNote(importFnToCp(doc.fmeaProcs.map((x, i) => i), true)); doc = fix(doc); }
+      } else {
+        const r = secFill(res);
+        if (r.over && !confirm(`${r.over} cell${r.over === 1 ? "" : "s"} that already ${r.over === 1 ? "has" : "have"} other text will be overwritten by the file's values. Continue?`)) {
+          doc = JSON.parse(backup);
+          return false;
+        }
+        const cpr = sec === "pfmea" && secMapped().includes("fn") ? importFnToCp([...r.fmea], true) : null;
+        doc = fix(doc);
+        msg = `Filled ${r.cells} cell${r.cells === 1 ? "" : "s"} of the ${what} from “${name}”` +
+          ([r.used ? `${r.used} empty ${sec === "pfd" ? "step" : "process"}${r.used === 1 ? "" : "es"} filled` : "",
+            r.added ? `${r.added} new ${sec === "pfd" ? "step" : "process"}${r.added === 1 ? "" : "es"} added at the end` : ""].filter(Boolean).join(", ").replace(/^(.+)$/, " ($1)")) + "." +
+          (cpr ? cpNote(cpr) : "");
+      }
+      cpSel.clear();
+      secImp = null;
+      save();
+      render();
+      status(msg, "ok");
+      return false;
+    },
+    xlsCancel() { imported = null; $("importOut").innerHTML = ""; return false; },
+    xlsNew() {
+      if (!imported) return false;
+      if (dirty && !confirm(lossText("import the Excel file as a new project"))) return false;
+      const { name, res } = imported;
+      cpSplitChars(res);
+      doc = applyImport(newDoc(), res, true);
+      const cpr = res.fmeaProcs ? importFnToCp(doc.fmeaProcs.map((x, i) => i), !res.cps) : null;
+      doc = fix(doc);
+      $("fileName").value = name.replace(/\.(xlsx|xlsm)$/i, "");
+      setProj(null, true);
+      finishImport(`Imported “${name}” as a new project: every row can now be edited. Press Save to add it to the project list.` + (cpr ? cpNote(cpr) : ""));
+      return false;
+    },
+    xlsInto() {
+      if (!imported) return false;
+      const { name, res } = imported;
+      const parts = [res.steps && "Process Flow", res.fmeaProcs && "PFMEA", res.cps && "Control Plan(s)"].filter(Boolean).join(", ");
+      if (!confirm(`The ${parts} of the project open now will be replaced by the ones in “${name}”. Empty document details are filled from the file. Continue?`)) return false;
+      cpSplitChars(res);
+      doc = applyImport(doc, res, false);
+      const cpr = res.fmeaProcs ? importFnToCp(doc.fmeaProcs.map((x, i) => i), !res.cps) : null;
+      doc = fix(doc);
+      finishImport(`Imported the ${parts} from “${name}” into this project: every row can now be edited.` + (cpr ? cpNote(cpr) : ""));
+      return false;
+    },
     projOpen() {
       if (dirty && !confirm(lossText("open a project file"))) return false;
       $("projFile").click();
@@ -1899,6 +2384,60 @@
     const again = document.querySelector(el.dataset.cplink != null ? `[data-cplink="${i}"]` : el.dataset.cpsllink != null ? `[data-cpsllink="${i}"]` : `[data-fmearows="${i}"]`);
     if (again) again.focus();
     status(msg, "ok");
+  });
+
+  // the section import: the file, then the sheet / heading row / columns / mode chosen
+  document.addEventListener("change", (e) => {
+    if (e.target.id !== "secFile" || !e.target.files[0]) return;
+    const f = e.target.files[0], sec = secPending || tab;
+    e.target.value = "";
+    status("Reading “" + f.name + "” …");
+    f.arrayBuffer().then((buf) => PFDGenerator.importSheets(buf)).then((sheets) => {
+      if (!sheets.length) throw new Error("the file has no sheets");
+      // the sheet whose headings fit the section best (a sheet named after the section wins a close call)
+      const hint = { pfd: /pfd|flow/i, pfmea: /fmea/i, cp: /control|\bcp\b/i }[sec];
+      let si = 0, best = -1;
+      sheets.forEach((sh, n) => {
+        const h = PFDGenerator.importGuess(sh, sec), sc = h.score + (hint.test(sh.name) ? 3 : 0);
+        if (sc > best) { best = sc; si = n; }
+      });
+      secImp = { sec, name: f.name, sheets, si: 0, row: 0, cols: [], map: {}, mode: "fill",
+        target: sec === "cp" ? cpIndex : 0, start: 0 };
+      secHead(si);
+      render();
+      const n = secMapped().length;
+      status(n ? `“${f.name}”: ${n} column${n === 1 ? "" : "s"} recognised — check where each column goes, then press Import.`
+        : `“${f.name}”: no column heading was recognised — choose where each column goes.`, "ok");
+    }).catch((err) => status("Could not read the Excel file: " + err.message, "err"));
+  });
+  document.addEventListener("change", (e) => {
+    const el = e.target, ds = el.dataset || {};
+    if (!secImp) return;
+    if (ds.impsheet != null) secHead(+el.value);
+    else if (ds.improw != null) secHead(secImp.si, Math.max(0, Math.floor(+el.value) || 0));
+    else if (ds.impmap != null) {
+      const c = +ds.impmap;
+      Object.keys(secImp.map).forEach((k) => { if (el.value && secImp.map[k] === el.value) delete secImp.map[k]; });   // one column per field
+      if (el.value) secImp.map[c] = el.value; else delete secImp.map[c];
+    } else if (ds.impmode != null) { if (el.checked) secImp.mode = el.value; }
+    else if (ds.imptarget != null) secImp.target = +el.value;
+    else if (ds.impstart != null) secImp.start = Math.max(0, secImp.sec === "pfd" ? +el.value : (Math.floor(+el.value) || 1) - 1);
+    else return;
+    render();
+  });
+
+  document.addEventListener("change", (e) => {
+    if (e.target.id !== "xlsFile" || !e.target.files[0]) return;
+    const f = e.target.files[0];
+    e.target.value = "";
+    status("Reading “" + f.name + "” …");
+    f.arrayBuffer().then((buf) => PFDGenerator.importXlsx(buf)).then((res) => {
+      imported = { name: f.name, res };
+      const out = $("importOut");
+      if (out) out.innerHTML = importHtml();
+      const n = res.report.length;
+      status(n ? `“${f.name}”: ${n} sheet${n === 1 ? "" : "s"} recognised — check what was found, then press Import.` : `Nothing to import was found in “${f.name}”.`, n ? "ok" : "err");
+    }).catch((err) => status("Could not read the Excel file: " + err.message, "err"));
   });
 
   document.addEventListener("change", (e) => {
