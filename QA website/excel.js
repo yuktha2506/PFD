@@ -72,7 +72,7 @@
         margins: Object.assign({ left: .7, right: .7, top: .75, bottom: .75, header: .3, footer: .3 }, ps.margins)
       };
       // Page footer. The register forms print "Format No.: / Rev No.:" there; those two become fill-in boxes.
-      const hf = ws.headerFooter || {}, form = /^&R\s*Format No\.?\s*:[ \t]*([^\n]*?)[ \t]*\r?\n\s*Rev No\.?\s*:\s*(.*?)\s*$/s.exec(hf.oddFooter || '');
+      const hf = ws.headerFooter || {}, form = /^&R\s*Format No\.?\s*[:;][ \t]*([^\n]*?)[ \t]*\r?\n\s*Rev No\.?\s*:\s*(.*?)\s*$/s.exec(hf.oddFooter || '');
       if (form) sh.foot = { format: form[1].replace(/&&/g, '&'), rev: form[2].replace(/&&/g, '&') }; else if (hf.oddFooter) {
         const by = /^&L\s*Prepared by\s*:\s*((?:&&|[^&])*)&R\s*Approved by\s*:\s*((?:&&|[^&])*)$/i.exec(hf.oddFooter);
         if (by) sh.sign = { prepared: by[1].trim().replace(/&&/g, '&'), approved: by[2].trim().replace(/&&/g, '&') }; else sh.footer = hf.oddFooter;
