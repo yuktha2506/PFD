@@ -205,6 +205,33 @@
   .imp-sum { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-top: 12px; background: var(--accent-soft); font-size: 13px; }
   .imp-sum ul { margin: 0; padding-left: 18px; }
   .imp-card { padding-top: 12px; padding-bottom: 12px; }
+  .uplist { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; display: grid; gap: 6px; font-size: 13px; }
+  .uplist .uphead { font-weight: 600; }
+  .uprow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .uprow .upname { font-weight: 600; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .uprow .grow { flex: 1; }
+  .uprow button.updel { color: var(--danger); border-color: var(--danger); font-weight: 600; }
+  .uprow button.updel:hover { background: var(--danger); color: #fff; border-color: var(--danger); }
+  #xlsView { position: fixed; inset: 0; z-index: 9000; background: rgba(0,0,0,.45); display: none; align-items: center; justify-content: center; }
+  #xlsView.on { display: flex; }
+  .xv-box { background: var(--card); color: var(--ink); border-radius: 12px; width: 94vw; height: 90vh; display: flex; flex-direction: column;
+    box-shadow: 0 10px 40px rgba(0,0,0,.35); overflow: hidden; }
+  .xv-top { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .xv-top .grow { flex: 1; }
+  .xv-tabs { display: flex; gap: 4px; flex-wrap: wrap; padding: 8px 14px 0; border-bottom: 1px solid var(--line); }
+  .xv-tabs button { border-radius: 6px 6px 0 0; border-bottom: 0; }
+  .xv-tabs button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .xv-wrap { flex: 1; overflow: auto; }
+  table.xv { border-collapse: collapse; font-size: 12px; }
+  table.xv th, table.xv td { border: 1px solid var(--line); padding: 3px 6px; vertical-align: top; white-space: pre-wrap; max-width: 320px; }
+  table.xv thead th { position: sticky; top: 0; background: var(--bg); z-index: 1; }
+  table.xv tbody th { position: sticky; left: 0; background: var(--bg); color: var(--muted); font-weight: 400; }
+  #dropAll { position: fixed; inset: 0; z-index: 9999; display: none; align-items: center; justify-content: center; pointer-events: none;
+    background: rgba(20, 80, 160, .18); border: 4px dashed var(--accent, #2f7de1); }
+  #dropAll.on { display: flex; }
+  #dropAll > div { background: var(--card, #fff); color: inherit; border-radius: 12px; padding: 22px 34px; box-shadow: 0 10px 30px rgba(0,0,0,.25);
+    display: grid; gap: 6px; text-align: center; font-size: 15px; }
+  #dropAll b { font-size: 20px; }
   .imp-head { align-items: center; gap: 10px; flex-wrap: wrap; }
   .imp-where { align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 6px; }
   .imp-where select { max-width: 340px; }
@@ -455,13 +482,14 @@
   let tab = prefs.tab || "details";
   let cpIndex = 0;
   // Control Plan merging: ticked rows ("k.i.j", not saved) and the columns the Merge buttons act on
-  const CP_MERGE = [["lc", "Least count"], ["size", "Sample size"], ["freq", "Sample freq."], ["poka", "Poka-yoke"], ["control", "Control method"], ["resp", "Responsibility"]];
+  const CP_MERGE = [["productChar", "Product characteristics"], ["cls", "Spl. char. class"], ["spec", "Specification / tolerance"],
+    ["method", "Methods"], ["lc", "Least count"], ["size", "Sample size"], ["freq", "Sample freq."], ["poka", "Poka-yoke"], ["control", "Control method"], ["resp", "Responsibility"]];
   const FMEA_MERGE = [["sl", "SL #"], ["fn", "Process function"], ["mode", "Failure mode"], ["effect", "Effect"], ["sev", "SEV"], ["cls", "Class"],
     ["cause", "Cause"], ["occ", "OCC"], ["prevention", "Prevention"], ["detection", "Detection"], ["det", "DET"], ["rpn", "RPN"],
     ["action", "Recommended action"], ["resp", "Responsibility"], ["taken", "Actions taken"], ["s", "S"], ["o", "O"], ["d", "D"], ["rpn2", "RPN (after)"]];
   // per section: the columns offered, the columns a saved merge may have, the rows, the process, the selection prefix
   const MERGE = {
-    cp: { cols: CP_MERGE, valid: ["sl", ...CP_MERGE.map((c) => c[0])], rows: (p) => p.rows,
+    cp: { cols: [["sl", "SL"], ...CP_MERGE], valid: ["sl", ...CP_MERGE.map((c) => c[0])], rows: (p) => p.rows,
       proc: (i) => doc.controlPlans[cpIndex].procs[i], sel: () => "cp" + cpIndex },
     fmea: { cols: FMEA_MERGE, valid: FMEA_MERGE.map((c) => c[0]), rows: (p) => p.fmea,
       proc: (i) => doc.fmeaProcs[i], sel: () => "fmea" },
@@ -579,7 +607,7 @@
       const a = Math.max(0, Math.floor(+m.a)), b = Math.min(n - 1, Math.floor(+m.b));
       if (!(b > a) || out.some((o) => o.f === m.f && a <= o.b && b >= o.a)) return;
       if (rows.slice(a + 1, b + 1).some((r) => r && r.newPage)) return;
-      out.push({ f: m.f, a, b });
+      out.push(m.fm ? { f: m.f, a, b, fm: 1 } : { f: m.f, a, b });   // fm: an SL merge copied from the PFMEA
     });
     return out;
   }
@@ -659,7 +687,7 @@
   // Columns that can be hidden while typing (website only; Excel keeps every column). prefs.hideCols = {fmea:[], cp:[]}
   const COL_KEYS = {
     fmea: FMEA_MERGE.map((c) => c[0]),
-    cp: ["sl", "productChar", "cls", "spec", "method", ...CP_MERGE.map((c) => c[0])],
+    cp: ["sl", ...CP_MERGE.map((c) => c[0])],
   };
   const TABLE_OF = { fmea: "table.t.fmea", cp: "table.t.cpt" };
   const hiddenCols = (kind) => ((prefs.hideCols || {})[kind] || []).filter((k) => COL_KEYS[kind].includes(k));
@@ -714,8 +742,10 @@
     let off = 0;
     cpSheetsOf(s, D).forEach((k) => {
       const p = D.controlPlans[k].procs[0], n = p.rows.length;
-      p.merges = (p.merges || []).filter((m) => m.f !== "sl");
-      sl.forEach((m) => { const a = m.a - off, b = m.b - off; if (a >= 0 && b < n && b > a) p.merges.push({ f: "sl", a, b }); });
+      // merged SL cells in the PFMEA: the Control Plan's SL is merged the same way (marked fm);
+      // none: the SL merges made in the Control Plan itself stay
+      p.merges = (p.merges || []).filter((m) => m.f !== "sl" || (!sl.length && !m.fm));
+      sl.forEach((m) => { const a = m.a - off, b = m.b - off; if (a >= 0 && b < n && b > a) p.merges.push({ f: "sl", a, b, fm: 1 }); });
       if (!p.merges.length) delete p.merges;
       off += n;
     });
@@ -725,14 +755,32 @@
   // the text goes to "Product characteristics", its numbers (with Ø, ±, tolerances, units) to
   // "Product / process specification / tolerance". A Control Plan box follows only while it is empty or
   // still holds what was copied before, so anything typed in the Control Plan is kept.
-  // the numbers of a text, with material / grade codes whole: "AL 6063-T6", "6063-T6", "SS 304L", "EN8", "C45", "IS 2062"
-  const NUM_RE = /(?<![A-Za-z\d.])(?:(?:[A-Z]{1,4}|[A-Z][a-z])[\s-]?)?\d+(?:\.\d+)?(?:-[A-Za-z\d]+)*-[A-Za-z]+\d*[A-Za-z\d]*\b|(?:[⌀Ø∅±]\s*|\b(?:Ra|Rz|R|M)\s?|(?<![A-Za-z\d.]))\d+(?:\.\d+)?(?:\s*[±+\-\/x×]+\s*\d+(?:\.\d+)?)*(?:\s?[A-Za-z]{1,2}\d{1,2}\b)?(?:\s*(?:mm|µm|μm|deg|microns?|HRC|HRB|HB|HV)\b|°)?|(?<![A-Za-z\d.])(?:[A-Z]{1,4}|(?:SS|EN|AISI|SAE|SUS|SCM|IS|ASTM|DIN|JIS|AL|Al|Gr)\s)\d+[A-Z]{0,2}\b(?![.,]?\d)(?!\s*[±+\/x×])/g;
-  const specOf = (v) => (String(v || "").match(NUM_RE) || []).map((x) => x.trim()).join(", ");
-  // the words without the numbers: "Length 0.5±1.6" -> "Length", "Bore Ø12 H7, depth 15 mm" -> "Bore, depth"
-  const charOf = (v) => String(v || "").replace(NUM_RE, " ")
-    .replace(/[(\[{][\s,;:\-–=]*[)\]}]/g, " ")   // brackets left empty: "Grade (AL 6063-T6)" -> "Grade"
-    .replace(/[ \t]+/g, " ").replace(/ *([,;:]) */g, "$1 ").replace(/([,;:] )+/g, "$1")
-    .split("\n").map((l) => l.replace(/^[\s,;:\-–=]+|[\s,;:\-–=]+$/g, "")).filter(Boolean).join("\n");
+  // Product characteristic / specification split: the numbers (with material / grade / thread codes, tolerances,
+  // limits and units) go to the specification, the words stay.
+  const N = String.raw`\d+(?:\.\d+)?`;
+  const LIM = String.raw`(?:[Mm]ax|MAX|[Mm]in|MIN)(?:imum|\.)?`;
+  const MAT = String.raw`(?:SS|EN|AISI|SAE|SUS|SCM|IS|ASTM|DIN|JIS|BS|AL|Al|Gr)`;
+  const NUM_RE = new RegExp([
+    // grade / thread codes with a "-" suffix: AL 6063-T6, AL-6063-T6, 6063-T6, M8-6H
+    String.raw`(?<![A-Za-z\d.])(?:(?:[A-Z]{1,4}|Al|Gr)[\s-]?)?${N}(?:-[A-Za-z\d]+)*-\d*[A-Za-z]+[A-Za-z\d]*\b`,
+    // a known material prefix with a space: SS 304L, IS 2062 E250, AL 6063 T6
+    String.raw`(?<![A-Za-z\d.])${MAT}\s\d+[A-Z]{0,2}(?:[\s-][A-Z]{1,2}\d{1,3}[A-Z]?)?\b(?![.,]?\d)`,
+    // numbers: Ø12 H7/g6, M8x1.25-6g, 100 +0.1/-0.05, 5 to 10, R0.5 max, max 0.02, 45-50 HRC, 2 nos
+    String.raw`(?:${LIM}\s*)?(?:[⌀Ø∅±]\s*|\b(?:Ra|Rz|R|M)\s?|(?<![A-Za-z\d.])[+\-−]?)${N}` +
+      String.raw`(?:(?:\s*[±+\-−\/x×]+\s*|\s+to\s+)${N}(?![A-Za-z](?![A-Za-z])))*` +
+      String.raw`(?:\s?[A-Za-z]{1,2}\d{1,2}(?:\/[A-Za-z]{1,2}\d{1,2})?\b)?(?:-\d[A-Za-z]{1,2}\b)?` +
+      String.raw`(?:\s*(?:mm|µm|μm|deg|microns?|HRC|HRB|HB|HV|nos|Nos|NOS|pcs|places)\b|°)?(?:\s*${LIM}\b)?`,
+    // letters joined to numbers: SS304, EN8, C45
+    String.raw`(?<![A-Za-z\d.])[A-Z]{1,4}\d+[A-Z]{0,2}\b(?![.,]?\d)(?!\s*[±+\/x×])`,
+  ].join("|"), "g");
+  // brackets holding a number are opened up first: "Grade (AL 6063-T6)" -> "Grade AL 6063-T6"
+  const BRACKET = /[(\[{]([^()\[\]{}]*)[)\]}]/g;
+  const unwrap = (v) => String(v || "").replace(BRACKET, (m, inner) => (inner.match(NUM_RE) ? " " + inner + " " : m));
+  const specOf = (v) => (unwrap(v).match(NUM_RE) || []).map((x) => x.replace(/\s+/g, " ").trim()).join(", ");
+  const charOf = (v) => unwrap(v).replace(NUM_RE, " ")
+      .replace(/[(\[{][\s,;:\-–=]*[)\]}]/g, " ")
+      .replace(/[ \t]+/g, " ").replace(/ *([,;:]) */g, "$1 ").replace(/([,;:] )+/g, "$1")
+      .split("\n").map((l) => l.replace(/^[\s,;:\-–=]+|[\s,;:\-–=]+$/g, "")).filter(Boolean).join("\n");
   function cpRowOf(s, j, make) {   // row j of the process, counted over its Control Plan sheets in order
     const ks = cpSheetsOf(s);
     if (!ks.length) return null;
@@ -1092,6 +1140,8 @@
   const cpCont = (k) => k > 0 && cpKey(doc.controlPlans[k]) !== null && cpKey(doc.controlPlans[k]) === cpKey(doc.controlPlans[k - 1]);
   const cpLabel = (c, k) => { const p = c.procs[0] || {}; return (cpCont(k) ? "↳ continued: " : stepNo(p, k) + " – ") + ((p.desc || "").trim().split("\n")[0].slice(0, 28) || "(no name yet)"); };
 
+  // Control Plan sheet k whose SL follows the merged SL # of its PFMEA process (then SL is not merged by hand there)
+  const cpSlLocked = (k) => doc.fmeaProcs.some((s) => slOn(s) && hasSlMerge(s) && cpSheetsOf(s).includes(k));
   // CP side of "Same number of rows in the Control Plan" (ticked on a PFMEA process)
   function fmeaLinkNote(k) {
     const i = doc.fmeaProcs.findIndex((s) => (s.cpLink || (slOn(s) && hasSlMerge(s))) && cpSheetsOf(s).includes(k));
@@ -1122,19 +1172,18 @@
       const p = `${P}.procs.${i}`;
       const merges = cpMergeList(d);
       const slNo = PFDGenerator.slNumbers(d.rows.map(() => ({})), merges);   // merged SL cells (from the PFMEA) count once
-      const slFromFmea = merges.some((m) => m.f === "sl");
+      const slFromFmea = cpSlLocked(k);
       const rows = d.rows.map((r, j) => `<tr>
-        ${mergedTd(merges, "sl", j, slNo[j], "sl")}
-        <td data-col="productChar">${cellArea(`${p}.rows.${j}.productChar`)}</td><td data-col="cls">${cellArea(`${p}.rows.${j}.cls`)}</td>
-        <td data-col="spec">${cellArea(`${p}.rows.${j}.spec`)}</td><td data-col="method">${cellArea(`${p}.rows.${j}.method`)}</td>${CP_MERGE.map((c) => mergedTd(merges, c[0], j, cellArea(`${p}.rows.${j}.${c[0]}`), "", ["cp", i])).join("")}
+        ${mergedTd(merges, "sl", j, slNo[j], "sl", slFromFmea ? null : ["cp", i])}
+        ${CP_MERGE.map((c) => mergedTd(merges, c[0], j, cellArea(`${p}.rows.${j}.${c[0]}`), "", ["cp", i])).join("")}
         <td class="acts">${rowActs("cpRowAdd", "cpRowDel", `data-i="${i}" data-j="${j}"`)}</td></tr>`).join("");
-      const mergebar = mergeBar("cp", i, merges.filter((m) => m.f !== "sl"),
-        slFromFmea ? " The merged SL cells come from the PFMEA (SL merges in the Control Plan too)." : "");
+      const mergebar = mergeBar("cp", i, merges.filter((m) => !m.fm),
+        slFromFmea ? " The SL cells follow the merged SL # of the PFMEA (“SL merges in the Control Plan too” is ticked there): to merge SL here yourself, untick it in the PFMEA." : "");
       return `<section class="card step" id="cpstep-${d.id}">
         <h3 style="margin-bottom:10px">Process of ${cpName(k)}</h3>
         ${stepHeader(d, k, p, `<label class="f grow">Machine, device, jig, tools<textarea data-path="${p}.machine" rows="1">${esc(d.machine)}</textarea></label>`)}
         <p class="hint" style="margin:4px 0 8px">The reaction plan applies to <b>all rows of this process</b> — in the Control Plan it is
-          one merged cell next to the rows. Least count, sample size, frequency, poka-yoke, control method and responsibility
+          one merged cell next to the rows. The other columns (product characteristics … responsibility)
           are typed <b>in each row</b> below; to make one cell over several rows, use <b>Merge cells</b> above the table.</p>
         <div class="grid">
           ${field("Reaction plan", p + ".reaction", { area: true })}
@@ -1221,7 +1270,8 @@
     if (!res.report.length) return `<p class="suggest">No PFD, PFMEA or Control Plan table was recognised in “${esc(name)}”. The sheets need a row of
       column headings such as <i>Process Description, Potential Failure Mode, Product Characteristics</i>.</p>`;
     return `<div class="imp-sum">
-        <p style="margin:0 0 6px"><b>Found in “${esc(name)}”:</b></p>
+        <p style="margin:0 0 6px"><b>Found in “${esc(name)}”:</b>
+          ${imported.id ? `<button type="button" data-act="upView" data-id="${imported.id}" style="margin-left:8px">View file</button>` : ""}</p>
         <ul>${sheets}</ul>
         ${res.skipped.length ? `<p class="muted" style="margin:4px 0">Not recognised (skipped): ${res.skipped.map((n) => "“" + esc(n) + "”").join(", ")}</p>` : ""}
         ${hk.length ? `<p class="muted" style="margin:4px 0">Title block: ${hk.length} detail${hk.length === 1 ? "" : "s"} (customer, part name, prepared by …)</p>` : ""}
@@ -1246,13 +1296,15 @@
       });
     }
     if (res.fmeaProcs) {
+      const linked = new Set();   // steps taken by the new processes
       d.fmeaProcs = res.fmeaProcs.map((p) => {
         const q = Object.assign(newFmeaProc(), p);
         if (!q.merges || !q.merges.length) delete q.merges;
         if (!p.fmeaNewPage) delete q.fmeaNewPage;
         // linked to the Process Flow step with the same name (and number)
         const st = d.steps.find((x) => norm(x.desc) && norm(x.desc) === norm(q.desc) && (!norm(q.no) || !norm(x.no) || norm(x.no) === norm(q.no)));
-        if (st && !d.fmeaProcs.some((o) => o.stepId === st.id)) q.stepId = st.id;
+        q.stepId = st && !linked.has(st.id) ? st.id : "";
+        if (q.stepId) linked.add(q.stepId);
         return q;
       });
       // one Process Flow step per PFMEA process at most
@@ -1308,6 +1360,12 @@
     secImp.cols = PFDGenerator.importColumns(sh, h.row);
     secImp.map = {};
     Object.entries(h.cols).forEach(([f, c]) => { if (SEC_FIELDS[sec].includes(f)) secImp.map[c] = f; });
+    // Control Plan from a PFMEA-style sheet: its Process function / Requirement gives the Product characteristics
+    // (the numbers in it go to the specification, as when the PFMEA is typed)
+    if (sec === "cp" && !Object.values(secImp.map).includes("productChar")) {
+      const fn = secImp.cols.find((c) => !secImp.map[c.col] && /function|requirement/i.test(c.label));
+      if (fn) secImp.map[fn.col] = "productChar";
+    }
   }
   function secRead() {
     const cols = {};
@@ -1326,10 +1384,11 @@
         <b>Import from Excel</b>
         <span class="hint" style="margin:0">Already have some of these columns in Excel — even only one or two? Bring them in here; the other columns are not changed.</span>
         <span class="grow"></span>
+        <span class="muted" style="font-size:12px">or drag the file onto the page</span>
         <button type="button" class="${cur ? "" : "primary"}" data-act="secPick" data-sec="${sec}">${cur ? "Choose another file…" : "Import from Excel…"}</button>
         <input type="file" id="secFile" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
       </div>`;
-    if (!cur) return `<section class="card imp-card">${head}</section>`;
+    if (!cur) return `<section class="card imp-card">${head}${uploadsHtml(sec)}</section>`;
     const sheetSel = cur.sheets.map((sh, n) => `<option value="${n}"${n === cur.si ? " selected" : ""}>${esc(sh.name)}</option>`).join("");
     const opts = (f) => `<option value="">— not imported —</option>` + SEC_FIELDS[sec].map((x) =>
       `<option value="${x}"${x === f ? " selected" : ""}>${esc(secFieldName(sec, x))}</option>`).join("");
@@ -1367,6 +1426,7 @@
       <div class="imp-sum">
         <div class="row imp-where">
           <span>File: <b>${esc(cur.name)}</b></span>
+          ${cur.id ? `<button type="button" data-act="upView" data-id="${cur.id}">View file</button>` : ""}
           <label>Sheet <select data-impsheet>${sheetSel}</select></label>
           <label>Column headings in row <input type="number" min="0" data-improw value="${cur.row}" style="width:70px"></label>
           <span class="muted">(0 = the sheet has no heading row)</span>
@@ -1413,7 +1473,9 @@
       if (!s || !s.fmea.some((r) => !blank(r.fn))) return;
       if (!cpSheetsOf(s).length) {
         if (!make || (blank(s.no) && blank(s.desc))) return;
-        const free = doc.controlPlans.findIndex((x, n) => !cpCont(n) && blank((x.procs[0] || {}).no) && blank((x.procs[0] || {}).desc) && !hasText((x.procs[0] || {}).rows));
+        const emptyCp = (x, n) => !cpCont(n) && !hasText((x.procs[0] || {}).rows);
+        let free = blank(s.no) ? -1 : doc.controlPlans.findIndex((x, n) => emptyCp(x, n) && normKey((x.procs[0] || {}).no) === normKey(s.no));
+        if (free < 0) free = doc.controlPlans.findIndex((x, n) => emptyCp(x, n) && blank((x.procs[0] || {}).no) && blank((x.procs[0] || {}).desc));
         let q;
         if (free >= 0) q = doc.controlPlans[free].procs[0];
         else {
@@ -1441,6 +1503,16 @@
   const cpNote = (r) => " The empty Product characteristics / specifications of the Control Plan were filled from the Process function / Requirement" +
     (r.made ? ` (${r.made} Control Plan${r.made === 1 ? "" : "s"} added for processes that had none)` : "") + ".";
   // fill mode: writes the chosen columns into the section; returns {cells, over (cells that had other text), added}
+  // The process of `list` that a file's process p {no, desc} belongs to (-1: none):
+  // 1. the same name (and the same number where both have one typed);
+  // 2. the same typed number, when the file gives no name, or the process here has no name or nothing in its rows yet
+  //    (a process just added copies the next step's name). Automatic numbers (10, 20 … for an empty box) never match.
+  function matchProc(list, p, noOf, descOf, isEmpty, skip = () => false) {
+    const no = normKey(p.no), desc = normKey(p.desc);
+    let i = desc ? list.findIndex((x, n) => !skip(n) && normKey(descOf(x)) === desc && (!no || !normKey(noOf(x)) || normKey(noOf(x)) === no)) : -1;
+    if (i < 0 && no) i = list.findIndex((x, n) => !skip(n) && normKey(noOf(x)) === no && (!desc || !normKey(descOf(x)) || isEmpty(x)));
+    return i;
+  }
   function secFill(res) {
     const sec = secImp.sec, fields = secMapped(), ided = secIded(), out = { cells: 0, over: 0, added: 0, used: 0, fmea: new Set() };
     // an empty process / step on the website (no number, no name, nothing in its rows): filled before new ones are added
@@ -1466,7 +1538,8 @@
       (res.steps || []).forEach((s) => {
         let st = null;
         if (ided) {
-          st = doc.steps.find((x, i) => normKey(s.no) ? normKey(stepNo(x, i)) === normKey(s.no) : normKey(s.desc) && normKey(x.desc) === normKey(s.desc));
+          const stepEmpty = (x) => ["machine", "variation", "productChar", "processChar", "moveTo", "moveBy"].every((k) => blank(x[k])) && !(x.symbols || []).length;
+          st = doc.steps[matchProc(doc.steps, s, (x) => x.no, (x) => x.desc, stepEmpty)] || null;
         } else st = doc.steps[pos++];
         if (!st && ided && (st = doc.steps.find(emptyStep))) out.used++;
         if (!st) { st = newStep(); doc.steps.push(st); out.added++; }
@@ -1483,9 +1556,15 @@
         let i = secImp.target, start = secImp.start;
         if (ided) {
           start = 0;
-          i = doc.fmeaProcs.findIndex((x, k) => normKey(p.desc)
-            ? normKey(x.desc) === normKey(p.desc) && (!normKey(p.no) || !normKey(x.no) || normKey(x.no) === normKey(p.no))
-            : normKey(p.no) && normKey(stepNo(x, k)) === normKey(p.no));
+          i = matchProc(doc.fmeaProcs, p, (x) => x.no, (x) => x.desc, (x) => !hasText(x.fmea));
+          if (i >= 0) {   // matched by number: a process here without a name or number gets the file's
+            const q = doc.fmeaProcs[i], st = q.stepId ? doc.steps.find((x) => x.id === q.stepId) : null;
+            ["no", "desc"].forEach((f) => {
+              if (!blank(q[f]) || blank(p[f])) return;
+              q[f] = p[f];
+              if (st && blank(st[f])) st[f] = p[f];   // a linked step keeps the same number and name
+            });
+          }
           if (i < 0) {
             i = doc.fmeaProcs.findIndex((x) => blank(x.no) && blank(x.desc) && !hasText(x.fmea));
             if (i >= 0) {
@@ -1528,11 +1607,9 @@
         let ks = null, start = secImp.start;
         if (ided) {
           start = 0;
-          const k = doc.controlPlans.findIndex((x) => {
-            const q = x.procs[0] || {};
-            return normKey(p.desc) ? normKey(q.desc) === normKey(p.desc) && (!normKey(p.no) || !normKey(q.no) || normKey(q.no) === normKey(p.no))
-              : normKey(p.no) && normKey(q.no) === normKey(p.no);
-          });
+          const k = matchProc(doc.controlPlans, p, (x) => (x.procs[0] || {}).no, (x) => (x.procs[0] || {}).desc,
+            (x) => !hasText((x.procs[0] || {}).rows), cpCont);
+          if (k >= 0) ["no", "desc"].forEach((f) => { cpRun(k).forEach((n) => { const q = doc.controlPlans[n].procs[0]; if (blank(q[f]) && !blank(p[f])) q[f] = p[f]; }); });
           const free = k >= 0 ? -1 : doc.controlPlans.findIndex((x, n) => !cpCont(n) && blank((x.procs[0] || {}).no) && blank((x.procs[0] || {}).desc) && !hasText((x.procs[0] || {}).rows));
           if (k >= 0) ks = cpRun(k);
           else if (free >= 0) {
@@ -1583,6 +1660,168 @@
     return out;
   }
 
+  // ---- Uploaded Excel files: kept in this browser (IndexedDB) so a refresh does not lose them, with an
+  // import that was started but not finished (PENDING). Each file can be viewed, used again or deleted.
+  const UPDB = "pfd-editor-uploads", PENDING = "pfd-editor-import-v1";
+  let uploads = [];   // [{id, name, size, addedAt}], newest first
+  let pendingReady = false;   // the import kept before a refresh is restored first
+  function idbOpen() {
+    return new Promise((ok, bad) => {
+      if (!window.indexedDB) return bad(new Error("this browser cannot keep files"));
+      const r = indexedDB.open(UPDB, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("files", { keyPath: "id" });
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => bad(r.error);
+    });
+  }
+  async function idbDo(mode, fn) {
+    const db = await idbOpen();
+    return new Promise((ok, bad) => {
+      const tx = db.transaction("files", mode), req = fn(tx.objectStore("files"));
+      tx.oncomplete = () => { db.close(); ok(req ? req.result : undefined); };
+      tx.onerror = tx.onabort = () => { db.close(); bad(tx.error || new Error("could not keep the file")); };
+    });
+  }
+  async function uploadsRefresh() {
+    try {
+      const list = [];
+      const db = await idbOpen();
+      await new Promise((ok, bad) => {   // names only: the files' bytes are read when needed
+        const tx = db.transaction("files", "readonly"), cur = tx.objectStore("files").openCursor();
+        cur.onsuccess = () => { const c = cur.result; if (!c) return; const { id, name, size, addedAt, sec } = c.value; list.push({ id, name, size, addedAt, sec: sec || "file" }); c.continue(); };
+        tx.oncomplete = () => { db.close(); ok(); };
+        tx.onerror = () => { db.close(); bad(tx.error); };
+      });
+      uploads = list.sort((a, b) => b.addedAt - a.addedAt);
+    } catch (e) { uploads = []; }
+  }
+  // keeps file f (its bytes buf); the same file uploaded again replaces the older copy. Returns its id ("" if not kept).
+  // sec: the tab it was uploaded on (pfd / pfmea / cp; "file" = the whole-workbook import): it is listed there only
+  async function uploadKeep(name, buf, sec) {
+    const same = uploads.find((u) => u.name === name && u.size === buf.byteLength && u.sec === sec);
+    const id = same ? same.id : uid();
+    try {
+      await idbDo("readwrite", (st) => st.put({ id, name, size: buf.byteLength, addedAt: Date.now(), sec, bytes: buf.slice(0) }));
+    } catch (e) {
+      status("The file is used, but could not be kept in this browser: " + e.message, "err");
+      return "";
+    }
+    await uploadsRefresh();
+    return id;
+  }
+  const uploadGet = (id) => idbDo("readonly", (st) => st.get(id));
+  const sizeText = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
+  const dateText = (t) => { const d = new Date(t); const p = (x) => String(x).padStart(2, "0"); return `${p(d.getDate())}-${p(d.getMonth() + 1)}-${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+
+  // the import being set up, kept so that it is still there after a refresh
+  function savePending() {
+    if (!pendingReady) return;
+    try {
+      if (secImp && secImp.id) {
+        const { sec, id, name, si, row, map, mode, target, start } = secImp;
+        localStorage.setItem(PENDING, JSON.stringify({ kind: "sec", sec, id, name, si, row, map, mode, target, start }));
+      } else if (imported && imported.id) {
+        localStorage.setItem(PENDING, JSON.stringify({ kind: "xls", id: imported.id, name: imported.name }));
+      } else localStorage.removeItem(PENDING);
+    } catch (e) {}
+  }
+  async function restorePending() {
+    let p = null;
+    try { p = JSON.parse(localStorage.getItem(PENDING)); } catch (e) {}
+    if (!p || !p.id) return;
+    const rec = await uploadGet(p.id).catch(() => null);
+    if (!rec) { localStorage.removeItem(PENDING); return; }
+    if (p.kind === "sec" && SEC_ID[p.sec]) {
+      const sheets = await PFDGenerator.importSheets(rec.bytes);
+      if (!sheets.length) return;
+      secImp = Object.assign({ cols: [], map: {}, mode: "fill", target: 0, start: 0 }, p, { name: rec.name, sheets });
+      secImp.si = Math.min(Math.max(0, +secImp.si || 0), sheets.length - 1);
+      secImp.cols = PFDGenerator.importColumns(sheets[secImp.si], secImp.row);
+    } else if (p.kind === "xls") {
+      imported = { name: rec.name, res: await PFDGenerator.importXlsx(rec.bytes), id: p.id };
+    }
+  }
+
+  // the list of kept files: sec = the section tab it is shown on ("" = the Project file tab)
+  function uploadsHtml(sec) {
+    const mine = uploads.filter((u) => u.sec === (sec || "file"));   // only the files uploaded on this tab
+    if (!mine.length) return "";
+    const use = sec ? `Import into the ${SEC_WHAT[sec]}` : "Import workbook";
+    return `<div class="uplist">
+        <div class="muted uphead">Uploaded Excel files <span style="font-weight:400">(kept in this browser — a refresh does not lose them)</span></div>
+        ${mine.map((u) => `<div class="uprow">
+          <span class="upname" title="${esc(u.name)}">${esc(u.name)}</span>
+          <span class="muted">${sizeText(u.size)} · ${dateText(u.addedAt)}</span>
+          <span class="grow"></span>
+          <button type="button" data-act="upView" data-id="${u.id}">View</button>
+          <button type="button" data-act="upUse" data-id="${u.id}" data-sec="${sec}">${use}</button>
+          <button type="button" class="updel" data-act="upDel" data-id="${u.id}" title="Delete this file from the list">Delete</button>
+        </div>`).join("")}
+      </div>`;
+  }
+
+  // ---- the viewer: the workbook's sheets as tables (merged cells merged), in a window over the page
+  let xv = null;   // {name, sheets, si}
+  const XV_ROWS = 400, XV_COLS = 40;
+  function xvHtml() {
+    const sh = xv.sheets[xv.si];
+    const R = Math.min(sh.maxRow, XV_ROWS), C = Math.min(sh.maxCol, XV_COLS);
+    const top = new Map(), covered = new Set();
+    sh.merges.forEach((m) => {
+      if (m.r1 > R || m.c1 > C) return;
+      top.set(m.r1 + "," + m.c1, m);
+      for (let r = m.r1; r <= Math.min(m.r2, R); r++) for (let c = m.c1; c <= Math.min(m.c2, C); c++) if (r !== m.r1 || c !== m.c1) covered.add(r + "," + c);
+    });
+    let body = "";
+    for (let r = 1; r <= R; r++) {
+      let tr = `<th>${r}</th>`;
+      for (let c = 1; c <= C; c++) {
+        const k = r + "," + c;
+        if (covered.has(k)) continue;
+        const m = top.get(k), span = m ? ` rowspan="${Math.min(m.r2, R) - m.r1 + 1}" colspan="${Math.min(m.c2, C) - m.c1 + 1}"` : "";
+        tr += `<td${span}>${esc(sh.cells.get(k) || "")}</td>`;
+      }
+      body += `<tr>${tr}</tr>`;
+    }
+    let head = "<th></th>";
+    for (let c = 1; c <= C; c++) {
+      let n = c, s = "";
+      while (n > 0) { s = String.fromCharCode(65 + ((n - 1) % 26)) + s; n = Math.floor((n - 1) / 26); }
+      head += `<th>${s}</th>`;
+    }
+    const tabs = xv.sheets.map((x, n) => `<button type="button" class="${n === xv.si ? "on" : ""}" data-act="xvSheet" data-n="${n}">${esc(x.name)}</button>`).join("");
+    const cut = sh.maxRow > R || sh.maxCol > C ? `<span class="muted">Showing the first ${R} rows and ${C} columns.</span>` : "";
+    return `<div class="xv-box" role="dialog" aria-label="${esc(xv.name)}">
+        <div class="xv-top"><b>${esc(xv.name)}</b>${cut}<span class="grow"></span><button type="button" data-act="xvClose">Close (Esc)</button></div>
+        <div class="xv-tabs">${tabs}</div>
+        <div class="xv-wrap">${R && C ? `<table class="xv"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>` : `<p class="muted" style="padding:16px">This sheet is empty.</p>`}</div>
+      </div>`;
+  }
+  function xvShow() {
+    let el = $("xlsView");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "xlsView";
+      el.addEventListener("click", (e) => { if (e.target === el) xvClose(); });
+      document.body.appendChild(el);
+    }
+    el.innerHTML = xvHtml();
+    el.classList.add("on");
+  }
+  function xvClose() { xv = null; const el = $("xlsView"); if (el) { el.classList.remove("on"); el.innerHTML = ""; } }
+  async function xvOpen(id) {
+    const rec = await uploadGet(id).catch(() => null);
+    if (!rec) { status("That file is no longer kept in this browser.", "err"); await uploadsRefresh(); render(); return; }
+    status("Opening “" + rec.name + "” …");
+    try {
+      const sheets = await PFDGenerator.importSheets(rec.bytes);
+      xv = { name: rec.name, sheets, si: 0 };
+      xvShow();
+      status("“" + rec.name + "”: " + sheets.length + " sheet" + (sheets.length === 1 ? "" : "s") + ".", "ok");
+    } catch (e) { status("Could not read the Excel file: " + e.message, "err"); }
+  }
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && xv) xvClose(); });
+
   function viewFile() {
     const cur = proj
       ? `Open now: <b>${esc(proj.name)}</b> · ${dirty ? `<span class="dirty">unsaved changes</span>` : "saved " + esc(when(proj.savedAt))}`
@@ -1617,9 +1856,11 @@
           prepared by …) is read too. Nothing is changed until you press one of the Import buttons.</p>
         <div class="row">
           <button type="button" class="primary" data-act="xlsPick">Choose Excel file…</button>
+          <span class="muted">or drag the Excel file onto the page</span>
           <input type="file" id="xlsFile" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
         </div>
         <div id="importOut">${importHtml()}</div>
+        ${imported ? "" : uploadsHtml("")}
       </section>
       <section class="card">
         <h2>Copy on this PC</h2>
@@ -1732,6 +1973,7 @@
 
   function render(keepScroll = true) {
     const y = window.scrollY;
+    savePending();
     showSymbols();
     applyHidden();
     $("view").innerHTML = (SEC_ID[tab] ? secImportCard(tab) : "") + VIEWS[tab]();
@@ -2081,6 +2323,10 @@
         const over = spans.filter((x) => breaks.slice(x.a + 1, x.b + 1).some(Boolean));
         if (over.length) { alert(`The cells selected in ${over.map((x) => label(x.f)).join(", ")} are on different pages: cells cannot be merged over a page break.`); return false; }
       }
+      if (kind === "cp" && spans.some((x) => x.f === "sl") && cpSlLocked(cpIndex)) {
+        alert("The SL cells of this Control Plan follow the merged SL # of its PFMEA process. To merge SL here yourself, untick “SL merges in the Control Plan too” on that process in the PFMEA.");
+        return false;
+      }
       let merges = mergeList(proc, kind);
       const plans = spans.map(({ f, a, b }) => {
         let lo = a, hi = b;   // a merge already overlapping in the column is joined into the new one
@@ -2108,14 +2354,14 @@
     rowsUnmerge(d) {
       const kind = d.kind || "cp", i = +d.i, proc = MERGE[kind].proc(i);
       const all = mergeList(proc, kind);
-      const mine = (m) => MERGE[kind].cols.some((c) => c[0] === m.f);   // (CP: SL merges come from the PFMEA)
+      const mine = (m) => !m.fm && MERGE[kind].cols.some((c) => c[0] === m.f);   // (CP: SL merges copied from the PFMEA stay)
       let drop;
       if (d.mode === "all") drop = (m) => mine(m);
-      else if (d.mode === "col") drop = (m) => m.f === colPick[kind];
+      else if (d.mode === "col") drop = (m) => m.f === colPick[kind] && !m.fm;
       else {
         const sel = selCells(i, kind);
         if (!Object.keys(sel).length) { alert("Select a merged cell first (the small box ☐ in its top corner)."); return false; }
-        drop = (m) => (sel[m.f] || []).some((j) => j >= m.a && j <= m.b);
+        drop = (m) => !m.fm && (sel[m.f] || []).some((j) => j >= m.a && j <= m.b);
       }
       const keep = all.filter((m) => !drop(m));
       if (keep.length === all.length) { status("Nothing merged there.", "err"); return false; }
@@ -2186,7 +2432,30 @@
       status(msg, "ok");
       return false;
     },
-    xlsCancel() { imported = null; $("importOut").innerHTML = ""; return false; },
+    xlsCancel() { imported = null; render(); return false; },
+    upView(d) { xvOpen(d.id); return false; },
+    upUse(d) {
+      uploadGet(d.id).then((rec) => {
+        if (!rec) { status("That file is no longer kept in this browser.", "err"); return uploadsRefresh().then(() => render()); }
+        status("Reading “" + rec.name + "” …");
+        return d.sec ? secOpen(rec.name, rec.bytes, d.sec, d.id) : xlsOpen(rec.name, rec.bytes, d.id);
+      }).catch((err) => status("Could not read the Excel file: " + err.message, "err"));
+      return false;
+    },
+    upDel(d) {
+      const u = uploads.find((x) => x.id === d.id);
+      if (!confirm(`Delete “${u ? u.name : "this file"}” from the uploaded files? (The data already imported from it stays.)`)) return false;
+      idbDo("readwrite", (st) => st.delete(d.id)).catch(() => {}).then(uploadsRefresh).then(() => {
+        if (secImp && secImp.id === d.id) secImp = null;
+        if (imported && imported.id === d.id) imported = null;
+        if (xv) xvClose();
+        render();
+        status(`Deleted “${u ? u.name : "the file"}” from the uploaded files.`, "ok");
+      });
+      return false;
+    },
+    xvSheet(d) { if (xv) { xv.si = +d.n; xvShow(); } return false; },
+    xvClose() { xvClose(); return false; },
     xlsNew() {
       if (!imported) return false;
       if (dirty && !confirm(lossText("import the Excel file as a new project"))) return false;
@@ -2349,7 +2618,7 @@
       } else {
         cpSheetsOf(s).forEach((k) => {   // the SL cells merged from here are unmerged in the Control Plan
           const p = doc.controlPlans[k].procs[0];
-          if (p.merges) { p.merges = p.merges.filter((m) => m.f !== "sl"); if (!p.merges.length) delete p.merges; }
+          if (p.merges) { p.merges = p.merges.filter((m) => m.f !== "sl" || !m.fm); if (!p.merges.length) delete p.merges; }
         });
         msg = "SL merges are no longer copied to the Control Plan; its SL cells are unmerged.";
       }
@@ -2391,10 +2660,20 @@
   // the section import: the file, then the sheet / heading row / columns / mode chosen
   document.addEventListener("change", (e) => {
     if (e.target.id !== "secFile" || !e.target.files[0]) return;
-    const f = e.target.files[0], sec = secPending || tab;
+    const f = e.target.files[0];
     e.target.value = "";
+    secLoad(f, secPending || tab);
+  });
+  // an Excel file for one section's import (chosen or dropped)
+  function secLoad(f, sec) {
     status("Reading “" + f.name + "” …");
-    f.arrayBuffer().then((buf) => PFDGenerator.importSheets(buf)).then((sheets) => {
+    f.arrayBuffer().then(async (buf) => secOpen(f.name, buf, sec, await uploadKeep(f.name, buf, sec)))
+      .catch((err) => status("Could not read the Excel file: " + err.message, "err"));
+  }
+  // the workbook (name, bytes buf, kept as upload id) opened for the import of section sec
+  function secOpen(name, buf, sec, id) {
+    const f = { name };
+    return PFDGenerator.importSheets(buf).then((sheets) => {
       if (!sheets.length) throw new Error("the file has no sheets");
       // the sheet whose headings fit the section best (a sheet named after the section wins a close call)
       const hint = { pfd: /pfd|flow/i, pfmea: /fmea/i, cp: /control|\bcp\b/i }[sec];
@@ -2403,15 +2682,17 @@
         const h = PFDGenerator.importGuess(sh, sec), sc = h.score + (hint.test(sh.name) ? 3 : 0);
         if (sc > best) { best = sc; si = n; }
       });
-      secImp = { sec, name: f.name, sheets, si: 0, row: 0, cols: [], map: {}, mode: "fill",
+      secImp = { sec, id, name: f.name, sheets, si: 0, row: 0, cols: [], map: {}, mode: "fill",
         target: sec === "cp" ? cpIndex : 0, start: 0 };
       secHead(si);
       render();
       const n = secMapped().length;
       status(n ? `“${f.name}”: ${n} column${n === 1 ? "" : "s"} recognised — check where each column goes, then press Import.`
         : `“${f.name}”: no column heading was recognised — choose where each column goes.`, "ok");
-    }).catch((err) => status("Could not read the Excel file: " + err.message, "err"));
-  });
+      const card = document.querySelector(".imp-card");
+      if (card) card.scrollIntoView({ block: "start" }), window.scrollBy(0, -(document.querySelector("header") || { offsetHeight: 0 }).offsetHeight - 10);
+    });
+  }
   document.addEventListener("change", (e) => {
     const el = e.target, ds = el.dataset || {};
     if (!secImp) return;
@@ -2432,14 +2713,74 @@
     if (e.target.id !== "xlsFile" || !e.target.files[0]) return;
     const f = e.target.files[0];
     e.target.value = "";
+    xlsLoad(f);
+  });
+  // an Excel file for the whole-workbook import (Project file tab; chosen or dropped)
+  function xlsLoad(f) {
     status("Reading “" + f.name + "” …");
-    f.arrayBuffer().then((buf) => PFDGenerator.importXlsx(buf)).then((res) => {
-      imported = { name: f.name, res };
-      const out = $("importOut");
-      if (out) out.innerHTML = importHtml();
+    f.arrayBuffer().then(async (buf) => xlsOpen(f.name, buf, await uploadKeep(f.name, buf, "file")))
+      .catch((err) => status("Could not read the Excel file: " + err.message, "err"));
+  }
+  // the workbook (name, bytes buf, kept as upload id) opened for the whole-workbook import
+  function xlsOpen(name, buf, id) {
+    const f = { name };
+    return PFDGenerator.importXlsx(buf).then((res) => {
+      imported = { name: f.name, res, id };
+      if (tab !== "file") { tab = "file"; savePrefs(); }
+      render();
       const n = res.report.length;
       status(n ? `“${f.name}”: ${n} sheet${n === 1 ? "" : "s"} recognised — check what was found, then press Import.` : `Nothing to import was found in “${f.name}”.`, n ? "ok" : "err");
-    }).catch((err) => status("Could not read the Excel file: " + err.message, "err"));
+      const card = $("importCard");
+      if (card) card.scrollIntoView({ block: "start" }), window.scrollBy(0, -(document.querySelector("header") || { offsetHeight: 0 }).offsetHeight - 10);
+    });
+  }
+
+  // Drag and drop an Excel file anywhere on the page: on the Process Flow, PFMEA or Control Plan tab it opens that
+  // section's import; on the other tabs the whole-workbook import. (The PDF box of the Project file tab keeps its own drop.)
+  const isXlsx = (f) => /\.xls[xm]$/i.test(f.name);
+  let dragDepth = 0;
+  const dragFiles = (e) => e.dataTransfer && [...(e.dataTransfer.types || [])].includes("Files");
+  const inPdfDrop = (e) => e.target && e.target.closest && e.target.closest("#drop");
+  function dropTip(on) {
+    let el = $("dropAll");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "dropAll";
+      document.body.appendChild(el);
+    }
+    el.innerHTML = `<div><b>Drop the Excel file here</b><span>${SEC_ID[tab] ? `to import columns into the ${SEC_WHAT[tab]}`
+      : "to import the PFD, PFMEA and Control Plan sheets of the workbook"}</span></div>`;
+    el.classList.toggle("on", on);
+  }
+  document.addEventListener("dragenter", (e) => {
+    if (!dragFiles(e)) return;
+    e.preventDefault();
+    dragDepth++;
+    dropTip(!inPdfDrop(e));
+  });
+  document.addEventListener("dragover", (e) => {
+    if (!dragFiles(e)) return;
+    e.preventDefault();
+    const pdf = inPdfDrop(e);
+    e.dataTransfer.dropEffect = "copy";
+    const el = $("dropAll");
+    if (el) el.classList.toggle("on", !pdf);
+  });
+  document.addEventListener("dragleave", (e) => {
+    if (!dragFiles(e)) return;
+    if (--dragDepth <= 0) { dragDepth = 0; dropTip(false); }
+  });
+  document.addEventListener("drop", (e) => {
+    if (!dragFiles(e)) return;
+    e.preventDefault();   // never open the file in the browser
+    dragDepth = 0;
+    dropTip(false);
+    if (inPdfDrop(e)) return;
+    const f = [...e.dataTransfer.files].find(isXlsx);
+    if (!f) { status("Drop an Excel file (.xlsx or .xlsm) to import it.", "err"); return; }
+    if (SEC_ID[tab]) { secLoad(f, tab); return; }
+    if (tab !== "file") { tab = "file"; savePrefs(); render(false); }
+    xlsLoad(f);
   });
 
   document.addEventListener("change", (e) => {
@@ -2451,6 +2792,7 @@
       if (!d || !Array.isArray(d.steps)) throw new Error("this is not a project file from this website");
       e.target.value = "";
       doc = fix(d);
+      syncAllSl();
       cpIndex = 0;
       $("fileName").value = (data && data.name) || f.name.replace(/(\.pfd)?\.json$/i, "") || "PFD, PFMEA, CP";
       savePrefs();
@@ -2603,6 +2945,7 @@
       const p = await store.get(id);
       if (!p || !p.doc || !Array.isArray(p.doc.steps)) throw new Error("the saved project is damaged");
       doc = fix(p.doc);
+      syncAllSl();
       cpIndex = 0;
       $("fileName").value = p.name;
       setProj({ id: p.id, name: p.name, savedAt: p.savedAt }, false);
@@ -2931,7 +3274,10 @@
   $("saveProj").addEventListener("click", () => saveProject(false));
   showProj();
   backend().then(showProj);
+  syncAllSl();   // older saves: the SL merges copied from the PFMEA get their mark
   render(false);
+  // the uploaded Excel files and an import not finished before a refresh
+  uploadsRefresh().then(restorePending).catch(() => {}).then(() => { pendingReady = true; if (uploads.length || secImp || imported) render(); });
 })();
 </script>
 </body>
