@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Measurement of Performance</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <img id="logo" alt="Micro Tech logo">
+  <div class="ident">
+    <h1>Measurement of Performance</h1>
+    <p id="saved" role="status">Loading</p>
+  </div>
+  <label class="fname">File name <input id="fname" spellcheck="false" autocomplete="off"></label>
+  <button id="open">Open Excel</button>
+  <button id="reset">Reset</button>
+  <button id="download" class="primary">Download Excel</button>
+  <input type="file" id="file" accept=".xlsx" hidden>
+</header>
+
+<div class="tools" role="toolbar" aria-label="Sheet tools">
+  <fieldset><legend>Edit</legend>
+    <button data-do="undo" title="Ctrl+Z">Undo</button><button data-do="redo" title="Ctrl+Y">Redo</button>
+  </fieldset>
+  <fieldset><legend>Rows</legend>
+    <button data-do="rowAbove">Add above</button><button data-do="rowBelow">Add below</button><button data-do="rowDelete">Delete</button>
+  </fieldset>
+  <fieldset><legend>Columns</legend>
+    <button data-do="colLeft">Add left</button><button data-do="colRight">Add right</button><button data-do="colDelete">Delete</button>
+    <button data-do="colHide" title="Hidden columns stay visible here but not in the Excel file">Hide in Excel</button>
+  </fieldset>
+  <fieldset><legend>Page separation</legend>
+    <button data-do="breakRow">Break below row</button><button data-do="breakCol">Break after column</button><button data-do="breakClear">Clear breaks</button>
+    <select id="orient" aria-label="Page orientation"><option value="p">Portrait</option><option value="l">Landscape</option></select>
+    <select id="paper" aria-label="Paper size"><option value="9">A4</option><option value="8">A3</option></select>
+  </fieldset>
+  <fieldset><legend>Merge</legend>
+    <button data-do="mergePanel" aria-controls="mergeBox" aria-expanded="false">Merge cells</button><button data-do="unmerge">Unmerge</button>
+  </fieldset>
+</div>
+
+<section id="mergeBox" aria-label="Merge cells" hidden>
+  <div class="pickers">
+    <label>From row <select id="mr1"></select></label><label>To row <select id="mr2"></select></label>
+    <label>From column <select id="mc1"></select></label><label>To column <select id="mc2"></select></label>
+    <button id="mergeGo" class="primary" data-do="merge">Merge</button><button data-do="mergePanel">Close</button>
+  </div>
+  <p id="mergeInfo" role="status"></p>
+</section>
+
+<div class="entry"><output id="ref">A1</output><input id="bar" aria-label="Contents of the selected cell" autocomplete="off" spellcheck="false"><label>Zoom % <select id="zoom"><option>40</option><option>50</option><option>60</option><option>75</option><option>100</option></select></label></div>
+
+<main id="scroll" tabindex="0" aria-label="Sheet. Use the arrow keys to move and type to enter a value."><div id="sheet"></div></main>
+
+<footer>
+  <nav id="tabs" aria-label="Sheets"></nav>
+  <button data-do="sheetAdd">Add sheet</button><button data-do="sheetRename">Rename</button><button data-do="sheetDelete">Delete sheet</button>
+  <span id="pages"></span>
+</footer>
+
+<div id="toast" role="status" hidden><span></span><button data-do="undo">Undo</button></div>
+
+<dialog id="nameDlg"><form method="dialog">
+  <h2 id="nameTitle"></h2>
+  <label>Sheet name <input id="nameIn" maxlength="31" autocomplete="off"></label>
+  <label id="kindRow">Start from <select id="kind"><option value="copy">A copy of this sheet</option><option value="blank">A blank sheet</option></select></label>
+  <p class="bad" id="nameBad" role="alert"></p>
+  <div class="row"><button type="button" id="nameNo">Cancel</button><button id="nameOk" class="primary">Save</button></div>
+</form></dialog>
+<dialog id="askDlg"><form method="dialog">
+  <h2 id="askTitle"></h2><p id="askText"></p>
+  <div class="row"><button value="no">Cancel</button><button value="yes" id="askYes" class="primary"></button></div>
+</form></dialog>
+
+<script src="lib/exceljs.min.js"></script>
+<script src="lib/jszip.min.js"></script>
+<script src="template.js"></script>
+<script src="engine.js"></script>
+<script src="excel.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
