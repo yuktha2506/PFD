@@ -257,6 +257,8 @@
 
   // Corrects the original Action Plan sheet: "APPROVED BY" sat in a column that is hidden in Excel, and a stray "e" was left below it.
   M.fixActionPlan = function (book) {
+    // The complaint register's heading was misspelt; saved work and opened files may still have it.
+    book.sheets.forEach(s => s.rows.slice(0, 5).forEach(r => r.cells.forEach(c => { if (c && c.v === 'DIVIVSON') c.v = 'DIVISION'; })));
     const sh = book.sheets.find(s => s.name.trim() === 'AS(APR -AUG) - Action Plan'); if (!sh) return book;
     sh.rows.forEach((row, r) => row.cells.forEach((x, c) => {
       if (!x || typeof x.v !== 'string') return;
