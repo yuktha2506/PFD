@@ -281,9 +281,11 @@
       if (sh.locked === 3) return;
       const earlier = sh.locked; // work saved while some of today's fill-in lines were still fixed text
       sh.locked = 3;
+      // With two heading rows, names joined down into the last title row start in the row above it.
+      const upper = sh.merges.some(m => m[0] === sh.titleRows - 2 && m[2] === sh.titleRows - 1) ? sh.titleRows - 2 : -1;
       sh.rows.forEach((r, i) => {
         // Column names: the last of the title rows, or any later row that starts with S.No / SL.NO.
-        const a = r.cells[0], head = i === sh.titleRows - 1 || a && typeof a.v === 'string' && /^sl?\.?\s*no\.?$/i.test(a.v.trim());
+        const a = r.cells[0], head = i === sh.titleRows - 1 || i === upper || a && typeof a.v === 'string' && /^sl?\.?\s*no\.?$/i.test(a.v.trim());
         r.cells.forEach(x => {
           if (!x || x.v == null) return;
           const label = typeof x.v === 'string' && /^\s*((?:PREPARED|APPROVED)\s+BY\s*:|Updated on:|Format No\.?\s*:|Rev No\.?\s*:|Rev Date\s*:)/i.exec(x.v);
