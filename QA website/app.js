@@ -18,7 +18,7 @@
   /* ---------- saving ---------- */
   function save() {
     try {
-      localStorage.setItem(mod.key, JSON.stringify({ book, media, tab, zoom }));
+      localStorage.setItem(mod.key, JSON.stringify({ book, media, tab, zoom, userBreaks: 1 }));
       $('saved').className = '';
       $('saved').textContent = 'Saved in this browser at ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     } catch (e) {
@@ -31,6 +31,7 @@
     try { d = JSON.parse(localStorage.getItem(mod.key)); } catch (e) { /* unreadable: start from the template */ }
     const fresh = !d || !d.book || !d.book.sheets || !d.book.sheets.length;
     if (fresh) d = M.clone(mod.template);
+    if (!fresh && mod.id === 'performance' && !d.userBreaks) M.dropExampleBreaks(d.book);
     book = M.lockFormat(M.fixActionPlan(d.book)); media = d.media; zoom = d.zoom || mod.zoom;
     tab = Math.min(d.tab || 0, book.sheets.length - 1);
     $('saved').textContent = fresh ? 'Changes save automatically in this browser' : 'Restored your last saved work';
@@ -133,7 +134,7 @@
 
     $('footBox').hidden = !sh.foot; if (sh.foot) { $('footFormat').value = sh.foot.format; $('footRev').value = sh.foot.rev; }
     const pg = M.pages(sh);
-    $('pages').textContent = `${pg.overflow ? 'At least ' : ''}${pg.count} printed page${pg.count > 1 ? 's' : ''}, ${sh.paper === 8 ? 'A3' : 'A4'} ${sh.landscape ? 'landscape' : 'portrait'}`;
+    $('pages').textContent = `${pg.overflow ? 'At least ' : ''}${pg.count} printed page${pg.count > 1 ? 's' : ''}, ${sh.paper === 8 ? 'A3' : 'A4'} ${sh.landscape ? 'landscape' : 'portrait'}, ${pg.scale}% size${pg.overflow ? '. Too long to fit: add a page break' : pg.scale < 25 ? '. Small print: add a page break to print larger' : ''}`;
     $('orient').value = sh.landscape ? 'l' : 'p'; $('paper').value = sh.paper; $('zoom').value = zoom;
     $('tabs').replaceChildren(...book.sheets.map((s, i) => { const b = document.createElement('button'); b.textContent = s.name.trim(); if (s.hidden) { const q = document.createElement('small'); q.textContent = ' (hidden in Excel)'; b.append(q); } b.setAttribute('aria-current', i === tab); b.onclick = () => { commit(); tab = i; sel = home(); render(); save(); $('scroll').scrollTo(0, 0); }; return b; }));
     paintSel();
