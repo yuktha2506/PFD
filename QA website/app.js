@@ -11,6 +11,7 @@
   const HEAD = 30, SIDE = 54, PX = 96 / 72;
   let book, media, tab = 0, zoom = 60;
   let sel = { r: 0, c: 0, r2: 0, c2: 0 };
+  let oldSheet = false; // saved work still has the dropped "(2)" sheet with entries in it
   let undo = [], redo = [], editing = null, calc = null;
   const sheet = () => book.sheets[tab];
   const styleAt = (r, c) => { const x = M.cell(sheet(), r, c); return (x && book.styles[x.s]) || {}; };
@@ -18,7 +19,7 @@
   /* ---------- saving ---------- */
   function save() {
     try {
-      localStorage.setItem(mod.key, JSON.stringify({ book, media, tab, zoom, userBreaks: 1, issueSheets: 3 }));
+      localStorage.setItem(mod.key, JSON.stringify({ book, media, tab, zoom, userBreaks: 1, issueSheets: 4 }));
       $('saved').className = '';
       $('saved').textContent = 'Saved in this browser at ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     } catch (e) {
@@ -33,12 +34,13 @@
     if (fresh) d = M.clone(mod.template);
     if (!fresh && mod.id === 'performance' && !d.userBreaks) M.dropExampleBreaks(d.book);
     book = M.lockFormat(M.fixActionPlan(d.book)); media = d.media; zoom = d.zoom || mod.zoom;
-    tab = d.tab || 0;
-    // The updated register no longer has the "(2)" sheet. Saved work loses it once, unless something was entered in it.
-    if (!fresh && mod.id === 'document-issue' && !d.issueSheets) {
+    tab = d.tab || 0; oldSheet = false;
+    // The updated register no longer has the "(2)" sheet. Saved work loses it once; if something was entered in it, the user is asked.
+    if (!fresh && mod.id === 'document-issue' && d.issueSheets !== 4) {
       const i = book.sheets.findIndex(s => s.name === 'Document Issue Register (2)');
       const filled = i >= 0 && (book.sheets[i].images.length > 1 || book.sheets[i].rows.some(r => r.cells.some(c => c && c.k !== 1 && c.v != null && !['', 'MICRO-TECH CNC PVT LTD', 'DOCUMENT ISSUE REGISTER'].includes(c.v))));
       if (i >= 0 && !filled && book.sheets.length > 1) { book.sheets.splice(i, 1); if (tab > i) tab--; }
+      oldSheet = i >= 0 && filled;
     }
     tab = Math.min(tab, book.sheets.length - 1);
     $('saved').textContent = fresh ? 'Changes save automatically in this browser' : 'Restored your last saved work';
@@ -476,6 +478,7 @@
     render(); $('scroll').scrollTo(0, 0); focusGrid();
     // Work saved before the format was blank still holds the example figures; ask once before replacing it.
     if (!book.blank) ask('Start with the blank format?', 'Your earlier work saved in this browser still has the example details in it. Start blank to remove them, or cancel to keep that work.', 'Start blank').then(yes => { if (yes) startBlank(); else { book.blank = 1; save(); } });
+    else if (oldSheet) { oldSheet = false; ask('Remove "Document Issue Register (2)"?', 'This sheet is no longer in the register, but your saved work has entries in it. Removing it also removes those entries. You can undo this until you close the page.', 'Remove').then(yes => { const i = book.sheets.findIndex(s => s.name === 'Document Issue Register (2)'); if (yes && i >= 0) change(() => { book.sheets.splice(i, 1); if (tab >= i && tab) tab--; sel = home(); }, 'Removed the old sheet.'); else save(); }); }
   }
   const fromHash = () => MODULES.find(m => '#' + m.id === location.hash) || MODULES[0];
   window.addEventListener('hashchange', () => { const d = doc.querySelector('dialog[open]'); if (d) d.close('no'); if (fromHash() !== mod) openModule(fromHash()); });
