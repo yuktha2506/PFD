@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Measurement of Performance</title>
-<link rel="stylesheet" href="style.css?v=4">
+<script>try { if (localStorage.getItem('mop-theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch (e) { /* light */ }</script>
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <header class="top">
@@ -14,6 +15,7 @@
     <p id="saved" role="status">Loading</p>
   </div>
   <label class="fname">File name <input id="fname" spellcheck="false" autocomplete="off"></label>
+  <button id="theme"></button>
   <button id="open">Open Excel</button>
   <button id="reset">Clear all</button>
   <button id="download" class="primary">Download Excel</button>
