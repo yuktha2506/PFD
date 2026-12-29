@@ -8,7 +8,7 @@
     { id: 'document-issue', name: 'Document Issue Register', key: 'mop-document-issue-v1', template: window.ISSUE_TEMPLATE, zoom: 100 },
     { id: 'customer-complaints', name: 'Customer Complaint Register', key: 'mop-customer-complaints-v1', template: window.COMPLAINT_TEMPLATE, zoom: 60 },
     { id: 'rework', name: 'Rework Register', key: 'mop-rework-v1', template: window.REWORK_TEMPLATE, zoom: 100 },
-    { id: 'poka-yoke', name: 'List of Poka Yoke', key: 'mop-poka-yoke-v1', template: window.POKAYOKE_TEMPLATE, zoom: 100 }
+    { id: 'poka-yoke', name: 'List of Poka Yoke', key: 'mop-poka-yoke-v1', template: window.POKAYOKE_TEMPLATE, zoom: 100, fill: true }
   ];
   let mod = MODULES[0];
   // The boxes for the page footer: input, part of the sheet, field.
@@ -78,7 +78,16 @@
   const rawText = (r, c) => { const x = M.cell(sheet(), r, c); return x && x.k === 2 ? x.v.slice(x.v.indexOf(x.p) + x.p.length).trim() : M.editText(x, styleAt(r, c).numFmt); };
 
   /* ---------- drawing ---------- */
-  const colPx = c => M.colPx(c.w), rowPx = r => r.h * PX;
+  // fill: the columns are spread over the screen's width. Only the view changes; the Excel keeps its own widths.
+  let wide = 1;
+  function fitWidth() {
+    if (drag) return; // steady while a column is being resized
+    const sh = sheet(), labels = mod.fill && sh.rows.some(x => x.br) ? 90 : 5; // room for the page labels, or for the last column's resize handle
+    $('sheet').style.paddingRight = mod.fill ? '0' : '';
+    wide = mod.fill ? Math.max(.7, (($('scroll').clientWidth - 1) / (zoom / 100) - labels - SIDE) / sum(sh.cols, c => M.colPx(c.w), 0, sh.cols.length)) : 1;
+  }
+  window.addEventListener('resize', () => { if (mod.fill && !editing) render(); });
+  const colPx = c => M.colPx(c.w) * wide, rowPx = r => r.h * PX;
   const sum = (list, fn, a, b) => { let n = 0; for (let i = a; i < b; i++) n += fn(list[i]); return n; };
   const css = c => c && c.argb ? '#' + c.argb.slice(-6) : '';
   const LINE = { hair: 1, thin: 1, dotted: 1, dashed: 1, medium: 2, thick: 3, double: 3 };
@@ -86,7 +95,7 @@
   const signatureRow = sh => sh.rows.findIndex((row, r) => r >= sh.titleRows && row.cells.some(x => x && x.k && M.isSignature(x)));
   function render() {
     const sh = sheet(), R = sh.rows.length, C = sh.cols.length;
-    calc = M.calculator(sh); M.fitPhotos(sh);
+    calc = M.calculator(sh); M.fitPhotos(sh); fitWidth();
     clampSel();
     const covered = new Set(), span = new Map();
     sh.merges.forEach(m => { span.set(m[0] + ',' + m[1], m); for (let r = m[0]; r <= m[2]; r++) for (let c = m[1]; c <= m[3]; c++) if (r !== m[0] || c !== m[1]) covered.add(r + ',' + c); });
@@ -256,7 +265,8 @@
   function growRow(r, c) { // Excel would cut off wrapped text that is taller than its row
     const m = M.mergeAt(sheet(), r, c); if (m && m[2] > m[0]) return;
     const s = $('sheet').querySelector(`td[data-r="${r}"][data-c="${c}"] span`); if (!s || s.style.whiteSpace !== 'pre-wrap') return;
-    const need = (s.offsetHeight + 8) / PX; if (need > sheet().rows[r].h) { sheet().rows[r].h = Math.min(409, Math.ceil(need)); render(); save(); }
+    const box = s.parentNode; if (wide !== 1) box.style.width = sum(sheet().cols, k => M.colPx(k.w), c, (m ? m[3] : c) + 1) - 1 + 'px'; // measure at the width Excel will use
+    const need = (s.offsetHeight + 8) / PX; box.style.width = ''; if (need > sheet().rows[r].h) { sheet().rows[r].h = Math.min(409, Math.ceil(need)); render(); save(); }
   }
   function enter(r, c, text) { change(() => setCell(r, c, text)); growRow(r, c); }
   function edit(first) {
@@ -358,7 +368,7 @@
   });
   document.addEventListener('pointermove', e => {
     if (!drag) return;
-    if (drag.line) { const px = (drag.ax === 'c' ? e.clientX : e.clientY) - drag.start, d = px / (zoom / 100); if (drag.ax === 'c') drag.line.w = Math.max(3, Math.min(255, drag.was + d / 7)); else drag.line.h = Math.max(12, Math.min(409, drag.was + d / PX)); render(); return; }
+    if (drag.line) { const px = (drag.ax === 'c' ? e.clientX : e.clientY) - drag.start, d = px / (zoom / 100); if (drag.ax === 'c') drag.line.w = Math.max(3, Math.min(255, drag.was + d / 7 / wide)); else drag.line.h = Math.max(12, Math.min(409, drag.was + d / PX)); render(); return; }
     const el = document.elementFromPoint(e.clientX, e.clientY), t = el && el.closest('#sheet td, #sheet th'); if (!t) return;
     const s = JSON.stringify(sel);
     if (drag.pick === 'cell' && t.dataset.r != null) { sel.r2 = +t.dataset.r; sel.c2 = +t.dataset.c; } else if (drag.pick === 'row' && t.dataset.row != null) sel.r2 = +t.dataset.row; else if (drag.pick === 'col' && t.dataset.col != null) sel.c2 = +t.dataset.col;
@@ -524,6 +534,13 @@
   }
   const fromHash = () => MODULES.find(m => '#' + m.id === location.hash) || MODULES[0];
   window.addEventListener('hashchange', () => { const d = doc.querySelector('dialog[open]'); if (d) d.close('no'); if (fromHash() !== mod) openModule(fromHash()); });
+
+  /* ---------- dark and light theme (screen only; the Excel file is never affected) ---------- */
+  const isDark = () => doc.documentElement.dataset.theme === 'dark';
+  function setTheme(dark) { if (dark) doc.documentElement.dataset.theme = 'dark'; else delete doc.documentElement.dataset.theme; $('theme').textContent = dark ? 'Light theme' : 'Dark theme'; }
+  $('theme').onclick = () => { setTheme(!isDark()); try { localStorage.setItem('mop-theme', isDark() ? 'dark' : 'light'); } catch (e) { /* lasts until the page is closed */ } };
+  window.addEventListener('storage', e => { if (e.key === 'mop-theme') setTheme(e.newValue === 'dark'); });
+  setTheme(isDark());
 
   const lg = window.MOP_TEMPLATE.media.m0; if (lg) $('logo').src = `data:image/${lg.ext};base64,${lg.b64}`; else $('logo').hidden = true;
   openModule(fromHash());
