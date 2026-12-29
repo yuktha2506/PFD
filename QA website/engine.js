@@ -298,6 +298,15 @@
   /* ---------- page layout ---------- */
   M.colPx = w => Math.trunc(w * 7 + 5);
   M.PAPER = { 9: [595.3, 841.9], 8: [841.9, 1190.6] }; // A4, A3 in points
+  // Work saved by earlier versions still holds the page breaks that came with the example workbook.
+  // They are recognised by their place, counted from the top or from the bottom in case rows were added.
+  M.dropExampleBreaks = function (book) {
+    [['MOP Format', 20, 45], ['AS(APR -AUG)', 19, 42]].forEach(([name, at, rows]) => {
+      const sh = book.sheets.find(s => s.name.trim() === name); if (!sh) return;
+      [at, sh.rows.length - rows + at].forEach(i => { if (sh.rows[i]) delete sh.rows[i].br; });
+    });
+    return book;
+  };
   // Page sections made by the breaks, and the print scale at which each section fits one page.
   M.pages = function (sh) {
     const cut = (list, size) => { const o = []; let s = 0, n = 0; list.forEach((x, i) => { n += size(x); if (x.br && i < list.length - 1) { o.push({ from: s, to: i, size: n }); s = i + 1; n = 0; } }); o.push({ from: s, to: list.length - 1, size: n }); return o; };
@@ -308,9 +317,9 @@
     const mg = sh.margins, W = pw - (mg.left + mg.right) * 72, H = ph - (mg.top + mg.bottom) * 72;
     const w = Math.max(...cs.map((c, i) => c.size + (i ? side : 0)), 1), h = Math.max(...rs.map((r, i) => r.size + (i ? head : 0)), 1);
     // 4% slack: Excel's printer metrics differ slightly from its screen metrics.
-    const fit = Math.floor(Math.min(1, W / w, H / h) * 96), wide = Math.floor(Math.min(1, W / w) * 96);
-    // Very long sections flow onto extra pages rather than shrinking until unreadable.
-    const scale = Math.max(10, fit >= Math.min(25, wide) ? fit : wide);
+    const fit = Math.floor(Math.min(1, W / w, H / h) * 96);
+    // Only the user's breaks start a new page, so a long section is shrunk to fit. 10% is the smallest Excel allows.
+    const scale = Math.max(10, fit);
     return { rows: rs, cols: cs, count: rs.length * cs.length, scale, overflow: scale > fit };
   };
 
