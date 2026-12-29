@@ -16,14 +16,14 @@ input { height:32px; padding:0 9px; border:1px solid var(--line); border-radius:
 .top { display:flex; align-items:center; gap:10px; padding:10px 16px; background:var(--panel); }
 .top img { width:38px; height:34px; object-fit:contain; }
 .ident { margin-right:auto; }
-#modules { display:flex; flex-wrap:wrap; gap:4px 20px; }
-#modules a { padding:2px 0 3px; font-size:16px; font-weight:600; color:var(--mute); text-decoration:none; border-bottom:3px solid transparent; }
+#modules { display:flex; flex-wrap:wrap; gap:4px 18px; }
+#modules a { padding:2px 0 3px; font-size:15px; font-weight:600; color:var(--mute); text-decoration:none; border-bottom:3px solid transparent; }
 #modules a:hover { color:var(--act); }
 #modules a[aria-current] { color:var(--ink); border-color:var(--act); }
 #saved { margin:0; font-size:12px; color:var(--mute); }
 #saved.bad, .bad { color:var(--brk); }
-.fname { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--mute); }
-.fname input { width:min(320px, 22vw); color:var(--ink); }
+.fname { white-space:nowrap; display:flex; align-items:center; gap:8px; font-size:13px; color:var(--mute); }
+.fname input { width:min(250px, 17vw); color:var(--ink); }
 
 .tools { display:flex; flex-wrap:wrap; gap:8px 14px; padding:6px 16px 10px; background:var(--panel); border-bottom:1px solid var(--line); }
 fieldset { display:flex; gap:4px; border:0; margin:0; padding:0; min-width:0; }
@@ -68,6 +68,7 @@ td.pick::after { content:""; position:absolute; inset:0; background:rgba(214,140
 td.err { color:var(--brk); }
 td textarea { position:absolute; inset:0; width:100%; height:100%; border:0; outline:4px solid var(--act); outline-offset:-2px; padding:4px; resize:none; font:inherit; text-align:inherit; background:#fffdf0; z-index:9; }
 .pic { position:absolute; z-index:4; pointer-events:none; }
+.pic.in { z-index:1; /* photos slide under the fixed headings when scrolling */ }
 .brk { position:absolute; z-index:3; pointer-events:none; border:0 dashed var(--brk); }
 .brk.r { border-top-width:4px; left:0; } .brk.c { border-left-width:4px; top:0; }
 .brk b { position:absolute; background:var(--brk); color:#fff; font:600 17px "Segoe UI", sans-serif; padding:2px 9px; white-space:nowrap; }
