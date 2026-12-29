@@ -60,7 +60,7 @@
     wb.worksheets.forEach((ws, si) => {
       const ps = ws.pageSetup || {}, titles = /^\$?(\d+):\$?(\d+)$/.exec(ps.printTitlesRow || ''), sides = /^\$?([A-Z]+):\$?([A-Z]+)$/.exec(ps.printTitlesColumn || '');
       let R = 0, C = 0;
-      ws.eachRow({ includeEmpty: false }, (row, r) => row.eachCell({ includeEmpty: true }, (c, i) => {
+      ws.eachRow({ includeEmpty: true }, (row, r) => row.eachCell({ includeEmpty: true }, (c, i) => {
         const b = c.style.border || {}, f = c.style.fill;
         if (c.value != null || b.left || b.right || b.top || b.bottom || (f && f.pattern && f.pattern !== 'none')) { R = Math.max(R, r); C = Math.max(C, i); }
       }));
