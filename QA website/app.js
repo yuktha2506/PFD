@@ -1,6 +1,12 @@
 (function () {
   'use strict';
-  const M = window.MOP, $ = id => document.getElementById(id), KEY = 'mop-website-v1';
+  const M = window.MOP, $ = id => document.getElementById(id), doc = document;
+  // One entry per tab. Each has its own workbook, saved work, undo history and download.
+  const MODULES = [
+    { id: 'performance', name: 'Measurement of Performance', key: 'mop-website-v1', template: window.MOP_TEMPLATE, zoom: 60 },
+    { id: 'external-documents', name: 'List of External Documents', key: 'mop-external-documents-v1', template: window.EXTERNAL_TEMPLATE, zoom: 100 }
+  ];
+  let mod = MODULES[0];
   const HEAD = 30, SIDE = 54, PX = 96 / 72;
   let book, media, tab = 0, zoom = 60;
   let sel = { r: 0, c: 0, r2: 0, c2: 0 };
@@ -11,7 +17,7 @@
   /* ---------- saving ---------- */
   function save() {
     try {
-      localStorage.setItem(KEY, JSON.stringify({ book, media, tab, zoom }));
+      localStorage.setItem(mod.key, JSON.stringify({ book, media, tab, zoom }));
       $('saved').className = '';
       $('saved').textContent = 'Saved in this browser at ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     } catch (e) {
@@ -21,10 +27,10 @@
   }
   function load() {
     let d = null;
-    try { d = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* unreadable: start from the template */ }
+    try { d = JSON.parse(localStorage.getItem(mod.key)); } catch (e) { /* unreadable: start from the template */ }
     const fresh = !d || !d.book || !d.book.sheets || !d.book.sheets.length;
-    if (fresh) d = M.clone(window.MOP_TEMPLATE);
-    book = M.lockFormat(M.fixActionPlan(d.book)); media = d.media; zoom = d.zoom || 60;
+    if (fresh) d = M.clone(mod.template);
+    book = M.lockFormat(M.fixActionPlan(d.book)); media = d.media; zoom = d.zoom || mod.zoom;
     tab = Math.min(d.tab || 0, book.sheets.length - 1);
     $('saved').textContent = fresh ? 'Changes save automatically in this browser' : 'Restored your last saved work';
   }
@@ -50,7 +56,9 @@
   }
 
   const FIXED = 'This is part of the fixed format and cannot be changed.';
-  const locked = (r, c) => { const x = M.cell(sheet(), r, c); return !!(x && x.k); };
+  const locked = (r, c) => { const x = M.cell(sheet(), r, c); return !!(x && x.k === 1); };
+  // What the user may edit in a cell: for a labelled line, only the part after the label.
+  const rawText = (r, c) => { const x = M.cell(sheet(), r, c); return x && x.k === 2 ? x.v.slice(x.v.indexOf(x.p) + x.p.length).trim() : M.editText(x, styleAt(r, c).numFmt); };
 
   /* ---------- drawing ---------- */
   const colPx = c => M.colPx(c.w), rowPx = r => r.h * PX;
@@ -110,7 +118,7 @@
         txt.textContent = text; box.append(txt); td.append(box);
       }
     }
-    const host = $('sheet'); host.style.zoom = zoom / 100; host.replaceChildren(table);
+    const host = $('sheet'); host.style.zoom = zoom / 100; host.style.setProperty('--mark', Math.max(12, 1020 / zoom) + 'px'); host.replaceChildren(table);
     sh.images.forEach(g => { if (!media[g.media]) return; const i = new Image(); i.className = 'pic'; i.alt = ''; i.src = `data:image/${media[g.media].ext};base64,${media[g.media].b64}`; Object.assign(i.style, { width: g.w + 'px', height: g.h + 'px' });
       const cell = table.querySelector(`td[data-r="${g.r}"][data-c="${g.c}"]`);
       if (cell) { i.style.left = g.co + 'px'; i.style.top = g.ro + 'px'; cell.append(i); } });
@@ -129,22 +137,48 @@
   }
 
   /* ---------- selection ---------- */
-  const home = () => { const sh = sheet(), r = Math.min(sh.titleRows, sh.rows.length - 1), c = sh.titleRows ? Math.min(5, sh.cols.length - 1) : 0; return { r, c, r2: r, c2: c }; };
+  const home = () => { const sh = sheet(), r = Math.min(sh.titleRows, sh.rows.length - 1), c = 0; return { r, c, r2: r, c2: c }; };
   function clampSel() { const sh = sheet(), R = sh.rows.length - 1, C = sh.cols.length - 1; sel.r = Math.min(sel.r, R); sel.r2 = Math.min(sel.r2, R); sel.c = Math.min(sel.c, C); sel.c2 = Math.min(sel.c2, C); }
   // The selected rectangle, widened so that it never cuts through a merged block.
   function range() {
-    let a = [Math.min(sel.r, sel.r2), Math.min(sel.c, sel.c2), Math.max(sel.r, sel.r2), Math.max(sel.c, sel.c2)], again = !sel.line;
-    while (again) { again = false; for (const m of sheet().merges) if (m[0] <= a[2] && m[2] >= a[0] && m[1] <= a[3] && m[3] >= a[1]) { const n = [Math.min(a[0], m[0]), Math.min(a[1], m[1]), Math.max(a[2], m[2]), Math.max(a[3], m[3])]; if (n.join() !== a.join()) { a = n; again = true; } } }
-    return a;
+    const a = [Math.min(sel.r, sel.r2), Math.min(sel.c, sel.c2), Math.max(sel.r, sel.r2), Math.max(sel.c, sel.c2)];
+    return sel.line ? a : whole(a);
   }
   // Rows/columns for structural tools: the picked lines themselves, not those pulled in by merges.
   const picked = ax => ax === 'r' ? [Math.min(sel.r, sel.r2), Math.max(sel.r, sel.r2)] : [Math.min(sel.c, sel.c2), Math.max(sel.c, sel.c2)];
-  // The cells that merging acts on. Picking a whole column by its letter means the rows between the headings and the signatures.
-  function area() {
-    const sh = sheet(), a = range(); if (sel.line !== 'c') return a;
-    const s = signatureRow(sh), top = sh.titleRows < sh.rows.length ? sh.titleRows : 0; a[0] = top; a[2] = s > top ? s - 1 : sh.rows.length - 1;
-    if (a[1] !== a[3]) for (let again = true; again;) { again = false; for (const m of sh.merges) if (m[0] <= a[2] && m[2] >= a[0] && m[1] <= a[3] && m[3] >= a[1] && (m[1] < a[1] || m[3] > a[3])) { a[1] = Math.min(a[1], m[1]); a[3] = Math.max(a[3], m[3]); again = true; } }
+  // Widens an area so that no merged block is cut in half.
+  function whole(a) {
+    for (let again = true; again;) { again = false; for (const m of sheet().merges) if (m[0] <= a[2] && m[2] >= a[0] && m[1] <= a[3] && m[3] >= a[1]) { const n = [Math.min(a[0], m[0]), Math.min(a[1], m[1]), Math.max(a[2], m[2]), Math.max(a[3], m[3])]; if (n.join() !== a.join()) { a = n; again = true; } } }
     return a;
+  }
+  // The cells that merging acts on. Picking a column by its letter means the rows between the headings and the signatures.
+  function area() {
+    const sh = sheet(), a = range(); if (!sel.line) return a;
+    if (sel.line === 'c') { const s = signatureRow(sh), top = sh.titleRows < sh.rows.length ? sh.titleRows : 0; a[0] = top; a[2] = s > top ? s - 1 : sh.rows.length - 1; }
+    return whole(a);
+  }
+  // The merged cells that pressing Merge would make. One whole row or column keeps blocks shared with its neighbours.
+  function mergeBlocks() {
+    const sh = sheet(), line = sel.line === 'r' && sel.r === sel.r2 ? 'r' : sel.line === 'c' && sel.c === sel.c2 ? 'c' : '';
+    let a = area();
+    if (line === 'c') { const s = signatureRow(sh); a = [sh.titleRows < sh.rows.length ? sh.titleRows : 0, sel.c, s > sh.titleRows ? s - 1 : sh.rows.length - 1, sel.c]; } else if (line) a = [sel.r, 0, sel.r, sh.cols.length - 1];
+    if (!line && M.hasLocked(sh, ...a)) return { why: 'The column names and the PREPARED BY / APPROVED BY line are fixed, so they cannot be merged.', list: [] };
+    const list = (line ? M.mergeRuns(sh, line, ...a) : [a]).filter(m => (m[0] !== m[2] || m[1] !== m[3]) && !sh.merges.some(x => x.join() === m.join()));
+    return { list, why: list.length ? '' : !line && M.mergeAt(sh, a[0], a[1]) ? 'This is already one merged cell. Choose more rows or columns.' : 'Choose the rows and columns to merge, or drag across the cells in the sheet.' };
+  }
+  const addr = m => M.colName(m[1]) + (m[0] + 1) + ':' + M.colName(m[3]) + (m[2] + 1);
+  function paintMerge() {
+    const open = !$('mergeBox').hidden, { list, why } = open ? mergeBlocks() : { list: [] };
+    $('sheet').querySelectorAll('td').forEach(td => { const r = +td.dataset.r, c = +td.dataset.c; td.classList.toggle('pick', list.some(m => r >= m[0] && r <= m[2] && c >= m[1] && c <= m[3])); });
+    if (!open) return;
+    const sh = sheet(), cut = t => (t = t.replace(/\s+/g, ' ').trim(), t.length > 34 ? t.slice(0, 33) + '…' : t), label = (r, c) => { const [y, x] = origin(r, c); return cut(M.format(calc(y, x), styleAt(y, x).numFmt)); };
+    const fill = (id, items, v) => { $(id).replaceChildren(...items.map(([i, t]) => new Option(t, i))); $(id).value = v; };
+    const rows = [], cols = sh.cols.map((k, c) => [c, `${M.colName(c)}  ${sh.titleRows ? label(sh.titleRows - 1, c) : ''}`]), kpi = Math.max(0, sh.titleCols - 1);
+    sh.rows.forEach((k, r) => { if (!M.hasLocked(sh, r, 0, r, sh.cols.length - 1)) rows.push([r, `${r + 1}  ${sh.titleCols ? label(r, r < sh.titleRows ? 1 : kpi) : ''}`]); });
+    const [r1, r2] = picked('r'), [c1, c2] = picked('c');
+    fill('mr1', rows, r1); fill('mr2', rows, r2); fill('mc1', cols, c1); fill('mc2', cols, c2);
+    $('mergeGo').disabled = !list.length;
+    $('mergeInfo').textContent = why || (list.length === 1 ? `${addr(list[0])} will become one cell.` : `These will each become one cell: ${list.map(addr).join(', ')}.`);
   }
   const origin = (r, c) => { const m = M.mergeAt(sheet(), r, c); return m ? [m[0], m[1]] : [r, c]; };
   function paintSel(reveal) {
@@ -157,7 +191,7 @@
     host.querySelectorAll('th[data-row]').forEach(x => x.classList.toggle('on', +x.dataset.row >= a[0] && +x.dataset.row <= a[2]));
     host.querySelectorAll('th[data-col]').forEach(x => x.classList.toggle('on', +x.dataset.col >= a[1] && +x.dataset.col <= a[3]));
     $('ref').textContent = M.colName(oc) + (or + 1);
-    const cell = M.cell(sh, or, oc); $('bar').value = M.editText(cell, styleAt(or, oc).numFmt); $('bar').readOnly = locked(or, oc);
+    $('bar').value = rawText(or, oc); $('bar').readOnly = locked(or, oc);
     const [r1, r2] = picked('r'), [c1, c2] = picked('c'), b = n => document.querySelector(`.tools [data-do=${n}], footer [data-do=${n}]`);
     b('undo').disabled = !undo.length; b('redo').disabled = !redo.length;
     b('rowDelete').disabled = r2 - r1 + 1 >= sh.rows.length; b('colDelete').disabled = c2 - c1 + 1 >= sh.cols.length;
@@ -166,9 +200,9 @@
     b('breakClear').disabled = !sh.rows.some(x => x.br) && !sh.cols.some(x => x.br);
     b('colHide').textContent = sh.cols[c1].hidden ? 'Show in Excel' : 'Hide in Excel';
     const g = area(), fixed = M.hasLocked(sh, ...g);
-    b('merge').disabled = fixed || (g[0] === g[2] && g[1] === g[3]); b('mergeRows').disabled = g[1] === g[3]; b('mergeCols').disabled = g[0] === g[2];
     b('unmerge').disabled = fixed || !sh.merges.some(m => m[0] <= g[2] && m[2] >= g[0] && m[1] <= g[3] && m[3] >= g[1]);
     b('sheetDelete').disabled = book.sheets.filter((s, i) => i !== tab && !s.hidden).length === 0;
+    paintMerge();
     if (reveal) show(or, oc);
   }
   function show(r, c) {
@@ -191,7 +225,8 @@
   /* ---------- typing ---------- */
   function setCell(r, c, text) {
     const sh = sheet(), had = M.cell(sh, r, c), st = styleAt(r, c);
-    if (had && had.k) return;
+    if (had && had.k === 1) return;
+    if (had && had.k === 2) { had.v = (had.p + ' ' + text.trim()).trim(); return; }
     if (text === M.editText(had, st.numFmt)) return;
     const p = M.parse(text, st.numFmt); if (p.v == null && p.f == null && !had) return;
     const x = M.ensure(sh, r, c); x.v = p.v ?? null; if (p.f != null) x.f = p.f; else delete x.f;
@@ -208,7 +243,7 @@
     const [r, c] = origin(sel.r, sel.c), td = $('sheet').querySelector(`td[data-r="${r}"][data-c="${c}"]`); if (!td) return;
     if (locked(r, c)) { toast(FIXED, true); return; }
     show(r, c);
-    const t = document.createElement('textarea'); t.value = first != null ? first : M.editText(M.cell(sheet(), r, c), styleAt(r, c).numFmt);
+    const t = document.createElement('textarea'); t.value = first != null ? first : rawText(r, c);
     t.setAttribute('aria-label', 'Value for ' + M.colName(c) + (r + 1));
     editing = { r, c, t }; td.append(t); t.focus({ preventScroll: true }); t.setSelectionRange(t.value.length, t.value.length);
     t.onblur = () => commit();
@@ -241,7 +276,7 @@
     const k = e.key.toLowerCase();
     if (k === 'z' && !e.shiftKey) { e.preventDefault(); travel(undo, redo); } else if (k === 'y' || k === 'z') { e.preventDefault(); travel(redo, undo); }
   });
-  function clear() { const a = range(); if (M.hasLocked(sheet(), ...a)) toast(FIXED, true); change(() => { for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) { const x = M.cell(sheet(), r, c); if (x && !x.k) { x.v = null; delete x.f; } } }); }
+  function clear() { const a = range(); let fixed = false; for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) fixed = fixed || locked(r, c); if (fixed) toast(FIXED, true); change(() => { for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) { const x = M.cell(sheet(), r, c); if (x && x.k === 2) x.v = x.p; else if (x && !x.k) { x.v = null; delete x.f; } } }); }
   const onGrid = () => document.activeElement === $('scroll') && !editing;
   function copy(e) {
     if (!onGrid()) return false;
@@ -272,7 +307,7 @@
 
   let barAt = null;
   $('bar').onfocus = () => { barAt = origin(sel.r, sel.c); };
-  const barDone = () => { if (!barAt) return; const [r, c] = barAt; barAt = null; const old = M.cell(sheet(), r, c), keep = M.editText(old, styleAt(r, c).numFmt); // the one-line bar cannot hold line breaks
+  const barDone = () => { if (!barAt) return; const [r, c] = barAt; barAt = null; const keep = rawText(r, c); // the one-line bar cannot hold line breaks
     if ($('bar').value !== keep.replace(/\n/g, '')) enter(r, c, $('bar').value); };
   $('bar').onblur = barDone;
   $('bar').onkeydown = e => { if (e.key === 'Enter') { barDone(); focusGrid(); move(1, 0); } else if (e.key === 'Escape') { barAt = null; focusGrid(); paintSel(); } };
@@ -320,15 +355,22 @@
   function dropLines(ax) { const [a, b] = picked(ax), sh = sheet();
     if (ax === 'r' ? M.hasLocked(sh, a, 0, b, sh.cols.length - 1) : M.hasLocked(sh, 0, a, sh.rows.length - 1, b)) { toast(`This ${ax === 'r' ? 'row' : 'column'} is part of the fixed format and cannot be deleted.`, true); return; }
     change(() => { M.remove(sheet(), ax, a, b); sel = ax === 'r' ? { r: a, r2: a, c: sel.c, c2: sel.c } : { c: a, c2: a, r: sel.r, r2: sel.r }; }, `Deleted ${plural(b - a + 1, ax === 'r' ? 'row' : 'column')}.`); }
-  // axis 'r': join each selected row, 'c': join each selected column, '': join everything into one cell.
-  async function mergeCells(axis) {
-    const sh = sheet(), a = area(), runs = axis ? M.mergeRuns(sh, axis, ...a) : [a];
-    if (!runs.length) { toast('Nothing to merge here: these cells are fixed or already part of a merged block.', true); return; }
+  async function mergeCells() {
+    const { list, why } = mergeBlocks(), sh = sheet();
+    if (!list.length) { toast(why, true); return; }
     let lost = 0;
-    runs.forEach(m => { let n = 0; for (let r = m[0]; r <= m[2]; r++) for (let c = m[1]; c <= m[3]; c++) if (M.format(calc(r, c)) !== '') n++; lost += Math.max(0, n - 1); });
+    list.forEach(m => { let n = 0; for (let r = m[0]; r <= m[2]; r++) for (let c = m[1]; c <= m[3]; c++) if (M.format(calc(r, c)) !== '') n++; lost += Math.max(0, n - 1); });
     if (lost && !await ask('Merge these cells?', `A merged cell keeps only its first value. ${plural(lost, 'other value')} will be removed. You can undo this.`, 'Merge')) return;
-    change(() => runs.forEach(m => M.merge(sh, ...m)), `Merged into ${plural(runs.length, 'cell')}.`);
+    change(() => list.forEach(m => M.merge(sh, ...m)), `Merged ${list.map(addr).join(', ')}.`);
   }
+  ['mr1', 'mr2', 'mc1', 'mc2'].forEach(id => { $(id).onchange = () => {
+    // From never passes To: the list you did not touch follows the one you changed.
+    // A list is empty when the sheet selection was on a fixed row; it follows too.
+    const n = k => $(k).value === '' ? null : +$(k).value;
+    const pair = (from, to, now) => { let u = n(from), v = n(to); u ??= v ?? now; v ??= u; if (u > v) id === to ? u = v : v = u; return [u, v]; };
+    const [r, r2] = pair('mr1', 'mr2', sel.r), [c, c2] = pair('mc1', 'mc2', sel.c);
+    sel = { r, c, r2, c2 }; paintSel(); show(...origin(id === 'mr2' ? r2 : r, id === 'mc2' ? c2 : c));
+  }; });
   const toggleBreak = x => { if (x.br) delete x.br; else x.br = true; };
   const DO = {
     undo: () => travel(undo, redo), redo: () => travel(redo, undo),
@@ -337,8 +379,8 @@
     colHide: () => { const [a, b] = picked('c'), h = !sheet().cols[a].hidden; change(() => { for (let c = a; c <= b; c++) if (h) sheet().cols[c].hidden = true; else delete sheet().cols[c].hidden; }); },
     breakRow: () => change(() => toggleBreak(sheet().rows[picked('r')[1]])), breakCol: () => change(() => toggleBreak(sheet().cols[picked('c')[1]])),
     breakClear: () => change(() => [...sheet().rows, ...sheet().cols].forEach(x => delete x.br), 'Cleared all page breaks on this sheet.'),
-    merge: () => mergeCells(sel.line === 'r' && sel.r === sel.r2 ? 'r' : sel.line === 'c' && sel.c === sel.c2 ? 'c' : ''),
-    mergeRows: () => mergeCells('r'), mergeCols: () => mergeCells('c'),
+    merge: mergeCells,
+    mergePanel: () => { const x = $('mergeBox'); x.hidden = !x.hidden; document.querySelector('.tools [data-do=mergePanel]').setAttribute('aria-expanded', !x.hidden); paintMerge(); },
     unmerge: () => { const a = area(); change(() => M.unmerge(sheet(), ...a), 'Unmerged.'); },
     sheetAdd: async () => {
       const got = await askName('Add a sheet', '', true); if (!got) return;
@@ -391,18 +433,37 @@
     if (!await ask('Open ' + f.name + '?', 'It replaces the sheets on screen. You can undo this until you close the page.', 'Open')) return;
     M.fixActionPlan(got.book);
     got.book.sheets.forEach(s => { if (s.titleRows === 3 && !s.titleCols) s.titleCols = Math.min(3, s.cols.length); });
-    M.lockFormat(got.book);
+    M.lockFormat(got.book); got.book.blank = 1;
     change(() => { book = got.book; media = got.media; tab = Math.max(0, book.sheets.findIndex(s => !s.hidden)); sel = home(); }, 'Opened ' + f.name);
     $('fname').value = book.file;
   };
   $('reset').onclick = async () => {
-    commit(); if (!await ask('Reset to the original workbook?', 'Everything entered here is replaced with the original sheets. You can undo this until you close the page.', 'Reset')) return;
-    change(() => { const t = M.clone(window.MOP_TEMPLATE); book = M.lockFormat(M.fixActionPlan(t.book)); media = t.media; tab = 0; sel = home(); }, 'Reset to the original workbook.'); $('fname').value = book.file;
+    commit(); if (!await ask('Clear everything?', 'All entries on every sheet are removed and the blank format is shown. You can undo this until you close the page.', 'Clear all')) return;
+    startBlank();
   };
-  // Keep two open tabs from overwriting each other.
-  window.addEventListener('storage', e => { if (e.key === KEY && e.newValue && !editing) { load(); undo = []; redo = []; $('fname').value = book.file; render(); $('saved').textContent = 'Updated from another tab'; } });
+  function startBlank() { change(() => { const t = M.clone(mod.template); book = M.lockFormat(t.book); media = t.media; tab = 0; sel = home(); }, 'Now showing the blank format.'); $('fname').value = book.file; }
+  // Keep two open browser tabs from overwriting each other.
+  window.addEventListener('storage', e => {
+    const m = MODULES.find(x => x.key === e.key); if (!m || !e.newValue || (m === mod && editing)) return;
+    delete m.state; if (m !== mod) return;
+    load(); undo = []; redo = []; $('fname').value = book.file; render(); $('saved').textContent = 'Updated from another tab';
+  });
 
-  load(); sel = home(); $('fname').value = book.file;
+  /* ---------- tabs of the website ---------- */
+  function openModule(m) {
+    if (book) { commit(); if (barAt) barDone(); mod.state = { book, media, tab, zoom, sel, undo, redo, saved: $('saved').textContent, bad: $('saved').className }; }
+    mod = m; $('toast').hidden = true; $('mergeBox').hidden = true; document.querySelector('.tools [data-do=mergePanel]').setAttribute('aria-expanded', 'false');
+    if (m.state) { ({ book, media, tab, zoom, sel, undo, redo } = m.state); $('saved').textContent = m.state.saved; $('saved').className = m.state.bad; }
+    else { undo = []; redo = []; $('saved').className = ''; load(); sel = home(); }
+    $('fname').value = book.file; doc.title = m.name;
+    $('modules').replaceChildren(...MODULES.map(x => { const a = doc.createElement('a'); a.href = '#' + x.id; a.textContent = x.name; if (x === m) a.setAttribute('aria-current', 'page'); return a; }));
+    render(); $('scroll').scrollTo(0, 0); focusGrid();
+    // Work saved before the format was blank still holds the example figures; ask once before replacing it.
+    if (!book.blank) ask('Start with the blank format?', 'Your earlier work saved in this browser still has the example details in it. Start blank to remove them, or cancel to keep that work.', 'Start blank').then(yes => { if (yes) startBlank(); else { book.blank = 1; save(); } });
+  }
+  const fromHash = () => MODULES.find(m => '#' + m.id === location.hash) || MODULES[0];
+  window.addEventListener('hashchange', () => { const d = doc.querySelector('dialog[open]'); if (d) d.close('no'); if (fromHash() !== mod) openModule(fromHash()); });
+
   const lg = window.MOP_TEMPLATE.media.m0; if (lg) $('logo').src = `data:image/${lg.ext};base64,${lg.b64}`; else $('logo').hidden = true;
-  render(); focusGrid();
+  openModule(fromHash());
 })();
