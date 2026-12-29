@@ -71,6 +71,10 @@
         landscape: ps.orientation === 'landscape', paper: ps.paperSize === 8 ? 8 : 9,
         margins: Object.assign({ left: .7, right: .7, top: .75, bottom: .75, header: .3, footer: .3 }, ps.margins)
       };
+      // Page footer. The register forms print "Format No.: / Rev No.:" there; those two become fill-in boxes.
+      const hf = ws.headerFooter || {}, form = /^&R\s*Format No\.?\s*:[ \t]*([^\n]*?)[ \t]*\r?\n\s*Rev No\.?\s*:\s*(.*?)\s*$/s.exec(hf.oddFooter || '');
+      if (form) sh.foot = { format: form[1].replace(/&&/g, '&'), rev: form[2].replace(/&&/g, '&') }; else if (hf.oddFooter) sh.footer = hf.oddFooter;
+      if (hf.oddHeader) sh.header = hf.oddHeader;
       for (let c = 1; c <= C; c++) { const k = ws.getColumn(c), o = { w: k.width || ws.properties.defaultColWidth || 9.14 }; if (k.hidden) o.hidden = true; if (breaks[si] && breaks[si].cols.includes(c) && c < C) o.br = true; sh.cols.push(o); }
       for (let r = 1; r <= R; r++) {
         const row = ws.getRow(r), o = { h: row.height || ws.properties.defaultRowHeight || 15, cells: [] };
@@ -111,6 +115,10 @@
       const ws = wb.addWorksheet(sh.name, {
         state: sh.hidden ? 'hidden' : 'visible',
         ...(sh.titleRows ? { views: [{ state: 'frozen', xSplit: 0, ySplit: sh.titleRows, topLeftCell: 'A' + (sh.titleRows + 1) }] } : {}),
+        headerFooter: {
+          ...(sh.header ? { oddHeader: sh.header } : {}),
+          ...(sh.foot ? { oddFooter: `&RFormat No.: ${sh.foot.format.replace(/&/g, '&&')}\nRev No.: ${sh.foot.rev.replace(/&/g, '&&')}` } : sh.footer ? { oddFooter: sh.footer } : {})
+        },
         pageSetup: {
           paperSize: sh.paper, orientation: sh.landscape ? 'landscape' : 'portrait', scale: pg.scale, fitToPage: false,
           margins: sh.margins, horizontalCentered: true, printArea: `A1:${M.colName(C - 1)}${R}`,
