@@ -7,7 +7,8 @@
     { id: 'external-documents', name: 'List of External Documents', key: 'mop-external-documents-v1', template: window.EXTERNAL_TEMPLATE, zoom: 100 },
     { id: 'document-issue', name: 'Document Issue Register', key: 'mop-document-issue-v1', template: window.ISSUE_TEMPLATE, zoom: 100 },
     { id: 'customer-complaints', name: 'Customer Complaint Register', key: 'mop-customer-complaints-v1', template: window.COMPLAINT_TEMPLATE, zoom: 60 },
-    { id: 'rework', name: 'Rework Register', key: 'mop-rework-v1', template: window.REWORK_TEMPLATE, zoom: 100 }
+    { id: 'rework', name: 'Rework Register', key: 'mop-rework-v1', template: window.REWORK_TEMPLATE, zoom: 100 },
+    { id: 'poka-yoke', name: 'List of Poka Yoke', key: 'mop-poka-yoke-v1', template: window.POKAYOKE_TEMPLATE, zoom: 100 }
   ];
   let mod = MODULES[0];
   // The boxes for the page footer: input, part of the sheet, field.
@@ -491,7 +492,7 @@
     let got; try { got = await M.readExcel(await f.arrayBuffer(), f.name); if (!got.book.sheets.length) throw new Error('no sheets'); } catch (x) { console.error(x); toast('That file could not be read. Choose an .xlsx workbook.', true); return; }
     if (!await ask('Open ' + f.name + '?', 'It replaces the sheets on screen. You can undo this until you close the page.', 'Open')) return;
     M.fixActionPlan(got.book);
-    got.book.sheets.forEach(s => { if ((s.titleRows === 3 || s.titleRows === 4 && s.foot) && !s.titleCols) s.titleCols = Math.min(3, s.cols.length); if (s.titleRows === 5 && s.sign && !s.titleCols) s.titleCols = 2; });
+    got.book.sheets.forEach(s => { if ((s.titleRows === 3 || (s.titleRows === 4 || s.titleRows === 2) && s.foot) && !s.titleCols) s.titleCols = Math.min(3, s.cols.length); if (s.titleRows === 5 && s.sign && !s.titleCols) s.titleCols = 2; });
     M.lockFormat(got.book); got.book.blank = 1;
     change(() => { book = got.book; media = got.media; tab = Math.max(0, book.sheets.findIndex(s => !s.hidden)); sel = home(); }, 'Opened ' + f.name);
     $('fname').value = book.file;
