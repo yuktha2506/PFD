@@ -10,12 +10,12 @@
 <header class="top">
   <img id="logo" alt="Micro Tech logo">
   <div class="ident">
-    <h1>Measurement of Performance</h1>
+    <nav id="modules" aria-label="Registers"></nav>
     <p id="saved" role="status">Loading</p>
   </div>
   <label class="fname">File name <input id="fname" spellcheck="false" autocomplete="off"></label>
   <button id="open">Open Excel</button>
-  <button id="reset">Reset</button>
+  <button id="reset">Clear all</button>
   <button id="download" class="primary">Download Excel</button>
   <input type="file" id="file" accept=".xlsx" hidden>
 </header>
@@ -50,7 +50,7 @@
   <p id="mergeInfo" role="status"></p>
 </section>
 
-<div class="entry"><output id="ref">A1</output><input id="bar" aria-label="Contents of the selected cell" autocomplete="off" spellcheck="false"><label>Zoom % <select id="zoom"><option>40</option><option>50</option><option>60</option><option>75</option><option>100</option></select></label></div>
+<div class="entry"><output id="ref">A1</output><input id="bar" aria-label="Contents of the selected cell" autocomplete="off" spellcheck="false"><label>Zoom % <select id="zoom"><option>40</option><option>50</option><option>60</option><option>75</option><option>100</option><option>125</option></select></label></div>
 
 <main id="scroll" tabindex="0" aria-label="Sheet. Use the arrow keys to move and type to enter a value."><div id="sheet"></div></main>
 
@@ -77,6 +77,7 @@
 <script src="lib/exceljs.min.js"></script>
 <script src="lib/jszip.min.js"></script>
 <script src="template.js"></script>
+<script src="template-external.js"></script>
 <script src="engine.js"></script>
 <script src="excel.js"></script>
 <script src="app.js"></script>
