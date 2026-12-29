@@ -4,7 +4,8 @@
   // One entry per tab. Each has its own workbook, saved work, undo history and download.
   const MODULES = [
     { id: 'performance', name: 'Measurement of Performance', key: 'mop-website-v1', template: window.MOP_TEMPLATE, zoom: 60 },
-    { id: 'external-documents', name: 'List of External Documents', key: 'mop-external-documents-v1', template: window.EXTERNAL_TEMPLATE, zoom: 100 }
+    { id: 'external-documents', name: 'List of External Documents', key: 'mop-external-documents-v1', template: window.EXTERNAL_TEMPLATE, zoom: 100 },
+    { id: 'document-issue', name: 'Document Issue Register', key: 'mop-document-issue-v1', template: window.ISSUE_TEMPLATE, zoom: 100 }
   ];
   let mod = MODULES[0];
   const HEAD = 30, SIDE = 54, PX = 96 / 72;
@@ -104,6 +105,7 @@
         if (fill) td.style.background = fill;
         td.style.font = `${f.italic ? 'italic ' : ''}${f.bold ? '700 ' : ''}${(f.size || 11) * PX}px/1.2 "${(f.name || 'Arial').replace(/["\\;]/g, '')}", Arial, sans-serif`;
         if (css(f.color)) td.style.color = css(f.color);
+        if (f.underline) td.style.textDecoration = 'underline';
         const box = document.createElement('div'), txt = document.createElement('span'), text = M.format(v, st.numFmt);
         const hor = al.horizontal && al.horizontal !== 'general' ? al.horizontal : typeof v === 'number' ? 'right' : 'left';
         const ha = /^center/.test(hor) ? 'center' : hor === 'right' ? 'right' : 'left';
@@ -129,6 +131,7 @@
     sh.cols.forEach((k, c) => { if (k.br && c < C - 1) { part++; mark('c', { left: left[c] + colPx(k) - 2 + 'px', height: total + 'px' }, 'New page across'); } });
     function mark(cls, st, label) { const d = document.createElement('div'); d.className = 'brk ' + cls; Object.assign(d.style, st); const b = document.createElement('b'); b.textContent = label; d.append(b); host.append(d); }
 
+    $('footBox').hidden = !sh.foot; if (sh.foot) { $('footFormat').value = sh.foot.format; $('footRev').value = sh.foot.rev; }
     const pg = M.pages(sh);
     $('pages').textContent = `${pg.overflow ? 'At least ' : ''}${pg.count} printed page${pg.count > 1 ? 's' : ''}, ${sh.paper === 8 ? 'A3' : 'A4'} ${sh.landscape ? 'landscape' : 'portrait'}`;
     $('orient').value = sh.landscape ? 'l' : 'p'; $('paper').value = sh.paper; $('zoom').value = zoom;
@@ -393,6 +396,11 @@
     sheetDelete: () => change(() => { const n = sheet(); book.sheets.splice(tab, 1); tab = Math.max(0, tab - 1); sel = home(); return n; }, `Deleted the sheet "${sheet().name.trim()}".`)
   };
   document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (!b || b.disabled) return; commit(); DO[b.dataset.do](); if (!document.querySelector('dialog[open]')) focusGrid(); });
+  // One form number for the whole register, so it is set on every sheet that prints it.
+  [['footFormat', 'format'], ['footRev', 'rev']].forEach(([id, k]) => {
+    $(id).onchange = e => { const v = e.target.value.trim(); change(() => book.sheets.forEach(s => { if (s.foot) s.foot[k] = v; })); };
+    $(id).onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
+  });
   $('orient').onchange = e => change(() => { sheet().landscape = e.target.value === 'l'; });
   $('paper').onchange = e => change(() => { sheet().paper = +e.target.value; });
   $('zoom').onchange = e => { zoom = +e.target.value; render(); save(); };
@@ -451,7 +459,7 @@
 
   /* ---------- tabs of the website ---------- */
   function openModule(m) {
-    if (book) { commit(); if (barAt) barDone(); mod.state = { book, media, tab, zoom, sel, undo, redo, saved: $('saved').textContent, bad: $('saved').className }; }
+    if (book) { commit(); if (barAt) barDone(); if (/^foot/.test(doc.activeElement.id)) doc.activeElement.blur(); mod.state = { book, media, tab, zoom, sel, undo, redo, saved: $('saved').textContent, bad: $('saved').className }; }
     mod = m; $('toast').hidden = true; $('mergeBox').hidden = true; document.querySelector('.tools [data-do=mergePanel]').setAttribute('aria-expanded', 'false');
     if (m.state) { ({ book, media, tab, zoom, sel, undo, redo } = m.state); $('saved').textContent = m.state.saved; $('saved').className = m.state.bad; }
     else { undo = []; redo = []; $('saved').className = ''; load(); sel = home(); }
