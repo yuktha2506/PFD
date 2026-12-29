@@ -292,7 +292,7 @@
 
   // Control Plan columns the user can merge over several rows (the website's "Merge" tools)
   // (sl: only from the PFMEA's merged SL cells, "SL merges in the Control Plan too")
-  const CP_MERGE_COLS = { sl: "E", lc: "J", size: "K", freq: "L", poka: "M", control: "N", resp: "O" };
+  const CP_MERGE_COLS = { sl: "E", productChar: "F", cls: "G", spec: "H", method: "I", lc: "J", size: "K", freq: "L", poka: "M", control: "N", resp: "O" };
   // PFMEA columns that can be merged over several rows of a process (all of them)
   const FMEA_MERGE_COLS = { sl: "C", fn: "D", mode: "E", effect: "F", sev: "G", cls: "H", cause: "I", occ: "J", prevention: "K",
     detection: "L", det: "M", rpn: "N", action: "O", resp: "P", taken: "Q", s: "R", o: "S", d: "T", rpn2: "U" };
@@ -541,6 +541,14 @@
     };
   }
 
+  // Operation & Inspection: one shape (the purple box with the green circle in it as a sharp radial fill), so that
+  // in Excel the circle and the box can never be moved apart. OPINSP_RING: where the circle's edge is (0-100000).
+  const OPINSP_RING = [69000, 71500];
+  const opinspFill = () => `<a:gradFill flip="none" rotWithShape="1"><a:gsLst>` +
+    `<a:gs pos="0"><a:srgbClr val="00B050"/></a:gs><a:gs pos="${OPINSP_RING[0]}"><a:srgbClr val="00B050"/></a:gs>` +
+    `<a:gs pos="${OPINSP_RING[0] + 1}"><a:srgbClr val="000000"/></a:gs><a:gs pos="${OPINSP_RING[1]}"><a:srgbClr val="000000"/></a:gs>` +
+    `<a:gs pos="${OPINSP_RING[1] + 1}"><a:srgbClr val="7030A0"/></a:gs><a:gs pos="100000"><a:srgbClr val="7030A0"/></a:gs>` +
+    `</a:gsLst><a:path path="circle"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path><a:tileRect/></a:gradFill>`;
   function pfdDrawing(symbolRows, geo) {
     // The format's pictures (logo, symbol legend) are locked with the sheet.
     let xml = T.drawings.pfd.replace(/<xdr:clientData fLocksWithSheet="0"\/>/g, "<xdr:clientData/>");
@@ -567,7 +575,8 @@
         // smaller, about the centre of the main shape, and centred in the row
         const m0 = parts[0], cx = (m0.l + m0.r) / 2, cy = (m0.t + m0.b) / 2, mid = Math.round((ht * 12700) / 2);
         const sx = (v) => Math.round(cx + (v - cx) * SYMBOL_SCALE), sy = (v) => Math.round(mid + (v - cy) * SYMBOL_SCALE);
-        const placed = parts.map((p) => ({ a: p.a, l: sx(p.l), r: sx(p.r), t: sy(p.t), b: sy(p.b) }));
+        let placed = parts.map((p) => ({ a: p.a, l: sx(p.l), r: sx(p.r), t: sy(p.t), b: sy(p.b) }));
+        if (key === "opinsp") placed = placed.slice(0, 1);   // one shape: the box, its fill draws the circle
         const lift = Math.min(0, ...placed.map((p) => p.t)); // never above the row
         placed.forEach((p) => { p.t -= lift; p.b -= lift; });
         const objs = placed.map((p) => {
@@ -579,7 +588,8 @@
             .replace(/<a:extLst>[\s\S]*?<\/a:extLst>(?=<\/xdr:cNvPr>)/, "")
             .replace(/<xdr:cNvPr id="\d+" name="([^"]*)"/, `<xdr:cNvPr id="${id}" name="Step ${key} ${id}"`)
             .replace(/<a:off x="-?\d+" y="-?\d+"\/><a:ext cx="\d+" cy="\d+"\/>/,
-              `<a:off x="${geo.x(col, p.l)}" y="${geo.y(row0, p.t)}"/><a:ext cx="${p.r - p.l}" cy="${p.b - p.t}"/>`);
+              `<a:off x="${geo.x(col, p.l)}" y="${geo.y(row0, p.t)}"/><a:ext cx="${p.r - p.l}" cy="${p.b - p.t}"/>`)
+            .replace(/(<\/a:prstGeom>)<a:solidFill>[\s\S]*?<\/a:solidFill>/, (m, g) => (key === "opinsp" ? g + opinspFill() : m));
         });
         if (objs.length === 1) {
           shapes.push(`<xdr:twoCellAnchor>${box(col, placed[0].l, placed[0].r, row0, placed[0].t, placed[0].b)}${objs[0]}<xdr:clientData fLocksWithSheet="0"/></xdr:twoCellAnchor>`);
@@ -925,7 +935,7 @@
       const oldResp = clean(data.resp) && !rows.some((row) => clean(row.resp));
       if (oldResp) block(sh, "O", r1, "O", r2, st.derive(281, box()), text(data.resp));
       block(sh, "P", r1, "P", r2, st.derive(328, box({ r: "medium" })), text(data.reaction));
-      // cells merged by the user (Least count ... Responsibility): rows a..b of one column
+      // cells merged by the user (Product characteristics ... Responsibility): rows a..b of one column
       const legacy = { size: oldSample, freq: oldSample, control: oldControl, resp: oldResp };
       const merges = cpMerges(data, k).filter((m) => !legacy[m.f]);
       const inMerge = (f, j) => merges.some((m) => m.f === f && j >= m.a && j <= m.b);
@@ -1681,6 +1691,10 @@
         let fill = obj.localName === "cxnSp" ? null : kid(spPr, "noFill") ? null : kid(spPr, "solidFill") ? aColor(kid(spPr, "solidFill"), theme)
           : kid(spPr, "gradFill") ? aColor(first(kid(spPr, "gradFill"), "gs"), theme)
           : style && +at(kid(style, "fillRef"), "idx") > 0 ? aColor(kid(style, "fillRef"), theme) : null;
+        // a sharp circular gradient (Operation & Inspection): the outer colour fills the shape, the inner one an ellipse in it
+        const grad = kid(spPr, "gradFill"), stops = grad && at(kid(grad, "path"), "path") === "circle" ? all(grad, "gs") : [];
+        const ring = obj.localName !== "cxnSp" && stops.length > 2 ? { inner: aColor(stops[0], theme), outer: aColor(stops[stops.length - 1], theme) } : null;
+        if (ring) fill = ring.outer;
         const ln = kid(spPr, "ln");
         let stroke = ln && kid(ln, "noFill") ? null : ln && kid(ln, "solidFill") ? aColor(kid(ln, "solidFill"), theme)
           : style && +at(kid(style, "lnRef"), "idx") > 0 ? aColor(kid(style, "lnRef"), theme) : null;
@@ -1697,6 +1711,7 @@
         const dPath = shapePath(prst, w, h, adj);
         draw += `<g transform="${tf}"><path d="${dPath}" fill="${fill || "none"}" stroke="${stroke || "none"}" stroke-width="${sw.toFixed(2)}"` +
           (dash ? ` stroke-dasharray="${dash.map((n) => (n * sw).toFixed(1)).join(" ")}"` : "") + ` stroke-linejoin="miter"${mk("headEnd")}${mk("tailEnd")}/>`;
+        if (ring) draw += `<ellipse cx="${(w / 2).toFixed(2)}" cy="${(h / 2).toFixed(2)}" rx="${(w / 2).toFixed(2)}" ry="${(h / 2).toFixed(2)}" fill="${ring.inner}" stroke="#000000" stroke-width="${sw.toFixed(2)}"/>`;
         // text in a shape
         const tx = kid(obj, "txBody");
         const paras = all(tx, "p").map((p) => all(p, "t").map((t) => t.textContent).join(""));
@@ -1915,7 +1930,7 @@ ${sheets.map((s, k) => `<section class="sheet" data-w="${s.W}" data-h="${s.H}" a
   const IMPORT_KEYS = { pfd: ["desc", "variation", "processChar", "productChar", "machine"],
     pfmea: ["mode", "effect", "cause", "prevention", "detection", "fn"], cp: ["productChar", "spec", "lc", "reaction", "poka", "control", "method"] };
   const MERGEABLE = { pfmea: ["sl", "fn", "mode", "effect", "sev", "cls", "cause", "occ", "prevention", "detection", "det", "rpn", "action", "resp", "taken", "s", "o", "d", "rpn2"],
-    cp: ["sl", "lc", "size", "freq", "poka", "control", "resp"] };
+    cp: ["sl", "productChar", "cls", "spec", "method", "lc", "size", "freq", "poka", "control", "resp"] };
   const GROUP_FIELDS = { pfd: ["no", "desc"], pfmea: ["proc"], cp: ["no", "desc", "machine", "reaction"] };
 
   const normLabel = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -2321,7 +2336,7 @@ ${sheets.map((s, k) => `<section class="sheet" data-w="${s.W}" data-h="${s.H}" a
           if (!cols.desc && no && !/^\s*\d+[A-Za-z]?(\.\d+)?\s*$/.test(no)) { const sp = splitProc(no); if (sp.no && sp.desc) { no = sp.no; desc = sp.desc; } }
           const rows = g.rows.map((x) => { const o = Object.assign({}, x.v); delete o.sl; ["no", "desc", "machine", "reaction"].forEach((k) => delete o[k]); return o; });
           return { no, desc, machine: g.g.machine || "", reaction: g.g.reaction || "", rows: rows.length ? rows : [{}],
-            merges: g.merges.filter((m) => m.f !== "sl") };
+            merges: g.merges };
         });
         if (procs.length) (out.cps = out.cps || []).push({ cp, procs, sheet: sh.name });
       }
