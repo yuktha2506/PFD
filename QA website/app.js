@@ -18,7 +18,7 @@
   /* ---------- saving ---------- */
   function save() {
     try {
-      localStorage.setItem(mod.key, JSON.stringify({ book, media, tab, zoom, userBreaks: 1 }));
+      localStorage.setItem(mod.key, JSON.stringify({ book, media, tab, zoom, userBreaks: 1, issueSheets: 3 }));
       $('saved').className = '';
       $('saved').textContent = 'Saved in this browser at ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     } catch (e) {
@@ -33,7 +33,14 @@
     if (fresh) d = M.clone(mod.template);
     if (!fresh && mod.id === 'performance' && !d.userBreaks) M.dropExampleBreaks(d.book);
     book = M.lockFormat(M.fixActionPlan(d.book)); media = d.media; zoom = d.zoom || mod.zoom;
-    tab = Math.min(d.tab || 0, book.sheets.length - 1);
+    tab = d.tab || 0;
+    // The updated register no longer has the "(2)" sheet. Saved work loses it once, unless something was entered in it.
+    if (!fresh && mod.id === 'document-issue' && !d.issueSheets) {
+      const i = book.sheets.findIndex(s => s.name === 'Document Issue Register (2)');
+      const filled = i >= 0 && (book.sheets[i].images.length > 1 || book.sheets[i].rows.some(r => r.cells.some(c => c && c.k !== 1 && c.v != null && !['', 'MICRO-TECH CNC PVT LTD', 'DOCUMENT ISSUE REGISTER'].includes(c.v))));
+      if (i >= 0 && !filled && book.sheets.length > 1) { book.sheets.splice(i, 1); if (tab > i) tab--; }
+    }
+    tab = Math.min(tab, book.sheets.length - 1);
     $('saved').textContent = fresh ? 'Changes save automatically in this browser' : 'Restored your last saved work';
   }
   // Every change goes through here so that it can be undone.
