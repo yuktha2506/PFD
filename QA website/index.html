@@ -54,6 +54,11 @@
 
 <main id="scroll" tabindex="0" aria-label="Sheet. Use the arrow keys to move and type to enter a value."><div id="sheet"></div></main>
 
+<section id="footBox" aria-label="Page footer" hidden>
+  <span>Printed at the bottom of every page:</span>
+  <label>Format No. <input id="footFormat" maxlength="60" autocomplete="off"></label><label>Rev No. <input id="footRev" maxlength="60" autocomplete="off"></label>
+</section>
+
 <footer>
   <nav id="tabs" aria-label="Sheets"></nav>
   <button data-do="sheetAdd">Add sheet</button><button data-do="sheetRename">Rename</button><button data-do="sheetDelete">Delete sheet</button>
@@ -78,6 +83,7 @@
 <script src="lib/jszip.min.js"></script>
 <script src="template.js"></script>
 <script src="template-external.js"></script>
+<script src="template-issue.js"></script>
 <script src="engine.js"></script>
 <script src="excel.js"></script>
 <script src="app.js"></script>
