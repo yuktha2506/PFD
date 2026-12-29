@@ -73,7 +73,10 @@
       };
       // Page footer. The register forms print "Format No.: / Rev No.:" there; those two become fill-in boxes.
       const hf = ws.headerFooter || {}, form = /^&R\s*Format No\.?\s*:[ \t]*([^\n]*?)[ \t]*\r?\n\s*Rev No\.?\s*:\s*(.*?)\s*$/s.exec(hf.oddFooter || '');
-      if (form) sh.foot = { format: form[1].replace(/&&/g, '&'), rev: form[2].replace(/&&/g, '&') }; else if (hf.oddFooter) sh.footer = hf.oddFooter;
+      if (form) sh.foot = { format: form[1].replace(/&&/g, '&'), rev: form[2].replace(/&&/g, '&') }; else if (hf.oddFooter) {
+        const by = /^&L\s*Prepared by\s*:\s*((?:&&|[^&])*)&R\s*Approved by\s*:\s*((?:&&|[^&])*)$/i.exec(hf.oddFooter);
+        if (by) sh.sign = { prepared: by[1].trim().replace(/&&/g, '&'), approved: by[2].trim().replace(/&&/g, '&') }; else sh.footer = hf.oddFooter;
+      }
       if (hf.oddHeader) sh.header = hf.oddHeader;
       for (let c = 1; c <= C; c++) { const k = ws.getColumn(c), o = { w: k.width || ws.properties.defaultColWidth || 9.14 }; if (k.hidden) o.hidden = true; if (breaks[si] && breaks[si].cols.includes(c) && c < C) o.br = true; sh.cols.push(o); }
       for (let r = 1; r <= R; r++) {
@@ -111,13 +114,14 @@
     const wb = new root.ExcelJS.Workbook(), ids = {};
     wb.calcProperties.fullCalcOnLoad = true;
     book.sheets.forEach(sh => {
+      M.fitPhotos(sh);
       const pg = M.pages(sh), R = sh.rows.length, C = sh.cols.length;
       const ws = wb.addWorksheet(sh.name, {
         state: sh.hidden ? 'hidden' : 'visible',
         ...(sh.titleRows ? { views: [{ state: 'frozen', xSplit: 0, ySplit: sh.titleRows, topLeftCell: 'A' + (sh.titleRows + 1) }] } : {}),
         headerFooter: {
           ...(sh.header ? { oddHeader: sh.header } : {}),
-          ...(sh.foot ? { oddFooter: `&RFormat No.: ${sh.foot.format.replace(/&/g, '&&')}\nRev No.: ${sh.foot.rev.replace(/&/g, '&&')}` } : sh.footer ? { oddFooter: sh.footer } : {})
+          ...(sh.foot ? { oddFooter: `&RFormat No.: ${sh.foot.format.replace(/&/g, '&&')}\nRev No.: ${sh.foot.rev.replace(/&/g, '&&')}` } : sh.sign ? { oddFooter: `&LPrepared by: ${sh.sign.prepared.replace(/&/g, '&&')}&RApproved by: ${sh.sign.approved.replace(/&/g, '&&')}` } : sh.footer ? { oddFooter: sh.footer } : {})
         },
         pageSetup: {
           paperSize: sh.paper, orientation: sh.landscape ? 'landscape' : 'portrait', scale: pg.scale, fitToPage: false,
