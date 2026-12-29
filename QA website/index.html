@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Measurement of Performance</title>
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <header class="top">
@@ -18,6 +18,7 @@
   <button id="reset">Clear all</button>
   <button id="download" class="primary">Download Excel</button>
   <input type="file" id="file" accept=".xlsx" hidden>
+  <input type="file" id="picFile" accept="image/*" hidden>
 </header>
 
 <div class="tools" role="toolbar" aria-label="Sheet tools">
@@ -39,6 +40,9 @@
   <fieldset><legend>Merge</legend>
     <button data-do="mergePanel" aria-controls="mergeBox" aria-expanded="false">Merge cells</button><button data-do="unmerge">Unmerge</button>
   </fieldset>
+  <fieldset id="picTools" hidden><legend>Image</legend>
+    <button data-do="picAdd" title="Puts a photo in the IMAGE column of the selected row">Add photo</button><button data-do="picRemove">Remove photo</button>
+  </fieldset>
 </div>
 
 <section id="mergeBox" aria-label="Merge cells" hidden>
@@ -57,6 +61,7 @@
 <section id="footBox" aria-label="Page footer" hidden>
   <span>Printed at the bottom of every page:</span>
   <label>Format No. <input id="footFormat" maxlength="60" autocomplete="off"></label><label>Rev No. <input id="footRev" maxlength="60" autocomplete="off"></label>
+  <label>Prepared by: <input id="footPrepared" maxlength="60" autocomplete="off"></label><label>Approved by: <input id="footApproved" maxlength="60" autocomplete="off"></label>
 </section>
 
 <footer>
@@ -83,7 +88,7 @@
 <script src="lib/jszip.min.js"></script>
 <script>
   // A new address on every visit, so the browser never shows an old stored copy of these files.
-  ['template', 'template-external', 'template-issue', 'engine', 'excel', 'app'].forEach(n => {
+  ['template', 'template-external', 'template-issue', 'template-complaint', 'engine', 'excel', 'app'].forEach(n => {
     const s = document.createElement('script'); s.async = false; s.src = n + '.js?t=' + Date.now(); document.body.append(s);
   });
 </script>
