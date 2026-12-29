@@ -250,16 +250,28 @@
     return book;
   };
 
-  // The fixed format: column names and the PREPARED BY / APPROVED BY text get k (locked).
+  // The fixed format. k = 1: the whole text is fixed (column names, signatures with a printed name).
+  // k = 2: only the label p is fixed and the user fills in what follows it, e.g. "PREPARED BY : ____" or "Updated on: ____".
   // Runs once per sheet, so the heading of a column added later can still be typed.
   M.isSignature = x => !!x && typeof x.v === 'string' && /^\s*(PREPARED|APPROVED)\s+BY/i.test(x.v);
   M.lockFormat = function (book) {
     book.sheets.forEach(sh => {
-      if (sh.locked) return;
-      sh.locked = true;
-      const head = sh.rows.slice(0, sh.titleRows).find(r => r.cells.some(x => x && typeof x.v === 'string' && /^s\.?\s*no/i.test(x.v.trim())));
-      if (head) head.cells.forEach(x => { if (x && x.v != null) x.k = 1; });
-      sh.rows.forEach(r => r.cells.forEach(x => { if (M.isSignature(x)) x.k = 1; }));
+      if (sh.locked === 2) return;
+      const earlier = sh.locked; // saved before Format No / Rev No / Rev Date became fill-in lines
+      sh.locked = 2;
+      sh.rows.forEach(r => {
+        const a = r.cells[0], head = a && typeof a.v === 'string' && /^s\.?\s*no\.?$/i.test(a.v.trim());
+        r.cells.forEach(x => {
+          if (!x || x.v == null) return;
+          // Register forms print "PREPARED BY :" (space before the colon) with the name left open.
+          const label = typeof x.v === 'string' && /^\s*((?:PREPARED|APPROVED)\s+BY\s+:|Updated on:|Format No\.?\s*:|Rev No\.?\s*:|Rev Date\s*:)/i.exec(x.v);
+          if (earlier) {
+            if (!label || x.k) return;
+            if (/^(Format No\.: F\/MR\/03|Rev No\.: 00|Rev Date: 18\.10\.2017)$/.test(x.v.trim())) x.v = label[1]; // the example's values
+          }
+          if (label) { x.k = 2; x.p = label[1]; } else if (head || M.isSignature(x)) x.k = 1;
+        });
+      });
     });
     return book;
   };
@@ -337,6 +349,7 @@
   M.parse = function (text, fmt) {
     const t = text.trim();
     if (t === '') return { v: null };
+    if (fmt === '@') return { v: text }; // text cells keep codes such as 00 or 2-037 exactly as typed
     if (t[0] === '=' && t.length > 1) return { f: t.slice(1) };
     if (M.isDateFmt(fmt)) {
       let m;
