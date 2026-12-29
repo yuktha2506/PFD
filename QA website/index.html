@@ -88,7 +88,7 @@
 <script src="lib/jszip.min.js"></script>
 <script>
   // A new address on every visit, so the browser never shows an old stored copy of these files.
-  ['template', 'template-external', 'template-issue', 'template-complaint', 'engine', 'excel', 'app'].forEach(n => {
+  ['template', 'template-external', 'template-issue', 'template-complaint', 'template-rework', 'engine', 'excel', 'app'].forEach(n => {
     const s = document.createElement('script'); s.async = false; s.src = n + '.js?t=' + Date.now(); document.body.append(s);
   });
 </script>
