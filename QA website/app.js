@@ -1,0 +1,408 @@
+(function () {
+  'use strict';
+  const M = window.MOP, $ = id => document.getElementById(id), KEY = 'mop-website-v1';
+  const HEAD = 30, SIDE = 54, PX = 96 / 72;
+  let book, media, tab = 0, zoom = 60;
+  let sel = { r: 0, c: 0, r2: 0, c2: 0 };
+  let undo = [], redo = [], editing = null, calc = null;
+  const sheet = () => book.sheets[tab];
+  const styleAt = (r, c) => { const x = M.cell(sheet(), r, c); return (x && book.styles[x.s]) || {}; };
+
+  /* ---------- saving ---------- */
+  function save() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({ book, media, tab, zoom }));
+      $('saved').className = '';
+      $('saved').textContent = 'Saved in this browser at ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    } catch (e) {
+      $('saved').className = 'bad';
+      $('saved').textContent = 'Could not save in this browser. Download the Excel to keep your work.';
+    }
+  }
+  function load() {
+    let d = null;
+    try { d = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* unreadable: start from the template */ }
+    const fresh = !d || !d.book || !d.book.sheets || !d.book.sheets.length;
+    if (fresh) d = M.clone(window.MOP_TEMPLATE);
+    book = M.lockFormat(M.fixActionPlan(d.book)); media = d.media; zoom = d.zoom || 60;
+    tab = Math.min(d.tab || 0, book.sheets.length - 1);
+    $('saved').textContent = fresh ? 'Changes save automatically in this browser' : 'Restored your last saved work';
+  }
+  // Every change goes through here so that it can be undone.
+  function change(fn, message) {
+    const before = JSON.stringify({ book, tab }), oldMedia = media;
+    fn();
+    const now = JSON.stringify({ book, tab });
+    if (now === before) return;
+    undo.push([before, oldMedia]); if (undo.length > 60) undo.shift(); redo = [];
+    render(); save(); if (message) toast(message);
+  }
+  function travel(from, to) {
+    if (!from.length) return;
+    to.push([JSON.stringify({ book, tab }), media]);
+    const [s, md] = from.pop(); ({ book, tab } = JSON.parse(s)); media = md;
+    $('toast').hidden = true; $('fname').value = book.file; render(); save();
+  }
+  let timer;
+  function toast(text, plain) {
+    $('toast').querySelector('span').textContent = text; $('toast').querySelector('button').hidden = !!plain;
+    $('toast').hidden = false; clearTimeout(timer); timer = setTimeout(() => $('toast').hidden = true, 6000);
+  }
+
+  const FIXED = 'This is part of the fixed format and cannot be changed.';
+  const locked = (r, c) => { const x = M.cell(sheet(), r, c); return !!(x && x.k); };
+
+  /* ---------- drawing ---------- */
+  const colPx = c => M.colPx(c.w), rowPx = r => r.h * PX;
+  const sum = (list, fn, a, b) => { let n = 0; for (let i = a; i < b; i++) n += fn(list[i]); return n; };
+  const css = c => c && c.argb ? '#' + c.argb.slice(-6) : '';
+  const LINE = { hair: 1, thin: 1, dotted: 1, dashed: 1, medium: 2, thick: 3, double: 3 };
+  // The row holding the signatures stays in view at the bottom.
+  const signatureRow = sh => sh.rows.findIndex((row, r) => r >= sh.titleRows && row.cells.some(x => x && x.k && M.isSignature(x)));
+  function render() {
+    const sh = sheet(), R = sh.rows.length, C = sh.cols.length;
+    calc = M.calculator(sh);
+    clampSel();
+    const covered = new Set(), span = new Map();
+    sh.merges.forEach(m => { span.set(m[0] + ',' + m[1], m); for (let r = m[0]; r <= m[2]; r++) for (let c = m[1]; c <= m[3]; c++) if (r !== m[0] || c !== m[1]) covered.add(r + ',' + c); });
+    const table = document.createElement('table'), cg = table.appendChild(document.createElement('colgroup'));
+    const width = SIDE + sum(sh.cols, colPx, 0, C); table.style.width = width + 'px';
+    const col = w => { const x = document.createElement('col'); x.style.width = w + 'px'; cg.append(x); };
+    col(SIDE); sh.cols.forEach(c => col(colPx(c)));
+    const hr = table.createTHead().insertRow(), th = (t, cls) => { const x = document.createElement('th'); x.textContent = t; if (cls) x.className = cls; return x; };
+    hr.append(th('', 'corner'));
+    sh.cols.forEach((k, c) => { const x = th(M.colName(c), k.hidden ? 'off' : ''); x.dataset.col = c; if (k.hidden) x.title = 'Hidden in the Excel file'; x.append(document.createElement('i')); hr.append(x); });
+    const body = table.createTBody(), left = [], top = [];
+    sh.cols.forEach((k, c) => left.push(SIDE + sum(sh.cols, colPx, 0, c))); sh.rows.forEach((k, r) => top.push(HEAD + sum(sh.rows, rowPx, 0, r)));
+    const frozenCols = Math.min(sh.titleCols, 3);
+    const edge = (r, c, side) => { const b = styleAt(r, c).border; return b && b[side] && b[side].style ? b[side] : null; };
+    const signRow = signatureRow(sh);
+    for (let c = 0; c < frozenCols; c++) Object.assign(hr.cells[c + 1].style, { left: left[c] + 'px', zIndex: 7 });
+    for (let r = 0; r < R; r++) {
+      const tr = body.insertRow(); if (r === signRow) tr.className = 'sign'; tr.style.height = rowPx(sh.rows[r]) + 'px';
+      const h = th(r + 1); h.dataset.row = r; h.append(document.createElement('i')); if (r < sh.titleRows) Object.assign(h.style, { top: top[r] + 'px', zIndex: 7 }); tr.append(h);
+      for (let c = 0; c < C; c++) {
+        if (covered.has(r + ',' + c)) continue;
+        const td = tr.insertCell(), m = span.get(r + ',' + c), er = m ? m[2] : r, ec = m ? m[3] : c, st = styleAt(r, c), v = calc(r, c);
+        td.dataset.r = r; td.dataset.c = c;
+        if (m) { td.rowSpan = er - r + 1; td.colSpan = ec - c + 1; }
+        const fr = er < sh.titleRows, fc = ec < frozenCols;
+        if (fr || fc) { td.className = 'fix' + (fr && fc ? ' both' : fr ? ' head' : ''); if (fr) td.style.top = top[r] + 'px'; if (fc) td.style.left = left[c] + 'px'; }
+        // Each cell draws its right and bottom edge; a neighbour's left/top border counts as the same line.
+        const line = (a, b, name) => { const x = a || b; if (x) td.style['border' + name] = `${LINE[x.style] || 1}px ${/dot|dash|double/i.test(x.style) ? x.style.replace(/.*dash.*/i, 'dashed').replace(/.*dot.*/i, 'dotted') : 'solid'} ${css(x.color) || '#20262e'}`; };
+        line(edge(r, ec, 'right'), ec + 1 < C && edge(r, ec + 1, 'left'), 'Right');
+        line(edge(er, c, 'bottom'), er + 1 < R && edge(er + 1, c, 'top'), 'Bottom');
+        const f = st.font || {}, al = st.alignment || {}, fill = st.fill && st.fill.pattern === 'solid' && css(st.fill.fgColor);
+        if (fill) td.style.background = fill;
+        td.style.font = `${f.italic ? 'italic ' : ''}${f.bold ? '700 ' : ''}${(f.size || 11) * PX}px/1.2 "${(f.name || 'Arial').replace(/["\\;]/g, '')}", Arial, sans-serif`;
+        if (css(f.color)) td.style.color = css(f.color);
+        const box = document.createElement('div'), txt = document.createElement('span'), text = M.format(v, st.numFmt);
+        const hor = al.horizontal && al.horizontal !== 'general' ? al.horizontal : typeof v === 'number' ? 'right' : 'left';
+        const ha = /^center/.test(hor) ? 'center' : hor === 'right' ? 'right' : 'left';
+        box.style.height = sum(sh.rows, rowPx, r, er + 1) - 2 + 'px';
+        box.style.justifyContent = ha === 'center' ? 'center' : ha === 'right' ? 'flex-end' : 'flex-start';
+        box.style.alignItems = al.vertical === 'middle' ? 'center' : al.vertical === 'top' ? 'flex-start' : 'flex-end';
+        td.style.textAlign = ha; txt.style.whiteSpace = al.wrapText ? 'pre-wrap' : 'pre'; txt.style.overflowWrap = 'anywhere';
+        const next = M.cell(sh, r, ec + 1);
+        if (!al.wrapText && !m && ha === 'left' && typeof v === 'string' && ec + 1 < C && (!next || (next.v == null && next.f == null)) && !covered.has(r + ',' + (ec + 1))) { box.className = 'spill'; td.classList.add('over'); txt.style.maxWidth = 'none'; }
+        if (locked(r, c)) { td.classList.add('lock'); td.title = 'Fixed format'; }
+        if (v && v.error) td.classList.add('err');
+        txt.textContent = text; box.append(txt); td.append(box);
+      }
+    }
+    const host = $('sheet'); host.style.zoom = zoom / 100; host.replaceChildren(table);
+    sh.images.forEach(g => { if (!media[g.media]) return; const i = new Image(); i.className = 'pic'; i.alt = ''; i.src = `data:image/${media[g.media].ext};base64,${media[g.media].b64}`; Object.assign(i.style, { width: g.w + 'px', height: g.h + 'px' });
+      const cell = table.querySelector(`td[data-r="${g.r}"][data-c="${g.c}"]`);
+      if (cell) { i.style.left = g.co + 'px'; i.style.top = g.ro + 'px'; cell.append(i); } });
+    const total = top[R - 1] + rowPx(sh.rows[R - 1]);
+    let page = 1;
+    sh.rows.forEach((k, r) => { if (k.br && r < R - 1) { page++; mark('r', { top: top[r] + rowPx(k) - 2 + 'px', width: width + 'px' }, 'Page ' + page); } });
+    let part = 1;
+    sh.cols.forEach((k, c) => { if (k.br && c < C - 1) { part++; mark('c', { left: left[c] + colPx(k) - 2 + 'px', height: total + 'px' }, 'New page across'); } });
+    function mark(cls, st, label) { const d = document.createElement('div'); d.className = 'brk ' + cls; Object.assign(d.style, st); const b = document.createElement('b'); b.textContent = label; d.append(b); host.append(d); }
+
+    const pg = M.pages(sh);
+    $('pages').textContent = `${pg.overflow ? 'At least ' : ''}${pg.count} printed page${pg.count > 1 ? 's' : ''}, ${sh.paper === 8 ? 'A3' : 'A4'} ${sh.landscape ? 'landscape' : 'portrait'}`;
+    $('orient').value = sh.landscape ? 'l' : 'p'; $('paper').value = sh.paper; $('zoom').value = zoom;
+    $('tabs').replaceChildren(...book.sheets.map((s, i) => { const b = document.createElement('button'); b.textContent = s.name.trim(); if (s.hidden) { const q = document.createElement('small'); q.textContent = ' (hidden in Excel)'; b.append(q); } b.setAttribute('aria-current', i === tab); b.onclick = () => { commit(); tab = i; sel = home(); render(); save(); $('scroll').scrollTo(0, 0); }; return b; }));
+    paintSel();
+  }
+
+  /* ---------- selection ---------- */
+  const home = () => { const sh = sheet(), r = Math.min(sh.titleRows, sh.rows.length - 1), c = sh.titleRows ? Math.min(5, sh.cols.length - 1) : 0; return { r, c, r2: r, c2: c }; };
+  function clampSel() { const sh = sheet(), R = sh.rows.length - 1, C = sh.cols.length - 1; sel.r = Math.min(sel.r, R); sel.r2 = Math.min(sel.r2, R); sel.c = Math.min(sel.c, C); sel.c2 = Math.min(sel.c2, C); }
+  // The selected rectangle, widened so that it never cuts through a merged block.
+  function range() {
+    let a = [Math.min(sel.r, sel.r2), Math.min(sel.c, sel.c2), Math.max(sel.r, sel.r2), Math.max(sel.c, sel.c2)], again = !sel.line;
+    while (again) { again = false; for (const m of sheet().merges) if (m[0] <= a[2] && m[2] >= a[0] && m[1] <= a[3] && m[3] >= a[1]) { const n = [Math.min(a[0], m[0]), Math.min(a[1], m[1]), Math.max(a[2], m[2]), Math.max(a[3], m[3])]; if (n.join() !== a.join()) { a = n; again = true; } } }
+    return a;
+  }
+  // Rows/columns for structural tools: the picked lines themselves, not those pulled in by merges.
+  const picked = ax => ax === 'r' ? [Math.min(sel.r, sel.r2), Math.max(sel.r, sel.r2)] : [Math.min(sel.c, sel.c2), Math.max(sel.c, sel.c2)];
+  // The cells that merging acts on. Picking a whole column by its letter means the rows between the headings and the signatures.
+  function area() {
+    const sh = sheet(), a = range(); if (sel.line !== 'c') return a;
+    const s = signatureRow(sh), top = sh.titleRows < sh.rows.length ? sh.titleRows : 0; a[0] = top; a[2] = s > top ? s - 1 : sh.rows.length - 1;
+    if (a[1] !== a[3]) for (let again = true; again;) { again = false; for (const m of sh.merges) if (m[0] <= a[2] && m[2] >= a[0] && m[1] <= a[3] && m[3] >= a[1] && (m[1] < a[1] || m[3] > a[3])) { a[1] = Math.min(a[1], m[1]); a[3] = Math.max(a[3], m[3]); again = true; } }
+    return a;
+  }
+  const origin = (r, c) => { const m = M.mergeAt(sheet(), r, c); return m ? [m[0], m[1]] : [r, c]; };
+  function paintSel(reveal) {
+    const sh = sheet(), a = range(), [or, oc] = origin(sel.r, sel.c), host = $('sheet');
+    host.querySelectorAll('td').forEach(td => {
+      const r = +td.dataset.r, c = +td.dataset.c, er = r + td.rowSpan - 1, ec = c + td.colSpan - 1;
+      td.classList.toggle('sel', r <= a[2] && er >= a[0] && c <= a[3] && ec >= a[1] && (a[0] !== a[2] || a[1] !== a[3]));
+      td.classList.toggle('cur', r === or && c === oc);
+    });
+    host.querySelectorAll('th[data-row]').forEach(x => x.classList.toggle('on', +x.dataset.row >= a[0] && +x.dataset.row <= a[2]));
+    host.querySelectorAll('th[data-col]').forEach(x => x.classList.toggle('on', +x.dataset.col >= a[1] && +x.dataset.col <= a[3]));
+    $('ref').textContent = M.colName(oc) + (or + 1);
+    const cell = M.cell(sh, or, oc); $('bar').value = M.editText(cell, styleAt(or, oc).numFmt); $('bar').readOnly = locked(or, oc);
+    const [r1, r2] = picked('r'), [c1, c2] = picked('c'), b = n => document.querySelector(`.tools [data-do=${n}], footer [data-do=${n}]`);
+    b('undo').disabled = !undo.length; b('redo').disabled = !redo.length;
+    b('rowDelete').disabled = r2 - r1 + 1 >= sh.rows.length; b('colDelete').disabled = c2 - c1 + 1 >= sh.cols.length;
+    b('breakRow').textContent = sh.rows[r2].br ? 'Remove row break' : 'Break below row'; b('breakRow').disabled = r2 >= sh.rows.length - 1;
+    b('breakCol').textContent = sh.cols[c2].br ? 'Remove column break' : 'Break after column'; b('breakCol').disabled = c2 >= sh.cols.length - 1;
+    b('breakClear').disabled = !sh.rows.some(x => x.br) && !sh.cols.some(x => x.br);
+    b('colHide').textContent = sh.cols[c1].hidden ? 'Show in Excel' : 'Hide in Excel';
+    const g = area(), fixed = M.hasLocked(sh, ...g);
+    b('merge').disabled = fixed || (g[0] === g[2] && g[1] === g[3]); b('mergeRows').disabled = g[1] === g[3]; b('mergeCols').disabled = g[0] === g[2];
+    b('unmerge').disabled = fixed || !sh.merges.some(m => m[0] <= g[2] && m[2] >= g[0] && m[1] <= g[3] && m[3] >= g[1]);
+    b('sheetDelete').disabled = book.sheets.filter((s, i) => i !== tab && !s.hidden).length === 0;
+    if (reveal) show(or, oc);
+  }
+  function show(r, c) {
+    const td = $('sheet').querySelector(`td[data-r="${r}"][data-c="${c}"]`), box = $('scroll'); if (!td) return;
+    const sh = sheet(), z = zoom / 100, t = td.getBoundingClientRect(), b = box.getBoundingClientRect();
+    const T = b.top + (HEAD + sum(sh.rows, rowPx, 0, sh.titleRows)) * z, L = b.left + (SIDE + sum(sh.cols, colPx, 0, Math.min(sh.titleCols, 3))) * z;
+    const sr = signatureRow(sh), B = b.bottom - 18 - (sr >= 0 && r < sr ? rowPx(sh.rows[sr]) * z : 0);
+    if (r >= sh.titleRows) { if (t.top < T) box.scrollTop -= T - t.top; else if (t.bottom > B) box.scrollTop += Math.min(t.bottom - B, t.top - T); }
+    if (c >= sh.titleCols) { if (t.left < L) box.scrollLeft -= L - t.left; else if (t.right > b.right - 18) box.scrollLeft += Math.min(t.right - b.right + 18, t.left - L); }
+  }
+  function move(dr, dc, extend) {
+    const sh = sheet();
+    if (extend) { sel.line = null; sel.r2 = Math.max(0, Math.min(sh.rows.length - 1, sel.r2 + dr)); sel.c2 = Math.max(0, Math.min(sh.cols.length - 1, sel.c2 + dc)); return paintSel(); }
+    const m = M.mergeAt(sh, sel.r, sel.c) || [sel.r, sel.c, sel.r, sel.c];
+    let r = dr > 0 ? m[2] + dr : dr < 0 ? m[0] + dr : sel.r, c = dc > 0 ? m[3] + dc : dc < 0 ? m[1] + dc : sel.c;
+    r = Math.max(0, Math.min(sh.rows.length - 1, r)); c = Math.max(0, Math.min(sh.cols.length - 1, c));
+    sel = { r, c, r2: r, c2: c }; paintSel(true);
+  }
+
+  /* ---------- typing ---------- */
+  function setCell(r, c, text) {
+    const sh = sheet(), had = M.cell(sh, r, c), st = styleAt(r, c);
+    if (had && had.k) return;
+    if (text === M.editText(had, st.numFmt)) return;
+    const p = M.parse(text, st.numFmt); if (p.v == null && p.f == null && !had) return;
+    const x = M.ensure(sh, r, c); x.v = p.v ?? null; if (p.f != null) x.f = p.f; else delete x.f;
+    if (typeof x.v === 'string' && x.v.includes('\n') && !(st.alignment && st.alignment.wrapText)) x.s = M.styleId(book, { ...st, alignment: { ...st.alignment, wrapText: true } });
+  }
+  function growRow(r, c) { // Excel would cut off wrapped text that is taller than its row
+    const m = M.mergeAt(sheet(), r, c); if (m && m[2] > m[0]) return;
+    const s = $('sheet').querySelector(`td[data-r="${r}"][data-c="${c}"] span`); if (!s || s.style.whiteSpace !== 'pre-wrap') return;
+    const need = (s.offsetHeight + 8) / PX; if (need > sheet().rows[r].h) { sheet().rows[r].h = Math.min(409, Math.ceil(need)); render(); save(); }
+  }
+  function enter(r, c, text) { change(() => setCell(r, c, text)); growRow(r, c); }
+  function edit(first) {
+    if (editing) return;
+    const [r, c] = origin(sel.r, sel.c), td = $('sheet').querySelector(`td[data-r="${r}"][data-c="${c}"]`); if (!td) return;
+    if (locked(r, c)) { toast(FIXED, true); return; }
+    show(r, c);
+    const t = document.createElement('textarea'); t.value = first != null ? first : M.editText(M.cell(sheet(), r, c), styleAt(r, c).numFmt);
+    t.setAttribute('aria-label', 'Value for ' + M.colName(c) + (r + 1));
+    editing = { r, c, t }; td.append(t); t.focus({ preventScroll: true }); t.setSelectionRange(t.value.length, t.value.length);
+    t.onblur = () => commit();
+    t.onkeydown = e => {
+      e.stopPropagation();
+      if (e.isComposing) return;
+      if (e.key === 'Escape') { editing = null; t.onblur = null; t.remove(); focusGrid(); }
+      else if (e.key === 'Enter' && e.altKey) { e.preventDefault(); t.setRangeText('\n', t.selectionStart, t.selectionEnd, 'end'); }
+      else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); commit(); focusGrid(); e.key === 'Enter' ? move(e.shiftKey ? -1 : 1, 0) : move(0, e.shiftKey ? -1 : 1); }
+      else if (first != null && /^Arrow/.test(e.key)) { e.preventDefault(); commit(); focusGrid(); arrow(e.key); }
+    };
+  }
+  function commit() { if (!editing) return; const { r, c, t } = editing; editing = null; t.onblur = null; const v = t.value; t.remove(); enter(r, c, v); }
+  const focusGrid = () => $('scroll').focus({ preventScroll: true });
+  const arrow = (k, x) => move(k === 'ArrowDown' ? 1 : k === 'ArrowUp' ? -1 : 0, k === 'ArrowRight' ? 1 : k === 'ArrowLeft' ? -1 : 0, x);
+  $('scroll').addEventListener('keydown', e => {
+    if (editing || e.isComposing) return;
+    const ctrl = e.ctrlKey || e.metaKey;
+    if (/^Arrow/.test(e.key)) { e.preventDefault(); arrow(e.key, e.shiftKey); }
+    else if (e.key === 'Tab') { // at either end of a row, let Tab leave the sheet
+      const m = M.mergeAt(sheet(), sel.r, sel.c), end = e.shiftKey ? (m ? m[1] : sel.c) === 0 : (m ? m[3] : sel.c) === sheet().cols.length - 1;
+      if (!end) { e.preventDefault(); move(0, e.shiftKey ? -1 : 1); }
+    }
+    else if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); edit(); }
+    else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); clear(); }
+    else if (!ctrl && !e.altKey && e.key.length === 1) { e.preventDefault(); edit(e.key); }
+  });
+  document.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey) || /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) || document.querySelector('dialog[open]')) return;
+    const k = e.key.toLowerCase();
+    if (k === 'z' && !e.shiftKey) { e.preventDefault(); travel(undo, redo); } else if (k === 'y' || k === 'z') { e.preventDefault(); travel(redo, undo); }
+  });
+  function clear() { const a = range(); if (M.hasLocked(sheet(), ...a)) toast(FIXED, true); change(() => { for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) { const x = M.cell(sheet(), r, c); if (x && !x.k) { x.v = null; delete x.f; } } }); }
+  const onGrid = () => document.activeElement === $('scroll') && !editing;
+  function copy(e) {
+    if (!onGrid()) return false;
+    const a = range(), out = [];
+    for (let r = a[0]; r <= a[2]; r++) { const row = []; for (let c = a[1]; c <= a[3]; c++) { const t = M.format(calc(r, c), styleAt(r, c).numFmt); row.push(/[\t\n"]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t); } out.push(row.join('\t')); }
+    e.clipboardData.setData('text/plain', out.join('\r\n')); e.preventDefault(); return true;
+  }
+  document.addEventListener('copy', copy);
+  document.addEventListener('cut', e => { if (copy(e)) clear(); });
+  document.addEventListener('paste', e => {
+    if (!onGrid()) return;
+    e.preventDefault();
+    const text = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n').replace(/\n$/, ''), grid = [[]]; let q = false, cur = '';
+    for (let i = 0; i < text.length; i++) { const ch = text[i];
+      if (q) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+      else if (ch === '"' && cur === '') q = true;
+      else if (ch === '\t') { grid.at(-1).push(cur); cur = ''; } else if (ch === '\n') { grid.at(-1).push(cur); cur = ''; grid.push([]); } else cur += ch; }
+    grid.at(-1).push(cur);
+    const a = range(), sh = sheet(); let lost = 0;
+    if (grid.length === 1 && grid[0].length === 1) { const v = grid[0][0]; change(() => { for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) if (origin(r, c).join() === r + ',' + c) setCell(r, c, v); }); return; }
+    change(() => grid.forEach((row, i) => row.forEach((v, j) => {
+      const r = a[0] + i, c = a[1] + j;
+      if (r >= sh.rows.length || c >= sh.cols.length || origin(r, c).join() !== r + ',' + c || locked(r, c)) { if (v !== '') lost++; return; }
+      setCell(r, c, v);
+    })));
+    if (lost) toast(`${lost} pasted value${lost > 1 ? 's' : ''} did not fit: outside the sheet, inside a merged block or on the fixed format.`);
+  });
+
+  let barAt = null;
+  $('bar').onfocus = () => { barAt = origin(sel.r, sel.c); };
+  const barDone = () => { if (!barAt) return; const [r, c] = barAt; barAt = null; const old = M.cell(sheet(), r, c), keep = M.editText(old, styleAt(r, c).numFmt); // the one-line bar cannot hold line breaks
+    if ($('bar').value !== keep.replace(/\n/g, '')) enter(r, c, $('bar').value); };
+  $('bar').onblur = barDone;
+  $('bar').onkeydown = e => { if (e.key === 'Enter') { barDone(); focusGrid(); move(1, 0); } else if (e.key === 'Escape') { barAt = null; focusGrid(); paintSel(); } };
+
+  /* ---------- mouse ---------- */
+  let drag = null;
+  $('sheet').addEventListener('pointerdown', e => {
+    if (e.button || e.target.tagName === 'TEXTAREA') return;
+    const td = e.target.closest('td'), th = e.target.closest('th'); if (!td && !th) return;
+    const sh = sheet(), grip = e.target.tagName === 'I', d = th ? { row: th.dataset.row, col: th.dataset.col } : { r: +td.dataset.r, c: +td.dataset.c };
+    commit(); if (barAt) barDone();
+    if (e.pointerType === 'mouse') e.preventDefault();
+    focusGrid();
+    if (grip) {
+      const ax = d.col != null ? 'c' : 'r', i = +(d.col ?? d.row), start = ax === 'c' ? e.clientX : e.clientY, line = ax === 'c' ? sh.cols[i] : sh.rows[i], was = ax === 'c' ? line.w : line.h;
+      drag = { ax, line, was, start, before: JSON.stringify({ book, tab }) }; return;
+    }
+    if (th) {
+      if (d.row != null) sel = { r: e.shiftKey ? sel.r : +d.row, r2: +d.row, c: 0, c2: sh.cols.length - 1, line: 'r' };
+      else if (d.col != null) sel = { c: e.shiftKey ? sel.c : +d.col, c2: +d.col, r: 0, r2: sh.rows.length - 1, line: 'c' };
+      else sel = { r: 0, c: 0, r2: sh.rows.length - 1, c2: sh.cols.length - 1, line: 'r' };
+      drag = { pick: d.row != null ? 'row' : d.col != null ? 'col' : '' };
+    } else if (e.shiftKey) { sel.r2 = d.r; sel.c2 = d.c; sel.line = null; } else { sel = { r: d.r, c: d.c, r2: d.r, c2: d.c }; if (e.pointerType === 'mouse') drag = { pick: 'cell' }; }
+    paintSel();
+  });
+  document.addEventListener('pointermove', e => {
+    if (!drag) return;
+    if (drag.line) { const px = (drag.ax === 'c' ? e.clientX : e.clientY) - drag.start, d = px / (zoom / 100); if (drag.ax === 'c') drag.line.w = Math.max(3, Math.min(255, drag.was + d / 7)); else drag.line.h = Math.max(12, Math.min(409, drag.was + d / PX)); render(); return; }
+    const el = document.elementFromPoint(e.clientX, e.clientY), t = el && el.closest('#sheet td, #sheet th'); if (!t) return;
+    const s = JSON.stringify(sel);
+    if (drag.pick === 'cell' && t.dataset.r != null) { sel.r2 = +t.dataset.r; sel.c2 = +t.dataset.c; } else if (drag.pick === 'row' && t.dataset.row != null) sel.r2 = +t.dataset.row; else if (drag.pick === 'col' && t.dataset.col != null) sel.c2 = +t.dataset.col;
+    if (JSON.stringify(sel) !== s) paintSel();
+  });
+  const drop = () => { if (drag && drag.line && JSON.stringify({ book, tab }) !== drag.before) { undo.push([drag.before, media]); redo = []; paintSel(); save(); } drag = null; };
+  document.addEventListener('pointerup', drop); document.addEventListener('pointercancel', drop);
+  $('sheet').addEventListener('dblclick', e => { if (e.target.closest('td') && !editing) edit(); });
+
+  /* ---------- tools ---------- */
+  const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+  function addLines(ax, after) {
+    const [a, b] = picked(ax), n = b - a + 1, at = after ? b + 1 : a;
+    change(() => { M.insert(sheet(), ax, a, b, after); sel = ax === 'r' ? { r: at, r2: at + n - 1, c: sel.line ? 0 : sel.c, c2: sel.line ? sheet().cols.length - 1 : sel.c, line: sel.line } : { c: at, c2: at + n - 1, r: sel.line ? 0 : sel.r, r2: sel.line ? sheet().rows.length - 1 : sel.r, line: sel.line }; }, `Added ${plural(n, ax === 'r' ? 'row' : 'column')}.`);
+    paintSel(true);
+  }
+  function dropLines(ax) { const [a, b] = picked(ax), sh = sheet();
+    if (ax === 'r' ? M.hasLocked(sh, a, 0, b, sh.cols.length - 1) : M.hasLocked(sh, 0, a, sh.rows.length - 1, b)) { toast(`This ${ax === 'r' ? 'row' : 'column'} is part of the fixed format and cannot be deleted.`, true); return; }
+    change(() => { M.remove(sheet(), ax, a, b); sel = ax === 'r' ? { r: a, r2: a, c: sel.c, c2: sel.c } : { c: a, c2: a, r: sel.r, r2: sel.r }; }, `Deleted ${plural(b - a + 1, ax === 'r' ? 'row' : 'column')}.`); }
+  // axis 'r': join each selected row, 'c': join each selected column, '': join everything into one cell.
+  async function mergeCells(axis) {
+    const sh = sheet(), a = area(), runs = axis ? M.mergeRuns(sh, axis, ...a) : [a];
+    if (!runs.length) { toast('Nothing to merge here: these cells are fixed or already part of a merged block.', true); return; }
+    let lost = 0;
+    runs.forEach(m => { let n = 0; for (let r = m[0]; r <= m[2]; r++) for (let c = m[1]; c <= m[3]; c++) if (M.format(calc(r, c)) !== '') n++; lost += Math.max(0, n - 1); });
+    if (lost && !await ask('Merge these cells?', `A merged cell keeps only its first value. ${plural(lost, 'other value')} will be removed. You can undo this.`, 'Merge')) return;
+    change(() => runs.forEach(m => M.merge(sh, ...m)), `Merged into ${plural(runs.length, 'cell')}.`);
+  }
+  const toggleBreak = x => { if (x.br) delete x.br; else x.br = true; };
+  const DO = {
+    undo: () => travel(undo, redo), redo: () => travel(redo, undo),
+    rowAbove: () => addLines('r', false), rowBelow: () => addLines('r', true), rowDelete: () => dropLines('r'),
+    colLeft: () => addLines('c', false), colRight: () => addLines('c', true), colDelete: () => dropLines('c'),
+    colHide: () => { const [a, b] = picked('c'), h = !sheet().cols[a].hidden; change(() => { for (let c = a; c <= b; c++) if (h) sheet().cols[c].hidden = true; else delete sheet().cols[c].hidden; }); },
+    breakRow: () => change(() => toggleBreak(sheet().rows[picked('r')[1]])), breakCol: () => change(() => toggleBreak(sheet().cols[picked('c')[1]])),
+    breakClear: () => change(() => [...sheet().rows, ...sheet().cols].forEach(x => delete x.br), 'Cleared all page breaks on this sheet.'),
+    merge: () => mergeCells(sel.line === 'r' && sel.r === sel.r2 ? 'r' : sel.line === 'c' && sel.c === sel.c2 ? 'c' : ''),
+    mergeRows: () => mergeCells('r'), mergeCols: () => mergeCells('c'),
+    unmerge: () => { const a = area(); change(() => M.unmerge(sheet(), ...a), 'Unmerged.'); },
+    sheetAdd: async () => {
+      const got = await askName('Add a sheet', '', true); if (!got) return;
+      change(() => {
+        const s = got.kind === 'copy' ? M.clone(sheet()) : { rows: Array.from({ length: 30 }, () => ({ h: 24, cells: [] })), cols: Array.from({ length: 12 }, () => ({ w: 16 })), merges: [], images: [], titleRows: 0, titleCols: 0, landscape: true, paper: 9, margins: { left: .25, right: .25, top: .75, bottom: .75, header: .3, footer: .3 } };
+        s.name = got.name; s.hidden = false; book.sheets.splice(tab + 1, 0, s); tab++; sel = home();
+      });
+    },
+    sheetRename: async () => { const got = await askName('Rename sheet', sheet().name, false); if (got) change(() => { sheet().name = got.name; }); },
+    sheetDelete: () => change(() => { const n = sheet(); book.sheets.splice(tab, 1); tab = Math.max(0, tab - 1); sel = home(); return n; }, `Deleted the sheet "${sheet().name.trim()}".`)
+  };
+  document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (!b || b.disabled) return; commit(); DO[b.dataset.do](); if (!document.querySelector('dialog[open]')) focusGrid(); });
+  $('orient').onchange = e => change(() => { sheet().landscape = e.target.value === 'l'; });
+  $('paper').onchange = e => change(() => { sheet().paper = +e.target.value; });
+  $('zoom').onchange = e => { zoom = +e.target.value; render(); save(); };
+
+  /* ---------- dialogs ---------- */
+  function askName(title, value, kind) {
+    return new Promise(done => {
+      const d = $('nameDlg'), own = kind ? -1 : tab; let out = null;
+      $('nameTitle').textContent = title; $('nameIn').value = value; $('kindRow').hidden = !kind; $('nameBad').textContent = '';
+      $('nameOk').onclick = e => {
+        const n = $('nameIn').value, same = book.sheets.some((s, i) => i !== own && s.name.toLowerCase() === n.toLowerCase());
+        const bad = !n.trim() ? 'Enter a sheet name.' : /[\[\]:*?\/\\]/.test(n) ? 'Excel does not allow [ ] : * ? / \\ in sheet names.' : /^'|'$/.test(n) || n.toLowerCase() === 'history' ? 'Excel does not allow that sheet name.' : same ? 'Another sheet already has this name.' : '';
+        if (bad) { e.preventDefault(); $('nameBad').textContent = bad; } else out = { name: n, kind: $('kind').value };
+      };
+      $('nameNo').onclick = () => d.close(); d.onclose = () => { focusGrid(); done(out); };
+      d.showModal(); $('nameIn').select();
+    });
+  }
+  function ask(title, text, yes) { return new Promise(done => { const d = $('askDlg'); $('askTitle').textContent = title; $('askText').textContent = text; $('askYes').textContent = yes; d.returnValue = ''; d.onclose = () => { focusGrid(); done(d.returnValue === 'yes'); }; d.showModal(); }); }
+
+  /* ---------- files ---------- */
+  const cleanName = s => (s.replace(/\.xlsx?$/i, '').replace(/[<>:"\/\\|?*\x00-\x1f]/g, '-').trim() || 'Measurement of performance') + '.xlsx';
+  $('fname').onchange = e => { const n = cleanName(e.target.value); e.target.value = n; change(() => { book.file = n; }); };
+  $('download').onclick = async () => {
+    commit(); const b = $('download'); b.disabled = true; b.textContent = 'Preparing file';
+    try {
+      const buf = await M.writeExcel(book, media), a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); a.download = cleanName(book.file);
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      toast('Downloaded ' + a.download, true);
+    } catch (e) { console.error(e); toast('The Excel file could not be created: ' + e.message, true); }
+    b.disabled = false; b.textContent = 'Download Excel';
+  };
+  $('open').onclick = () => { commit(); $('file').click(); };
+  $('file').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    let got; try { got = await M.readExcel(await f.arrayBuffer(), f.name); if (!got.book.sheets.length) throw new Error('no sheets'); } catch (x) { console.error(x); toast('That file could not be read. Choose an .xlsx workbook.', true); return; }
+    if (!await ask('Open ' + f.name + '?', 'It replaces the sheets on screen. You can undo this until you close the page.', 'Open')) return;
+    M.fixActionPlan(got.book);
+    got.book.sheets.forEach(s => { if (s.titleRows === 3 && !s.titleCols) s.titleCols = Math.min(3, s.cols.length); });
+    M.lockFormat(got.book);
+    change(() => { book = got.book; media = got.media; tab = Math.max(0, book.sheets.findIndex(s => !s.hidden)); sel = home(); }, 'Opened ' + f.name);
+    $('fname').value = book.file;
+  };
+  $('reset').onclick = async () => {
+    commit(); if (!await ask('Reset to the original workbook?', 'Everything entered here is replaced with the original sheets. You can undo this until you close the page.', 'Reset')) return;
+    change(() => { const t = M.clone(window.MOP_TEMPLATE); book = M.lockFormat(M.fixActionPlan(t.book)); media = t.media; tab = 0; sel = home(); }, 'Reset to the original workbook.'); $('fname').value = book.file;
+  };
+  // Keep two open tabs from overwriting each other.
+  window.addEventListener('storage', e => { if (e.key === KEY && e.newValue && !editing) { load(); undo = []; redo = []; $('fname').value = book.file; render(); $('saved').textContent = 'Updated from another tab'; } });
+
+  load(); sel = home(); $('fname').value = book.file;
+  const lg = window.MOP_TEMPLATE.media.m0; if (lg) $('logo').src = `data:image/${lg.ext};base64,${lg.b64}`; else $('logo').hidden = true;
+  render(); focusGrid();
+})();
