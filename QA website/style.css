@@ -16,11 +16,14 @@ input { height:32px; padding:0 9px; border:1px solid var(--line); border-radius:
 .top { display:flex; align-items:center; gap:10px; padding:10px 16px; background:var(--panel); }
 .top img { width:38px; height:34px; object-fit:contain; }
 .ident { margin-right:auto; }
-h1 { margin:0; font-size:18px; font-weight:650; line-height:1.2; }
+#modules { display:flex; flex-wrap:wrap; gap:4px 20px; }
+#modules a { padding:2px 0 3px; font-size:16px; font-weight:600; color:var(--mute); text-decoration:none; border-bottom:3px solid transparent; }
+#modules a:hover { color:var(--act); }
+#modules a[aria-current] { color:var(--ink); border-color:var(--act); }
 #saved { margin:0; font-size:12px; color:var(--mute); }
 #saved.bad, .bad { color:var(--brk); }
 .fname { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--mute); }
-.fname input { width:min(380px, 28vw); color:var(--ink); }
+.fname input { width:min(320px, 22vw); color:var(--ink); }
 
 .tools { display:flex; flex-wrap:wrap; gap:8px 14px; padding:6px 16px 10px; background:var(--panel); border-bottom:1px solid var(--line); }
 fieldset { display:flex; gap:4px; border:0; margin:0; padding:0; min-width:0; }
@@ -40,9 +43,9 @@ legend { padding:0; margin-bottom:3px; font-size:12px; color:var(--mute); }
 #sheet { position:relative; width:max-content; padding:0 60px 60px 0; }
 table { border-collapse:separate; border-spacing:0; table-layout:fixed; }
 th, td { padding:0; }
-th { position:sticky; background:#e3e7ec; color:var(--mute); font:600 17px "Segoe UI", sans-serif; border:solid #c4cbd4; border-width:0 1px 1px 0; user-select:none; cursor:pointer; }
+th { position:sticky; background:#e3e7ec; color:var(--mute); font:600 var(--mark, 17px) "Segoe UI", sans-serif; border:solid #c4cbd4; border-width:0 1px 1px 0; user-select:none; cursor:pointer; }
 thead th { top:0; z-index:6; height:30px; }
-tbody th { left:0; z-index:5; }
+tbody th { left:0; z-index:5; line-height:0; /* the number must never make a short row taller */ }
 th.corner { left:0; z-index:8; }
 th.on { background:var(--act); color:#fff; }
 th.off { background:repeating-linear-gradient(135deg,#e3e7ec 0 6px,#c9d0d8 6px 12px); }
