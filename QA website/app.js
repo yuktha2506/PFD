@@ -5,9 +5,12 @@
   const MODULES = [
     { id: 'performance', name: 'Measurement of Performance', key: 'mop-website-v1', template: window.MOP_TEMPLATE, zoom: 60 },
     { id: 'external-documents', name: 'List of External Documents', key: 'mop-external-documents-v1', template: window.EXTERNAL_TEMPLATE, zoom: 100 },
-    { id: 'document-issue', name: 'Document Issue Register', key: 'mop-document-issue-v1', template: window.ISSUE_TEMPLATE, zoom: 100 }
+    { id: 'document-issue', name: 'Document Issue Register', key: 'mop-document-issue-v1', template: window.ISSUE_TEMPLATE, zoom: 100 },
+    { id: 'customer-complaints', name: 'Customer Complaint Register', key: 'mop-customer-complaints-v1', template: window.COMPLAINT_TEMPLATE, zoom: 60 }
   ];
   let mod = MODULES[0];
+  // The boxes for the page footer: input, part of the sheet, field.
+  const FOOT = [['footFormat', 'foot', 'format'], ['footRev', 'foot', 'rev'], ['footPrepared', 'sign', 'prepared'], ['footApproved', 'sign', 'approved']];
   const HEAD = 30, SIDE = 54, PX = 96 / 72;
   let book, media, tab = 0, zoom = 60;
   let sel = { r: 0, c: 0, r2: 0, c2: 0 };
@@ -19,7 +22,8 @@
   /* ---------- saving ---------- */
   function save() {
     try {
-      localStorage.setItem(mod.key, JSON.stringify({ book, media, tab, zoom, userBreaks: 1, issueSheets: 4 }));
+      const used = {}; book.sheets.forEach(s => s.images.forEach(g => { if (media[g.media]) used[g.media] = media[g.media]; })); // not the removed photos
+      localStorage.setItem(mod.key, JSON.stringify({ book, media: used, tab, zoom, userBreaks: 1, issueSheets: 4 }));
       $('saved').className = '';
       $('saved').textContent = 'Saved in this browser at ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     } catch (e) {
@@ -80,7 +84,7 @@
   const signatureRow = sh => sh.rows.findIndex((row, r) => r >= sh.titleRows && row.cells.some(x => x && x.k && M.isSignature(x)));
   function render() {
     const sh = sheet(), R = sh.rows.length, C = sh.cols.length;
-    calc = M.calculator(sh);
+    calc = M.calculator(sh); M.fitPhotos(sh);
     clampSel();
     const covered = new Set(), span = new Map();
     sh.merges.forEach(m => { span.set(m[0] + ',' + m[1], m); for (let r = m[0]; r <= m[2]; r++) for (let c = m[1]; c <= m[3]; c++) if (r !== m[0] || c !== m[1]) covered.add(r + ',' + c); });
@@ -131,7 +135,7 @@
       }
     }
     const host = $('sheet'); host.style.zoom = zoom / 100; host.style.setProperty('--mark', Math.max(12, 1020 / zoom) + 'px'); host.replaceChildren(table);
-    sh.images.forEach(g => { if (!media[g.media]) return; const i = new Image(); i.className = 'pic'; i.alt = ''; i.src = `data:image/${media[g.media].ext};base64,${media[g.media].b64}`; Object.assign(i.style, { width: g.w + 'px', height: g.h + 'px' });
+    sh.images.forEach(g => { if (!media[g.media]) return; const i = new Image(); i.className = g.r < sh.titleRows ? 'pic' : 'pic in'; i.alt = ''; i.src = `data:image/${media[g.media].ext};base64,${media[g.media].b64}`; Object.assign(i.style, { width: g.w + 'px', height: g.h + 'px' });
       const cell = table.querySelector(`td[data-r="${g.r}"][data-c="${g.c}"]`);
       if (cell) { i.style.left = g.co + 'px'; i.style.top = g.ro + 'px'; cell.append(i); } });
     const total = top[R - 1] + rowPx(sh.rows[R - 1]);
@@ -141,7 +145,8 @@
     sh.cols.forEach((k, c) => { if (k.br && c < C - 1) { part++; mark('c', { left: left[c] + colPx(k) - 2 + 'px', height: total + 'px' }, 'New page across'); } });
     function mark(cls, st, label) { const d = document.createElement('div'); d.className = 'brk ' + cls; Object.assign(d.style, st); const b = document.createElement('b'); b.textContent = label; d.append(b); host.append(d); }
 
-    $('footBox').hidden = !sh.foot; if (sh.foot) { $('footFormat').value = sh.foot.format; $('footRev').value = sh.foot.rev; }
+    $('footBox').hidden = !sh.foot && !sh.sign; $('picTools').hidden = M.imageCol(sh) < 0 && !M.photosIn(sh, 0, 0, R, C).length;
+    FOOT.forEach(([id, part, k]) => { $(id).parentNode.hidden = !sh[part]; if (sh[part]) $(id).value = sh[part][k]; });
     const pg = M.pages(sh);
     $('pages').textContent = `${pg.overflow ? 'At least ' : ''}${pg.count} printed page${pg.count > 1 ? 's' : ''}, ${sh.paper === 8 ? 'A3' : 'A4'} ${sh.landscape ? 'landscape' : 'portrait'}, ${pg.scale}% size${pg.overflow ? '. Too long to fit: add a page break' : pg.scale < 25 ? '. Small print: add a page break to print larger' : ''}`;
     $('orient').value = sh.landscape ? 'l' : 'p'; $('paper').value = sh.paper; $('zoom').value = zoom;
@@ -214,6 +219,7 @@
     b('colHide').textContent = sh.cols[c1].hidden ? 'Show in Excel' : 'Hide in Excel';
     const g = area(), fixed = M.hasLocked(sh, ...g);
     b('unmerge').disabled = fixed || !sh.merges.some(m => m[0] <= g[2] && m[2] >= g[0] && m[1] <= g[3] && m[3] >= g[1]);
+    b('picRemove').disabled = !photosHere().length;
     b('sheetDelete').disabled = book.sheets.filter((s, i) => i !== tab && !s.hidden).length === 0;
     paintMerge();
     if (reveal) show(or, oc);
@@ -289,7 +295,7 @@
     const k = e.key.toLowerCase();
     if (k === 'z' && !e.shiftKey) { e.preventDefault(); travel(undo, redo); } else if (k === 'y' || k === 'z') { e.preventDefault(); travel(redo, undo); }
   });
-  function clear() { const a = range(); let fixed = false; for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) fixed = fixed || locked(r, c); if (fixed) toast(FIXED, true); change(() => { for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) { const x = M.cell(sheet(), r, c); if (x && x.k === 2) x.v = x.p; else if (x && !x.k) { x.v = null; delete x.f; } } }); }
+  function clear() { const a = range(); let fixed = false; for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) fixed = fixed || locked(r, c); if (fixed) toast(FIXED, true); change(() => { for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) { const x = M.cell(sheet(), r, c); if (x && x.k === 2) x.v = x.p; else if (x && !x.k) { x.v = null; delete x.f; } } const p = M.photosIn(sheet(), ...a); if (p.length) sheet().images = sheet().images.filter(g => !p.includes(g)); }); }
   const onGrid = () => document.activeElement === $('scroll') && !editing;
   function copy(e) {
     if (!onGrid()) return false;
@@ -301,6 +307,8 @@
   document.addEventListener('cut', e => { if (copy(e)) clear(); });
   document.addEventListener('paste', e => {
     if (!onGrid()) return;
+    const pic = !e.clipboardData.getData('text/plain') && [...e.clipboardData.files].find(f => /^image\//.test(f.type));
+    if (pic) { e.preventDefault(); const at = photoCell(); if (at) putPhoto(pic, at); return; }
     e.preventDefault();
     const text = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n').replace(/\n$/, ''), grid = [[]]; let q = false, cur = '';
     for (let i = 0; i < text.length; i++) { const ch = text[i];
@@ -356,7 +364,7 @@
   });
   const drop = () => { if (drag && drag.line && JSON.stringify({ book, tab }) !== drag.before) { undo.push([drag.before, media]); redo = []; paintSel(); save(); } drag = null; };
   document.addEventListener('pointerup', drop); document.addEventListener('pointercancel', drop);
-  $('sheet').addEventListener('dblclick', e => { if (e.target.closest('td') && !editing) edit(); });
+  $('sheet').addEventListener('dblclick', e => { const td = e.target.closest('td'); if (!td || editing) return; const r = +td.dataset.r; if (+td.dataset.c === M.imageCol(sheet()) && r >= sheet().titleRows && !totalRow(r)) DO.picAdd(); else edit(); });
 
   /* ---------- tools ---------- */
   const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
@@ -372,7 +380,7 @@
     const { list, why } = mergeBlocks(), sh = sheet();
     if (!list.length) { toast(why, true); return; }
     let lost = 0;
-    list.forEach(m => { let n = 0; for (let r = m[0]; r <= m[2]; r++) for (let c = m[1]; c <= m[3]; c++) if (M.format(calc(r, c)) !== '') n++; lost += Math.max(0, n - 1); });
+    list.forEach(m => { let n = 0; for (let r = m[0]; r <= m[2]; r++) for (let c = m[1]; c <= m[3]; c++) if (M.format(calc(r, c)) !== '') n++; lost += Math.max(0, n - 1) + Math.max(0, M.photosIn(sh, ...m).length - 1); });
     if (lost && !await ask('Merge these cells?', `A merged cell keeps only its first value. ${plural(lost, 'other value')} will be removed. You can undo this.`, 'Merge')) return;
     change(() => list.forEach(m => M.merge(sh, ...m)), `Merged ${list.map(addr).join(', ')}.`);
   }
@@ -384,6 +392,30 @@
     const [r, r2] = pair('mr1', 'mr2', sel.r), [c, c2] = pair('mc1', 'mc2', sel.c);
     sel = { r, c, r2, c2 }; paintSel(); show(...origin(id === 'mr2' ? r2 : r, id === 'mc2' ? c2 : c));
   }; });
+  // Photos: one per row in the IMAGE column, or in the selected cell on a sheet without one.
+  const totalRow = r => sheet().rows[r].cells.some(x => x && x.k === 1);
+  function photoCell(quiet) {
+    const sh = sheet(), [r, c0] = origin(sel.r, sel.c), ic = M.imageCol(sh), c = ic >= 0 ? ic : c0;
+    if (r < sh.titleRows || totalRow(r)) { if (!quiet) toast('First click the row that the photo belongs to.', true); return null; }
+    return origin(r, c);
+  }
+  const photosHere = () => { const at = photoCell(true); return at ? M.photosIn(sheet(), ...at, ...at) : []; };
+  async function putPhoto(file, [r, c]) {
+    const sh = sheet(), url = URL.createObjectURL(file), img = new Image();
+    try {
+      img.src = url; await img.decode();
+      // Kept small enough for many photos to fit in the browser's storage and in the Excel file.
+      const z = Math.min(1, 720 / Math.max(img.naturalWidth, img.naturalHeight)), k = doc.createElement('canvas');
+      k.width = Math.max(1, Math.round(img.naturalWidth * z)); k.height = Math.max(1, Math.round(img.naturalHeight * z));
+      const x = k.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, k.width, k.height); x.drawImage(img, 0, 0, k.width, k.height);
+      const id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), b64 = k.toDataURL('image/jpeg', .82).split(',')[1];
+      if (sheet() !== sh) return; // the user went to another sheet meanwhile
+      const old = M.photosIn(sh, r, c, r, c);
+      change(() => { media = { ...media, [id]: { ext: 'jpeg', b64 } }; sh.images = sh.images.filter(g => !old.includes(g)); sh.images.push({ media: id, r, c, co: 0, ro: 0, w: 1, h: 1, fit: [k.width, k.height] }); }, old.length ? 'Photo replaced.' : 'Photo added.');
+    } catch (e) { toast('That picture could not be read. Choose a JPG or PNG file.', true); } finally { URL.revokeObjectURL(url); }
+  }
+  let photoAt = null;
+  $('picFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f && photoAt) putPhoto(f, photoAt); };
   const toggleBreak = x => { if (x.br) delete x.br; else x.br = true; };
   const DO = {
     undo: () => travel(undo, redo), redo: () => travel(redo, undo),
@@ -393,6 +425,8 @@
     breakRow: () => change(() => toggleBreak(sheet().rows[picked('r')[1]])), breakCol: () => change(() => toggleBreak(sheet().cols[picked('c')[1]])),
     breakClear: () => change(() => [...sheet().rows, ...sheet().cols].forEach(x => delete x.br), 'Cleared all page breaks on this sheet.'),
     merge: mergeCells,
+    picAdd: () => { photoAt = photoCell(); if (photoAt) $('picFile').click(); },
+    picRemove: () => { const p = photosHere(); if (p.length) change(() => { sheet().images = sheet().images.filter(g => !p.includes(g)); }, 'Photo removed.'); },
     mergePanel: () => { const x = $('mergeBox'); x.hidden = !x.hidden; document.querySelector('.tools [data-do=mergePanel]').setAttribute('aria-expanded', !x.hidden); paintMerge(); },
     unmerge: () => { const a = area(); change(() => M.unmerge(sheet(), ...a), 'Unmerged.'); },
     sheetAdd: async () => {
@@ -406,9 +440,9 @@
     sheetDelete: () => change(() => { const n = sheet(); book.sheets.splice(tab, 1); tab = Math.max(0, tab - 1); sel = home(); return n; }, `Deleted the sheet "${sheet().name.trim()}".`)
   };
   document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (!b || b.disabled) return; commit(); DO[b.dataset.do](); if (!document.querySelector('dialog[open]')) focusGrid(); });
-  // One form number for the whole register, so it is set on every sheet that prints it.
-  [['footFormat', 'format'], ['footRev', 'rev']].forEach(([id, k]) => {
-    $(id).onchange = e => { const v = e.target.value.trim(); change(() => book.sheets.forEach(s => { if (s.foot) s.foot[k] = v; })); };
+  // One value for the whole register, so it is set on every sheet that prints it.
+  FOOT.forEach(([id, part, k]) => {
+    $(id).onchange = e => { const v = e.target.value.trim(); change(() => book.sheets.forEach(s => { if (s[part]) s[part][k] = v; })); };
     $(id).onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
   });
   $('orient').onchange = e => change(() => { sheet().landscape = e.target.value === 'l'; });
@@ -450,7 +484,7 @@
     let got; try { got = await M.readExcel(await f.arrayBuffer(), f.name); if (!got.book.sheets.length) throw new Error('no sheets'); } catch (x) { console.error(x); toast('That file could not be read. Choose an .xlsx workbook.', true); return; }
     if (!await ask('Open ' + f.name + '?', 'It replaces the sheets on screen. You can undo this until you close the page.', 'Open')) return;
     M.fixActionPlan(got.book);
-    got.book.sheets.forEach(s => { if (s.titleRows === 3 && !s.titleCols) s.titleCols = Math.min(3, s.cols.length); });
+    got.book.sheets.forEach(s => { if (s.titleRows === 3 && !s.titleCols) s.titleCols = Math.min(3, s.cols.length); if (s.titleRows === 5 && s.sign && !s.titleCols) s.titleCols = 2; });
     M.lockFormat(got.book); got.book.blank = 1;
     change(() => { book = got.book; media = got.media; tab = Math.max(0, book.sheets.findIndex(s => !s.hidden)); sel = home(); }, 'Opened ' + f.name);
     $('fname').value = book.file;
