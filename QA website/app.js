@@ -6,7 +6,8 @@
     { id: 'performance', name: 'Measurement of Performance', key: 'mop-website-v1', template: window.MOP_TEMPLATE, zoom: 60 },
     { id: 'external-documents', name: 'List of External Documents', key: 'mop-external-documents-v1', template: window.EXTERNAL_TEMPLATE, zoom: 100 },
     { id: 'document-issue', name: 'Document Issue Register', key: 'mop-document-issue-v1', template: window.ISSUE_TEMPLATE, zoom: 100 },
-    { id: 'customer-complaints', name: 'Customer Complaint Register', key: 'mop-customer-complaints-v1', template: window.COMPLAINT_TEMPLATE, zoom: 60 }
+    { id: 'customer-complaints', name: 'Customer Complaint Register', key: 'mop-customer-complaints-v1', template: window.COMPLAINT_TEMPLATE, zoom: 60 },
+    { id: 'rework', name: 'Rework Register', key: 'mop-rework-v1', template: window.REWORK_TEMPLATE, zoom: 100 }
   ];
   let mod = MODULES[0];
   // The boxes for the page footer: input, part of the sheet, field.
@@ -368,9 +369,15 @@
 
   /* ---------- tools ---------- */
   const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+  // Rows added at the very end: the table's closing line moves down to the new last row.
+  function innerEdge(from, n) {
+    const sh = sheet(); if (from < sh.titleRows) return;
+    for (let r = from; r < from + n; r++) sh.rows[r].cells.forEach(x => { const st = x && book.styles[x.s], e = st && st.border; if (e && e.bottom && e.top && e.bottom.style !== e.top.style) x.s = M.styleId(book, { ...st, border: { ...e, bottom: e.top } }); });
+  }
   function addLines(ax, after) {
     const [a, b] = picked(ax), n = b - a + 1, at = after ? b + 1 : a;
-    change(() => { M.insert(sheet(), ax, a, b, after); sel = ax === 'r' ? { r: at, r2: at + n - 1, c: sel.line ? 0 : sel.c, c2: sel.line ? sheet().cols.length - 1 : sel.c, line: sel.line } : { c: at, c2: at + n - 1, r: sel.line ? 0 : sel.r, r2: sel.line ? sheet().rows.length - 1 : sel.r, line: sel.line }; }, `Added ${plural(n, ax === 'r' ? 'row' : 'column')}.`);
+    const last = ax === 'r' && after && b === sheet().rows.length - 1;
+    change(() => { M.insert(sheet(), ax, a, b, after); if (last) innerEdge(b, n); sel = ax === 'r' ? { r: at, r2: at + n - 1, c: sel.line ? 0 : sel.c, c2: sel.line ? sheet().cols.length - 1 : sel.c, line: sel.line } : { c: at, c2: at + n - 1, r: sel.line ? 0 : sel.r, r2: sel.line ? sheet().rows.length - 1 : sel.r, line: sel.line }; }, `Added ${plural(n, ax === 'r' ? 'row' : 'column')}.`);
     paintSel(true);
   }
   function dropLines(ax) { const [a, b] = picked(ax), sh = sheet();
@@ -484,7 +491,7 @@
     let got; try { got = await M.readExcel(await f.arrayBuffer(), f.name); if (!got.book.sheets.length) throw new Error('no sheets'); } catch (x) { console.error(x); toast('That file could not be read. Choose an .xlsx workbook.', true); return; }
     if (!await ask('Open ' + f.name + '?', 'It replaces the sheets on screen. You can undo this until you close the page.', 'Open')) return;
     M.fixActionPlan(got.book);
-    got.book.sheets.forEach(s => { if (s.titleRows === 3 && !s.titleCols) s.titleCols = Math.min(3, s.cols.length); if (s.titleRows === 5 && s.sign && !s.titleCols) s.titleCols = 2; });
+    got.book.sheets.forEach(s => { if ((s.titleRows === 3 || s.titleRows === 4 && s.foot) && !s.titleCols) s.titleCols = Math.min(3, s.cols.length); if (s.titleRows === 5 && s.sign && !s.titleCols) s.titleCols = 2; });
     M.lockFormat(got.book); got.book.blank = 1;
     change(() => { book = got.book; media = got.media; tab = Math.max(0, book.sheets.findIndex(s => !s.hidden)); sel = home(); }, 'Opened ' + f.name);
     $('fname').value = book.file;
