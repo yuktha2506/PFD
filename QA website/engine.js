@@ -166,7 +166,7 @@
 
   /* ---------- rows and columns ---------- */
   function insertLine(sh, axis, ref, after) {
-    const row = axis === 'r', p = ref + (after ? 1 : 0), o = row ? 0 : 1;
+    const row = axis === 'r', p = ref + (after ? 1 : 0), o = row ? 0 : 1, joined = [];
     // A merged block's text lives in its first cell; remember it in case that cell moves.
     const heads = sh.merges.map(m => M.cell(sh, m[0], m[1]));
     const old = sh.merges.map(m => [m[0], m[1]]);
@@ -184,6 +184,8 @@
         return n;
       });
       sh.rows.splice(p, 0, { h: src.h, cells });
+      // A column whose heading spans several columns (G8D STATUS) keeps its cells joined in the new row too.
+      if (ref >= sh.titleRows) sh.merges.filter(m => m[0] === ref && m[2] === ref && sh.merges.some(t => t[2] < sh.titleRows && t[2] === sh.titleRows - 1 && t[1] === m[1] && t[3] === m[3])).forEach(m => joined.push([p, m[1], p, m[3]]));
       if (after && src.br) { delete src.br; sh.rows[p].br = true; }
       if (p < sh.titleRows) sh.titleRows++;
     } else {
@@ -199,6 +201,7 @@
       const at = [old[i][0], old[i][1]]; if (at[o] >= p) at[o]++;
       if (at[0] !== m[0] || at[1] !== m[1]) { sh.rows[at[0]].cells[at[1]] = { v: null, s: h.s }; sh.rows[m[0]].cells[m[1]] = h; }
     });
+    sh.merges.push(...joined);
     const k = row ? 'r' : 'c'; sh.images.forEach(g => { if (g[k] >= p) g[k]++; });
   }
   function deleteLine(sh, axis, p) {
@@ -219,7 +222,9 @@
       sh.cols.splice(p, 1); sh.rows.forEach(r => r.cells.splice(p, 1)); if (p < sh.titleCols) sh.titleCols--;
     }
     eachFormula(sh, f => mapRefs(f, (ax, a, b) => ax === axis ? cutSpan(a, b, p) : [a, b]));
-    const k = row ? 'r' : 'c'; sh.images.forEach(g => { if (g[k] > p) g[k]--; });
+    const k = row ? 'r' : 'c';
+    if (!row || p >= sh.titleRows) sh.images = sh.images.filter(g => g[k] !== p || g.r < sh.titleRows); // a photo goes with its row or column
+    sh.images.forEach(g => { if (g[k] > p) g[k]--; });
   }
   M.insert = (sh, axis, from, to, after) => { for (let i = from; i <= to; i++) insertLine(sh, axis, after ? to : from, after); };
   M.remove = (sh, axis, from, to) => { for (let i = to; i >= from; i--) deleteLine(sh, axis, i); };
@@ -232,7 +237,22 @@
     }
     if (keep) { const h = M.ensure(sh, r1, c1); h.v = keep.v; if (keep.f != null) h.f = keep.f; }
     sh.merges.push([r1, c1, r2, c2]);
+    const pics = M.photosIn(sh, r1, c1, r2, c2); // a merged cell keeps its first photo
+    if (pics.length) { sh.images = sh.images.filter(g => g === pics[0] || !pics.includes(g)); pics[0].r = r1; pics[0].c = c1; }
   };
+  // Photos sit in the entry rows; the logo sits in the title rows.
+  M.photosIn = (sh, r1, c1, r2, c2) => sh.images.filter(g => g.r >= sh.titleRows && g.r >= r1 && g.r <= r2 && g.c >= c1 && g.c <= c2);
+  // The column headed IMAGE, or -1.
+  M.imageCol = sh => sh.cols.findIndex((k, c) => sh.rows.slice(0, sh.titleRows).some(r => r.cells[c] && typeof r.cells[c].v === 'string' && /^\s*(image|photo)s?\s*$/i.test(r.cells[c].v)));
+  // Photos added here are always centred in their cell and as large as it allows, also after the cell is resized.
+  M.fitPhotos = sh => sh.images.forEach(g => {
+    if (!g.fit) return;
+    const m = M.mergeAt(sh, g.r, g.c) || [g.r, g.c, g.r, g.c]; let w = 0, h = 0;
+    for (let c = m[1]; c <= m[3]; c++) w += M.colPx(sh.cols[c].w);
+    for (let r = m[0]; r <= m[2]; r++) h += sh.rows[r].h * 96 / 72;
+    const z = Math.min((w - 8) / g.fit[0], (h - 8) / g.fit[1]);
+    g.w = Math.max(4, Math.round(g.fit[0] * z)); g.h = Math.max(4, Math.round(g.fit[1] * z)); g.co = Math.max(0, (w - g.w) / 2); g.ro = Math.max(0, (h - g.h) / 2);
+  });
   M.unmerge = (sh, r1, c1, r2, c2) => { sh.merges = sh.merges.filter(m => m[0] > r2 || m[2] < r1 || m[1] > c2 || m[3] < c1); };
 
   // Corrects the original Action Plan sheet: "APPROVED BY" sat in a column that is hidden in Excel, and a stray "e" was left below it.
