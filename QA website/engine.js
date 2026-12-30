@@ -59,6 +59,7 @@
   FUNCS.ABS = a => Math.abs(num(scalar(a[0])));
   FUNCS.ROUND = a => { const p = 10 ** num(scalar(a[1])), x = num(scalar(a[0])); return Math.sign(x) * Math.round(Math.abs(x) * p + 1e-9) / p; };
 
+  FUNCS.MID = a => { const s = scalar(a[0]); return String(s ?? '').substr(num(scalar(a[1])) - 1, num(scalar(a[2]))); };
   FUNCS.TODAY = () => { const d = new Date(); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5 + 25569; };
   FUNCS.EDATE = a => { // the same day some months later, or the last day of a shorter month
     const d = new Date((Math.floor(num(scalar(a[0]))) - 25569) * 864e5), m = d.getUTCMonth() + Math.trunc(num(scalar(a[1]))), last = new Date(Date.UTC(d.getUTCFullYear(), m + 1, 0)).getUTCDate();
@@ -288,6 +289,8 @@
   const heading = (sh, re) => sh.titleRows ? sh.rows[sh.titleRows - 1].cells.findIndex(x => x && typeof x.v === 'string' && re.test(x.v)) : -1;
   M.isChecklist = sh => heading(sh, /^\s*Quality System Requirement\s*$/i) >= 0;
   M.verdictCol = sh => heading(sh, /^\s*OK\s*\/\s*NC\s*$/i);
+  // Names of the rows of a year table: "Quarter -1" and its first month.
+  M.isPeriod = x => !!x && typeof x.v === 'string' && /^\s*(Quarter\s*-\s*\d|JAN'\d*)\s*$/i.test(x.v);
   M.lockFormat = function (book) {
     if (M.prepareTrend) M.prepareTrend(book);
     book.sheets.forEach(sh => {
@@ -303,14 +306,14 @@
         r.cells.forEach((x, c) => {
           if (x && i >= sh.titleRows && M.isClosing && M.isClosing(x, c) && M.isChartData(book, sh)) x.k = 1;
           if (!x || x.v == null || x.f != null && x.k) return;
-          const label = typeof x.v === 'string' && /^\s*((?:PREPARED|APPROVED)\s+BY\s*:|Updated on:|ABSENTEEISM TRACK FOR THE YEAR\s*-|HOUSE KEEPING LEVELS FOR THE YEAR\s*-|CALIBRATION SCHEDULE FOR\s*:|Customer\s*:|Format No\.?\s*:|Rev No\.?\s*:|Rev Date\s*:)/i.exec(x.v);
+          const label = typeof x.v === 'string' && /^\s*((?:PREPARED|APPROVED)\s+BY\s*:|Updated on:|ABSENTEEISM TRACK FOR THE YEAR\s*-|HOUSE KEEPING LEVELS FOR THE YEAR\s*-|CUSTOMER PPM\s*-|JAN'(?=\d*\s*$)|CALIBRATION SCHEDULE FOR\s*:|Customer\s*:|Format No\.?\s*:|Rev No\.?\s*:|Rev Date\s*:)/i.exec(x.v);
           if (earlier) {
             if (!label || x.k === 2) return;
             if (x.k === 1) x.v = label[1]; // a fixed name from the example; users enter their own
             if (/^(Format No\.: F\/MR\/03|Rev No\.: 00|Rev Date: 18\.10\.2017)$/.test(x.v.trim())) x.v = label[1]; // the example's values
           }
           const entry = i < sh.titleRows - 1 && typeof x.v === 'string' && M.isChecklist(sh) && AUDIT.exec(x.v);
-          if (entry) { x.k = 2; x.p = entry[1]; } else if (label) { x.k = 2; x.p = label[1]; } else if (head || signed) x.k = 1; else if (sh.chart && typeof x.v === 'string') M.lockTrend(sh, x, i, c);
+          if (entry) { x.k = 2; x.p = entry[1]; } else if (label) { x.k = 2; x.p = label[1]; } else if (head || signed || M.isPeriod(x) && /^\s*Q/i.test(x.v)) x.k = 1; else if (sh.chart) M.lockTrend(sh, x, i, c);
           else if (x === r.cells.find(y => y && y.v != null) && i >= sh.titleRows && /^\s*(AVERAGE|TOTAL)\s*$/i.test(x.v) && M.isChartData && M.isChartData(book, sh)) x.k = 1;
         });
       });
