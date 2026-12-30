@@ -283,6 +283,11 @@
   // k = 2: only the label p is fixed and the user fills in what follows it, e.g. "PREPARED BY : ____" or "Updated on: ____".
   // Runs once per sheet, so the heading of a column added later can still be typed.
   M.isSignature = x => !!x && typeof x.v === 'string' && /^\s*(PREPARED|APPROVED)\s+BY/i.test(x.v);
+  // Internal audit checklist: the lines above the table that the auditor fills in, and its last column, where "NC" stands out in red.
+  const AUDIT = /^\s*(PROCESS\s*:|AUDITOR NAME\s*:|AUDITEE NAME\s*:|SIGN\s*:|REFERENCE DOCUMENTS\s*:|IQA NO\.?(?:\s*:)?|DATE\b(?:\s*:)?)/i;
+  const heading = (sh, re) => sh.titleRows ? sh.rows[sh.titleRows - 1].cells.findIndex(x => x && typeof x.v === 'string' && re.test(x.v)) : -1;
+  M.isChecklist = sh => heading(sh, /^\s*Quality System Requirement\s*$/i) >= 0;
+  M.verdictCol = sh => heading(sh, /^\s*OK\s*\/\s*NC\s*$/i);
   M.lockFormat = function (book) {
     if (M.prepareTrend) M.prepareTrend(book);
     book.sheets.forEach(sh => {
@@ -303,7 +308,8 @@
             if (x.k === 1) x.v = label[1]; // a fixed name from the example; users enter their own
             if (/^(Format No\.: F\/MR\/03|Rev No\.: 00|Rev Date: 18\.10\.2017)$/.test(x.v.trim())) x.v = label[1]; // the example's values
           }
-          if (label) { x.k = 2; x.p = label[1]; } else if (head || signed) x.k = 1; else if (sh.chart && typeof x.v === 'string') M.lockTrend(sh, x);
+          const entry = i < sh.titleRows - 1 && typeof x.v === 'string' && M.isChecklist(sh) && AUDIT.exec(x.v);
+          if (entry) { x.k = 2; x.p = entry[1]; } else if (label) { x.k = 2; x.p = label[1]; } else if (head || signed) x.k = 1; else if (sh.chart && typeof x.v === 'string') M.lockTrend(sh, x);
           else if (x === a && /^\s*AVERAGE\s*$/i.test(x.v) && M.isChartData && M.isChartData(book, sh)) x.k = 1;
         });
       });
