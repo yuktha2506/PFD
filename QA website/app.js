@@ -4,11 +4,13 @@
   // One entry per tab. Each has its own workbook, saved work, undo history and download.
   const MODULES = [
     { id: 'performance', name: 'Measurement of Performance', key: 'mop-website-v1', template: window.MOP_TEMPLATE, zoom: 60 },
-    { id: 'external-documents', name: 'List of External Documents', key: 'mop-external-documents-v1', template: window.EXTERNAL_TEMPLATE, zoom: 100 },
-    { id: 'document-issue', name: 'Document Issue Register', key: 'mop-document-issue-v1', template: window.ISSUE_TEMPLATE, zoom: 100 },
+    { id: 'external-documents', name: 'List of External Documents', key: 'mop-external-documents-v1', template: window.EXTERNAL_TEMPLATE, zoom: 100, fill: true },
+    { id: 'document-issue', name: 'Document Issue Register', key: 'mop-document-issue-v1', template: window.ISSUE_TEMPLATE, zoom: 100, fill: true },
     { id: 'customer-complaints', name: 'Customer Complaint Register', key: 'mop-customer-complaints-v1', template: window.COMPLAINT_TEMPLATE, zoom: 60 },
     { id: 'rework', name: 'Rework Register', key: 'mop-rework-v1', template: window.REWORK_TEMPLATE, zoom: 100 },
-    { id: 'poka-yoke', name: 'List of Poka Yoke', key: 'mop-poka-yoke-v1', template: window.POKAYOKE_TEMPLATE, zoom: 100, fill: true }
+    { id: 'poka-yoke', name: 'List of Poka Yoke', key: 'mop-poka-yoke-v1', template: window.POKAYOKE_TEMPLATE, zoom: 100, fill: true },
+    { id: 'calibration', name: 'Calibration Schedule', key: 'mop-calibration-v1', template: window.CALIBRATION_TEMPLATE, zoom: 60, fill: true },
+    { id: 'drawing-list', name: 'Master List of Drawing', key: 'mop-drawing-list-v1', template: window.DRAWING_TEMPLATE, zoom: 100, fill: true }
   ];
   let mod = MODULES[0];
   // The boxes for the page footer: input, part of the sheet, field.
@@ -84,7 +86,7 @@
     if (drag) return; // steady while a column is being resized
     const sh = sheet(), labels = mod.fill && sh.rows.some(x => x.br) ? 90 : 5; // room for the page labels, or for the last column's resize handle
     $('sheet').style.paddingRight = mod.fill ? '0' : '';
-    wide = mod.fill ? Math.max(.7, (($('scroll').clientWidth - 1) / (zoom / 100) - labels - SIDE) / sum(sh.cols, c => M.colPx(c.w), 0, sh.cols.length)) : 1;
+    wide = mod.fill ? Math.max(.9, (($('scroll').clientWidth - 1) / (zoom / 100) - labels - SIDE) / sum(sh.cols, c => M.colPx(c.w), 0, sh.cols.length)) : 1;
   }
   window.addEventListener('resize', () => { if (mod.fill && !editing) render(); });
   const colPx = c => M.colPx(c.w) * wide, rowPx = r => r.h * PX;
@@ -93,6 +95,7 @@
   const LINE = { hair: 1, thin: 1, dotted: 1, dashed: 1, medium: 2, thick: 3, double: 3 };
   // The row holding the signatures stays in view at the bottom.
   const signatureRow = sh => sh.rows.findIndex((row, r) => r >= sh.titleRows && row.cells.some(x => x && x.k && M.isSignature(x)));
+  const PLAN = css({ argb: M.MARK.P });
   function render() {
     const sh = sheet(), R = sh.rows.length, C = sh.cols.length;
     calc = M.calculator(sh); M.fitPhotos(sh); fitWidth();
@@ -127,9 +130,10 @@
         line(edge(r, ec, 'right'), ec + 1 < C && edge(r, ec + 1, 'left'), 'Right');
         line(edge(er, c, 'bottom'), er + 1 < R && edge(er + 1, c, 'top'), 'Bottom');
         const f = st.font || {}, al = st.alignment || {}, fill = st.fill && st.fill.pattern === 'solid' && css(st.fill.fgColor);
-        if (fill) td.style.background = fill;
+        if (fill) { td.style.background = fill; if (fill === PLAN) td.classList.add('tint'); }
         td.style.font = `${f.italic ? 'italic ' : ''}${f.bold ? '700 ' : ''}${(f.size || 11) * PX}px/1.2 "${(f.name || 'Arial').replace(/["\\;]/g, '')}", Arial, sans-serif`;
         if (css(f.color)) td.style.color = css(f.color);
+        if (typeof v === 'number' && M.isDays(M.cell(sh, r, c))) { const d = M.DAYS.find(x => v < x[0]); td.style.background = css({ argb: d[1] }); td.style.color = css({ argb: d[2] }); }
         if (f.underline) td.style.textDecoration = 'underline';
         const box = document.createElement('div'), txt = document.createElement('span'), text = M.format(v, st.numFmt);
         const hor = al.horizontal && al.horizontal !== 'general' ? al.horizontal : typeof v === 'number' ? 'right' : 'left';
@@ -147,8 +151,8 @@
     }
     const host = $('sheet'); host.style.zoom = zoom / 100; host.style.setProperty('--mark', Math.max(12, 1020 / zoom) + 'px'); host.replaceChildren(table);
     sh.images.forEach(g => { if (!media[g.media]) return; const i = new Image(); i.className = g.r < sh.titleRows ? 'pic' : 'pic in'; i.alt = ''; i.src = `data:image/${media[g.media].ext};base64,${media[g.media].b64}`; Object.assign(i.style, { width: g.w + 'px', height: g.h + 'px' });
-      const cell = table.querySelector(`td[data-r="${g.r}"][data-c="${g.c}"]`);
-      if (cell) { i.style.left = g.co + 'px'; i.style.top = g.ro + 'px'; cell.append(i); } });
+      const [r0, c0] = origin(g.r, g.c), cell = table.querySelector(`td[data-r="${r0}"][data-c="${c0}"]`); // the picture may start inside a merged block
+      if (cell) { i.style.left = left[g.c] - left[c0] + (g.co + g.w / 2) * wide - g.w / 2 + 'px'; i.style.top = top[g.r] - top[r0] + g.ro + 'px'; cell.append(i); } });
     const total = top[R - 1] + rowPx(sh.rows[R - 1]);
     let page = 1;
     sh.rows.forEach((k, r) => { if (k.br && r < R - 1) { page++; mark('r', { top: top[r] + rowPx(k) - 2 + 'px', width: width + 'px' }, 'Page ' + page); } });
@@ -156,6 +160,7 @@
     sh.cols.forEach((k, c) => { if (k.br && c < C - 1) { part++; mark('c', { left: left[c] + colPx(k) - 2 + 'px', height: total + 'px' }, 'New page across'); } });
     function mark(cls, st, label) { const d = document.createElement('div'); d.className = 'brk ' + cls; Object.assign(d.style, st); const b = document.createElement('b'); b.textContent = label; d.append(b); host.append(d); }
 
+    $('markTools').hidden = !sh.cols.some((k, c) => M.markOf(sh, c));
     $('footBox').hidden = !sh.foot && !sh.sign; $('picTools').hidden = M.imageCol(sh) < 0 && !M.photosIn(sh, 0, 0, R, C).length;
     FOOT.forEach(([id, part, k]) => { $(id).parentNode.hidden = !sh[part]; if (sh[part]) $(id).value = sh[part][k]; });
     const pg = M.pages(sh);
@@ -276,18 +281,23 @@
     show(r, c);
     const t = document.createElement('textarea'); t.value = first != null ? first : rawText(r, c);
     t.setAttribute('aria-label', 'Value for ' + M.colName(c) + (r + 1));
-    editing = { r, c, t }; td.append(t); t.focus({ preventScroll: true }); t.setSelectionRange(t.value.length, t.value.length);
+    editing = { r, c, t }; td.classList.add('typing'); td.append(t);
+    // The box grows downwards so that every line stays visible.
+    const grow = () => { t.style.height = ''; if (t.scrollHeight > t.clientHeight) t.style.height = t.scrollHeight + 'px'; };
+    t.oninput = grow; grow(); t.focus({ preventScroll: true }); t.setSelectionRange(t.value.length, t.value.length);
     t.onblur = () => commit();
     t.onkeydown = e => {
       e.stopPropagation();
       if (e.isComposing) return;
-      if (e.key === 'Escape') { editing = null; t.onblur = null; t.remove(); focusGrid(); }
-      else if (e.key === 'Enter' && e.altKey) { e.preventDefault(); t.setRangeText('\n', t.selectionStart, t.selectionEnd, 'end'); }
-      else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); commit(); focusGrid(); e.key === 'Enter' ? move(e.shiftKey ? -1 : 1, 0) : move(0, e.shiftKey ? -1 : 1); }
-      else if (first != null && /^Arrow/.test(e.key)) { e.preventDefault(); commit(); focusGrid(); arrow(e.key); }
+      if (e.key === 'Escape') { editing = null; t.onblur = null; t.remove(); td.classList.remove('typing'); focusGrid(); }
+      // Enter, with or without Shift or Alt, starts a new line in the same cell. Tab or Ctrl+Enter finishes it.
+      else if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); t.setRangeText('\n', t.selectionStart, t.selectionEnd, 'end'); grow(); }
+      else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); commit(); focusGrid(); e.key === 'Enter' ? move(1, 0) : move(0, e.shiftKey ? -1 : 1); }
+      else if (first != null && !t.value.includes('\n') && /^Arrow/.test(e.key)) { e.preventDefault(); commit(); focusGrid(); arrow(e.key); }
     };
   }
-  function commit() { if (!editing) return; const { r, c, t } = editing; editing = null; t.onblur = null; const v = t.value; t.remove(); enter(r, c, v); }
+  function commit() { if (!editing) return; const { r, c, t } = editing; editing = null; t.onblur = null; const v = t.value.replace(/\n+$/, ''); t.parentNode.classList.remove('typing'); t.remove(); // no empty lines at the end
+    enter(r, c, v); }
   const focusGrid = () => $('scroll').focus({ preventScroll: true });
   const arrow = (k, x) => move(k === 'ArrowDown' ? 1 : k === 'ArrowUp' ? -1 : 0, k === 'ArrowRight' ? 1 : k === 'ArrowLeft' ? -1 : 0, x);
   $('scroll').addEventListener('keydown', e => {
@@ -307,7 +317,7 @@
     const k = e.key.toLowerCase();
     if (k === 'z' && !e.shiftKey) { e.preventDefault(); travel(undo, redo); } else if (k === 'y' || k === 'z') { e.preventDefault(); travel(redo, undo); }
   });
-  function clear() { const a = range(); let fixed = false; for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) fixed = fixed || locked(r, c); if (fixed) toast(FIXED, true); change(() => { for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) { const x = M.cell(sheet(), r, c); if (x && x.k === 2) x.v = x.p; else if (x && !x.k) { x.v = null; delete x.f; } } const p = M.photosIn(sheet(), ...a); if (p.length) sheet().images = sheet().images.filter(g => !p.includes(g)); }); }
+  function clear() { const a = range(); let fixed = false; for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) fixed = fixed || locked(r, c); if (fixed) toast(FIXED, true); change(() => { for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) { const x = M.cell(sheet(), r, c); if (x && x.k === 2) x.v = x.p; else if (x && !x.k) { x.v = null; delete x.f; setMark(r, c, false); } } const p = M.photosIn(sheet(), ...a); if (p.length) sheet().images = sheet().images.filter(g => !p.includes(g)); }); }
   const onGrid = () => document.activeElement === $('scroll') && !editing;
   function copy(e) {
     if (!onGrid()) return false;
@@ -376,7 +386,7 @@
   });
   const drop = () => { if (drag && drag.line && JSON.stringify({ book, tab }) !== drag.before) { undo.push([drag.before, media]); redo = []; paintSel(); save(); } drag = null; };
   document.addEventListener('pointerup', drop); document.addEventListener('pointercancel', drop);
-  $('sheet').addEventListener('dblclick', e => { const td = e.target.closest('td'); if (!td || editing) return; const r = +td.dataset.r; if (+td.dataset.c === M.imageCol(sheet()) && r >= sheet().titleRows && !totalRow(r)) DO.picAdd(); else edit(); });
+  $('sheet').addEventListener('dblclick', e => { const td = e.target.closest('td'); if (!td || editing) return; const r = +td.dataset.r; if (+td.dataset.c === M.imageCol(sheet()) && r >= sheet().titleRows && !totalRow(r)) DO.picAdd(); else if (markable(r, +td.dataset.c)) DO.mark(); else edit(); });
 
   /* ---------- tools ---------- */
   const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
@@ -385,10 +395,36 @@
     const sh = sheet(); if (from < sh.titleRows) return;
     for (let r = from; r < from + n; r++) sh.rows[r].cells.forEach(x => { const st = x && book.styles[x.s], e = st && st.border; if (e && e.bottom && e.top && e.bottom.style !== e.top.style) x.s = M.styleId(book, { ...st, border: { ...e, bottom: e.top } }); });
   }
-  function addLines(ax, after) {
-    const [a, b] = picked(ax), n = b - a + 1, at = after ? b + 1 : a;
-    const last = ax === 'r' && after && b === sheet().rows.length - 1;
-    change(() => { M.insert(sheet(), ax, a, b, after); if (last) innerEdge(b, n); sel = ax === 'r' ? { r: at, r2: at + n - 1, c: sel.line ? 0 : sel.c, c2: sel.line ? sheet().cols.length - 1 : sel.c, line: sel.line } : { c: at, c2: at + n - 1, r: sel.line ? 0 : sel.r, r2: sel.line ? sheet().rows.length - 1 : sel.r, line: sel.line }; }, `Added ${plural(n, ax === 'r' ? 'row' : 'column')}.`);
+  // Plan / actual marks: the colour of a P or A cell in the rows between the headings and the signatures.
+  const markable = (r, c) => { const sh = sheet(), s = signatureRow(sh); return r >= sh.titleRows && (s < 0 || r < s) && !locked(r, c) && !!M.markOf(sh, c); };
+  const marked = (r, c) => { const f = styleAt(r, c).fill; return !!f && f.pattern === 'solid' && css(f.fgColor) === css({ argb: M.markOf(sheet(), c) }); };
+  function setMark(r, c, on) {
+    if (!markable(r, c) || marked(r, c) === on) return;
+    const x = M.ensure(sheet(), r, c), st = M.clone(book.styles[x.s] || {});
+    if (on) st.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: M.markOf(sheet(), c) } }; else delete st.fill;
+    x.s = M.styleId(book, st);
+  }
+  function markCells() {
+    const a = range(), list = [];
+    for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) if (markable(r, c)) list.push([r, c]);
+    if (!list.length) { toast('First click a P or A cell under a month.', true); return; }
+    const on = !list.every(([r, c]) => marked(r, c)); change(() => list.forEach(([r, c]) => setMark(r, c, on)));
+  }
+  // Adds as many rows as the "How many" box says, each formatted like the selected row.
+  function addRows(after) {
+    const box = $('rowCount'), n = Number(box.value), max = +box.max;
+    if (!Number.isInteger(n) || n < 1 || n > max) { toast(`Enter a whole number of rows from 1 to ${max}.`, true); box.focus(); box.select(); return false; }
+    const sh = sheet(), sign = signatureRow(sh); let [a, b] = picked('r');
+    // Never inside the headings or below the signatures: the rows go to the start or the end of the entry rows.
+    if (sh.titleRows < sh.rows.length && sign !== sh.titleRows) {
+      if ((after ? b : a) < sh.titleRows) { a = b = sh.titleRows; after = false; } else if (sign > 0 && (after ? b : a) >= sign) { a = b = sign - 1; after = true; }
+    }
+    const at = after ? b + 1 : a, last = after && b === sh.rows.length - 1;
+    change(() => {
+      M.insert(sheet(), 'r', after ? b - n + 1 : a, after ? b : a + n - 1, after); if (last) innerEdge(b, n);
+      for (let r = at; r < at + n; r++) for (let c = 0; c < sheet().cols.length; c++) setMark(r, c, false);
+      sel = { r: at, r2: at + n - 1, c: sel.line ? 0 : sel.c, c2: sel.line ? sheet().cols.length - 1 : sel.c, line: sel.line };
+    }, `Added ${plural(n, 'row')}.`);
     paintSel(true);
   }
   function dropLines(ax) { const [a, b] = picked(ax), sh = sheet();
@@ -437,12 +473,12 @@
   const toggleBreak = x => { if (x.br) delete x.br; else x.br = true; };
   const DO = {
     undo: () => travel(undo, redo), redo: () => travel(redo, undo),
-    rowAbove: () => addLines('r', false), rowBelow: () => addLines('r', true), rowDelete: () => dropLines('r'),
-    colLeft: () => addLines('c', false), colRight: () => addLines('c', true), colDelete: () => dropLines('c'),
+    rowAbove: () => addRows(false), rowBelow: () => addRows(true), rowDelete: () => dropLines('r'),
+    colDelete: () => dropLines('c'),
     colHide: () => { const [a, b] = picked('c'), h = !sheet().cols[a].hidden; change(() => { for (let c = a; c <= b; c++) if (h) sheet().cols[c].hidden = true; else delete sheet().cols[c].hidden; }); },
     breakRow: () => change(() => toggleBreak(sheet().rows[picked('r')[1]])), breakCol: () => change(() => toggleBreak(sheet().cols[picked('c')[1]])),
     breakClear: () => change(() => [...sheet().rows, ...sheet().cols].forEach(x => delete x.br), 'Cleared all page breaks on this sheet.'),
-    merge: mergeCells,
+    merge: mergeCells, mark: markCells,
     picAdd: () => { photoAt = photoCell(); if (photoAt) $('picFile').click(); },
     picRemove: () => { const p = photosHere(); if (p.length) change(() => { sheet().images = sheet().images.filter(g => !p.includes(g)); }, 'Photo removed.'); },
     mergePanel: () => { const x = $('mergeBox'); x.hidden = !x.hidden; document.querySelector('.tools [data-do=mergePanel]').setAttribute('aria-expanded', !x.hidden); paintMerge(); },
@@ -457,7 +493,8 @@
     sheetRename: async () => { const got = await askName('Rename sheet', sheet().name, false); if (got) change(() => { sheet().name = got.name; }); },
     sheetDelete: () => change(() => { const n = sheet(); book.sheets.splice(tab, 1); tab = Math.max(0, tab - 1); sel = home(); return n; }, `Deleted the sheet "${sheet().name.trim()}".`)
   };
-  document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (!b || b.disabled) return; commit(); DO[b.dataset.do](); if (!document.querySelector('dialog[open]')) focusGrid(); });
+  $('rowCount').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (addRows(true) !== false) focusGrid(); } };
+  document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (!b || b.disabled) return; commit(); if (DO[b.dataset.do]() !== false && !document.querySelector('dialog[open]')) focusGrid(); });
   // One value for the whole register, so it is set on every sheet that prints it.
   FOOT.forEach(([id, part, k]) => {
     $(id).onchange = e => { const v = e.target.value.trim(); change(() => book.sheets.forEach(s => { if (s[part]) s[part][k] = v; })); };
@@ -527,6 +564,7 @@
     else { undo = []; redo = []; $('saved').className = ''; load(); sel = home(); }
     $('fname').value = book.file; doc.title = m.name;
     $('modules').replaceChildren(...MODULES.map(x => { const a = doc.createElement('a'); a.href = '#' + x.id; a.textContent = x.name; if (x === m) a.setAttribute('aria-current', 'page'); return a; }));
+    $('modules').querySelector('[aria-current]').scrollIntoView({ block: 'nearest', inline: 'nearest' });
     render(); $('scroll').scrollTo(0, 0); focusGrid();
     // Work saved before the format was blank still holds the example figures; ask once before replacing it.
     if (!book.blank) ask('Start with the blank format?', 'Your earlier work saved in this browser still has the example details in it. Start blank to remove them, or cancel to keep that work.', 'Start blank').then(yes => { if (yes) startBlank(); else { book.blank = 1; save(); } });
