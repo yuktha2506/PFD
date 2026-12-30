@@ -25,6 +25,7 @@ Public Const TEMPLATE_NAME As String = "CP_TEMPLATE"
 Public Silent As Boolean
 Public LastError As String
 
+' ------------------------------------------------------------ ribbon buttons
 Public Sub Rb_AddRow(control As Object)
     AddRow
 End Sub
