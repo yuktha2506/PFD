@@ -31,12 +31,12 @@ input { height:32px; padding:0 9px; border:1px solid var(--line); border-radius:
 /* all tabs stay in view on a laptop */
 @media (max-width:1650px) { #modules { gap:2px; } #modules a { padding-inline:7px; font-size:13px; } }
 @media (max-width:1440px) { #modules { padding-inline:10px; gap:0; } #modules a { padding-inline:5px; } }
-@media (max-width:1362px) { #modules a { font-size:12px; } }
+@media (max-width:1362px) { #modules a { padding-inline:4px; font-size:12px; } }
 #modules a:hover { color:var(--ink); background:var(--act-soft); }
 #modules a:focus-visible { outline-offset:-3px; }
 #modules a[aria-current] { color:var(--act-text); background:var(--panel); border-color:var(--act-text) var(--line) transparent; }
 /* The sub tabs of a main tab such as HR */
-#subs { display:flex; gap:6px; padding:8px 16px 0; background:var(--panel); overflow-x:auto; flex:none; }
+#subs { display:flex; flex-wrap:wrap; gap:6px; padding:8px 16px 0; background:var(--panel); overflow-x:auto; flex:none; }
 #subs a { flex:none; padding:4px 14px 5px; font-size:13px; font-weight:600; color:var(--mute); text-decoration:none; white-space:nowrap; border:1px solid var(--line); border-radius:15px; }
 #subs a:hover { color:var(--ink); }
 #subs a[aria-current] { color:var(--act-text); background:var(--act-soft); border-color:var(--act-text); }
