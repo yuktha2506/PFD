@@ -13,14 +13,14 @@
     { id: 'drawing-list', name: 'Master List of Drawing', key: 'mop-drawing-list-v1', template: window.DRAWING_TEMPLATE, zoom: 100, fill: true },
     { id: 'iqa-checklist', name: 'IQA Checklist', key: 'mop-iqa-checklist-v1', template: window.IQA_TEMPLATE, zoom: 100, fill: true },
     // A group is a main tab; its entries are the sub tabs below it.
-    { id: 'hr-cost-of-training', group: 'HR', name: 'Cost of Training', key: 'mop-hr-cost-of-training-v1', template: window.HR_TRAINING_TEMPLATE, zoom: 100, fill: true },
-    { id: 'hr-absenteeism', group: 'HR', name: 'Absenteeism', key: 'mop-hr-absenteeism-v2', before: 'mop-hr-absenteeism-v1', template: window.HR_TEMPLATES['absenteeism'], zoom: 100, fill: true },
-    { id: 'hr-continual-improvement', group: 'HR', name: 'Continual Improvement', key: 'mop-hr-continual-improvement-v2', before: 'mop-hr-continual-improvement-v1', template: window.HR_TEMPLATES['continual-improvement'], zoom: 100, fill: true },
-    { id: 'hr-employee-satisfaction', group: 'HR', name: 'Employee Satisfaction Level', key: 'mop-hr-employee-satisfaction-v2', before: 'mop-hr-employee-satisfaction-v1', template: window.HR_TEMPLATES['employee-satisfaction'], zoom: 100, fill: true },
-    { id: 'hr-house-keeping', group: 'HR', name: 'House Keeping Levels', key: 'mop-hr-house-keeping-v2', before: 'mop-hr-house-keeping-v1', template: window.HR_TEMPLATES['house-keeping'], zoom: 100, fill: true },
-    { id: 'hr-safety', group: 'HR', name: 'Safety (Accident)', key: 'mop-hr-safety-v2', before: 'mop-hr-safety-v1', template: window.HR_TEMPLATES['safety'], zoom: 100, fill: true },
-    { id: 'hr-training-hours', group: 'HR', name: 'Training Hours', key: 'mop-hr-training-hours-v2', before: 'mop-hr-training-hours-v1', template: window.HR_TEMPLATES['training-hours'], zoom: 100, fill: true },
-    { id: 'hr-training-planned', group: 'HR', name: 'Training Planned vs Achieved', key: 'mop-hr-training-planned-v2', before: 'mop-hr-training-planned-v1', template: window.HR_TEMPLATES['training-planned'], zoom: 100, fill: true }
+    { id: 'hr-cost-of-training', group: 'HR', name: 'Cost of Training', key: 'mop-hr-cost-of-training-v1', template: window.HR_TRAINING_TEMPLATE, zoom: 130, fill: true },
+    { id: 'hr-absenteeism', group: 'HR', name: 'Absenteeism', key: 'mop-hr-absenteeism-v2', before: 'mop-hr-absenteeism-v1', template: window.HR_TEMPLATES['absenteeism'], zoom: 130, fill: true },
+    { id: 'hr-continual-improvement', group: 'HR', name: 'Continual Improvement', key: 'mop-hr-continual-improvement-v2', before: 'mop-hr-continual-improvement-v1', template: window.HR_TEMPLATES['continual-improvement'], zoom: 130, fill: true },
+    { id: 'hr-employee-satisfaction', group: 'HR', name: 'Employee Satisfaction Level', key: 'mop-hr-employee-satisfaction-v2', before: 'mop-hr-employee-satisfaction-v1', template: window.HR_TEMPLATES['employee-satisfaction'], zoom: 130, fill: true },
+    { id: 'hr-house-keeping', group: 'HR', name: 'House Keeping Levels', key: 'mop-hr-house-keeping-v2', before: 'mop-hr-house-keeping-v1', template: window.HR_TEMPLATES['house-keeping'], zoom: 130, fill: true },
+    { id: 'hr-safety', group: 'HR', name: 'Safety (Accident)', key: 'mop-hr-safety-v2', before: 'mop-hr-safety-v1', template: window.HR_TEMPLATES['safety'], zoom: 130, fill: true },
+    { id: 'hr-training-hours', group: 'HR', name: 'Training Hours', key: 'mop-hr-training-hours-v2', before: 'mop-hr-training-hours-v1', template: window.HR_TEMPLATES['training-hours'], zoom: 130, fill: true },
+    { id: 'hr-training-planned', group: 'HR', name: 'Training Planned vs Achieved', key: 'mop-hr-training-planned-v2', before: 'mop-hr-training-planned-v1', template: window.HR_TEMPLATES['training-planned'], zoom: 130, fill: true }
   ];
   let mod = MODULES[0];
   // The boxes for the page footer: input, part of the sheet, field.
@@ -112,7 +112,7 @@
 
   /* ---------- drawing ---------- */
   // fill: the columns are spread over the screen's width. Only the view changes; the Excel keeps its own widths.
-  // view: 'fit' picks the zoom at which all columns are in sight; a page that is only a little too tall, or has a chart, fits in height too.
+  // view: 'fit' picks the zoom at which all columns are in sight; a page that is only a little too tall, fits in height too.
   let wide = 1, view = 'fit', squeezed = null;
   function fitWidth() {
     if (drag) return; // steady while a column is being resized
@@ -123,10 +123,10 @@
       zoom = Math.min(mod.zoom, W / (SIDE + labels + natural * least) * 100);
       const all = HEAD + sum(sh.rows, rowPx, 0, sh.rows.length), z = H / all * 100;
       if (sh.chart) {
-        // The rows behind the chart give way first, down to the least height at which the chart reads well.
-        const { r, r2 } = sh.chart.at, rows = sh.rows.slice(r, r2 + 1), was = sum(rows, rowPx, 0, rows.length), least = Math.min(was, 235);
-        zoom = Math.min(zoom, Math.max(52, H / (all - was + least) * 100));
-        const k = Math.min(1, Math.max(least, H / zoom * 100 - (all - was)) / was); if (k < 1) squeezed = { rows: new Set(rows), k };
+        // A trend page fills the width at a readable size and scrolls down. Where its figures stay in view at the bottom, the chart is made to fit above them.
+        zoom = Math.min(zoom, Math.max(90, H / 4)); // on a low screen a little smaller, so that the chart is seen whole
+        const { r, r2 } = sh.chart.at, rows = sh.rows.slice(r, r2 + 1), was = sum(rows, rowPx, 0, rows.length), foot = bottomRows(sh);
+        if (foot.length) { const k = Math.max(Math.min(was, 235), H / zoom * 100 - HEAD - foot.reduce((n, x) => n + rowPx(sh.rows[x]), 0) - 8) / was; if (k < 1) squeezed = { rows: new Set(rows), k }; }
       } else if (z < zoom && z >= zoom * .75) zoom = z;
       zoom = Math.max(25, Math.floor(zoom * 10) / 10);
     }
@@ -141,6 +141,11 @@
   const LINE = { hair: 1, thin: 1, dotted: 1, dashed: 1, medium: 2, thick: 3, double: 3 };
   // The row holding the signatures stays in view at the bottom.
   const signatureRow = sh => sh.rows.findIndex((row, r) => r >= sh.titleRows && row.cells.some(x => x && x.k && M.isSignature(x)));
+  // Rows that stay in view at the bottom: the signatures, or the figures that stand below a trend page.
+  function bottomRows(sh) {
+    if (sh.chart) return sh.chart.across ? sh.rows.map((x, r) => r).slice(sh.chart.cat) : [];
+    const s = signatureRow(sh); return s >= 0 ? [s] : [];
+  }
   const PLAN = css({ argb: M.MARK.P });
   // Which tools this sheet has. Done before measuring, because they take room from the sheet.
   function showTools() {
@@ -152,6 +157,7 @@
   }
   // First of the heading rows that stay in view. Headings taller than half the screen scroll away, except the column names.
   function pinFrom(sh) {
+    if (sh.chart) return sh.titleRows; // a trend page scrolls as a whole
     if (!sh.titleRows || sum(sh.rows, rowPx, 0, sh.titleRows) * zoom / 100 < $('scroll').offsetHeight * .5) return 0;
     const last = sh.titleRows - 1; return sh.merges.reduce((n, m) => m[2] === last ? Math.min(n, m[0]) : n, last);
   }
@@ -173,10 +179,10 @@
     const verdict = M.verdictCol(sh), frozenCols = Math.min(sh.titleCols, 3);
     const edge = (r, c, side) => { const b = styleAt(r, c).border; return b && b[side] && b[side].style ? b[side] : null; };
     const pin = pinFrom(sh), pinTop = r => top[r] - top[pin] + HEAD + 'px';
-    const signRow = sh.chart ? -1 : signatureRow(sh);
+    const foot = bottomRows(sh), under = r => foot.filter(x => x > r).reduce((n, x) => n + rowPx(sh.rows[x]), 0);
     for (let c = 0; c < frozenCols; c++) Object.assign(hr.cells[c + 1].style, { left: left[c] + 'px', zIndex: 7 });
     for (let r = 0; r < R; r++) {
-      const tr = body.insertRow(); if (r === signRow) tr.className = 'sign'; tr.style.height = rowPx(sh.rows[r]) + 'px';
+      const tr = body.insertRow(); if (foot.includes(r)) tr.className = r === foot[0] ? 'sign' : 'sign more'; tr.style.height = rowPx(sh.rows[r]) + 'px';
       const h = th(r + 1); h.dataset.row = r; if (squeezed && squeezed.rows.has(sh.rows[r])) h.className = 'thin'; h.append(document.createElement('i')); if (r < sh.titleRows && r >= pin) Object.assign(h.style, { top: pinTop(r), zIndex: 7 }); tr.append(h);
       for (let c = 0; c < C; c++) {
         if (covered.has(r + ',' + c)) continue;
@@ -210,6 +216,7 @@
         txt.textContent = text; box.append(txt); td.append(box);
       }
     }
+    if (foot.length > 1) foot.forEach(r => [...body.rows[r].cells].forEach(x => { x.style.bottom = under(r) + 'px'; }));
     const host = $('sheet'); host.style.zoom = zoom / 100; host.style.setProperty('--mark', Math.max(12, 1020 / zoom) + 'px'); host.replaceChildren(table);
     sh.images.forEach(g => { if (!media[g.media]) return; const i = new Image(); i.className = g.r < sh.titleRows && g.r >= pin ? 'pic' : 'pic in'; i.alt = ''; i.src = `data:image/${media[g.media].ext};base64,${media[g.media].b64}`; Object.assign(i.style, { width: g.w + 'px', height: g.h + 'px' });
       const [r0, c0] = origin(g.r, g.c), cell = table.querySelector(`td[data-r="${r0}"][data-c="${c0}"]`); // the picture may start inside a merged block
@@ -328,7 +335,9 @@
     const td = $('sheet').querySelector(`td[data-r="${r}"][data-c="${c}"]`), box = $('scroll'); if (!td) return;
     const sh = sheet(), z = zoom / 100, t = td.getBoundingClientRect(), b = box.getBoundingClientRect();
     const T = b.top + (HEAD + sum(sh.rows, rowPx, pinFrom(sh), sh.titleRows)) * z, L = b.left + (SIDE + sum(sh.cols, colPx, 0, Math.min(sh.titleCols, 3))) * z;
-    const sr = signatureRow(sh), B = b.bottom - 18 - (sr >= 0 && r < sr ? rowPx(sh.rows[sr]) * z : 0);
+    const foot = bottomRows(sh), B = b.bottom - 18 - (foot.length && r < foot[0] ? foot.reduce((n, x) => n + rowPx(sh.rows[x]), 0) * z : 0), fed = sh.chart && foot.includes(r);
+    if (fed) { const ch = $('sheet').querySelector('.chart'); if (ch) box.scrollTop += ch.getBoundingClientRect().top - b.top - HEAD * z - 4; } // the chart is in view while its figures are typed
+    else
     if (r >= sh.titleRows || r < pinFrom(sh)) { if (t.top < T) box.scrollTop -= T - t.top; else if (t.bottom > B) box.scrollTop += Math.min(t.bottom - B, t.top - T); }
     if (c >= sh.titleCols) { if (t.left < L) box.scrollLeft -= L - t.left; else if (t.right > b.right - 18) box.scrollLeft += Math.min(t.right - b.right + 18, t.left - L); }
   }
