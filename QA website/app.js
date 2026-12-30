@@ -10,7 +10,9 @@
     { id: 'rework', name: 'Rework Register', key: 'mop-rework-v1', template: window.REWORK_TEMPLATE, zoom: 100 },
     { id: 'poka-yoke', name: 'List of Poka Yoke', key: 'mop-poka-yoke-v1', template: window.POKAYOKE_TEMPLATE, zoom: 100, fill: true },
     { id: 'calibration', name: 'Calibration Schedule', key: 'mop-calibration-v1', template: window.CALIBRATION_TEMPLATE, zoom: 60, fill: true },
-    { id: 'drawing-list', name: 'Master List of Drawing', key: 'mop-drawing-list-v1', template: window.DRAWING_TEMPLATE, zoom: 100, fill: true }
+    { id: 'drawing-list', name: 'Master List of Drawing', key: 'mop-drawing-list-v1', template: window.DRAWING_TEMPLATE, zoom: 100, fill: true },
+    // A group is a main tab; its entries are the sub tabs below it.
+    { id: 'hr-cost-of-training', group: 'HR', name: 'Cost of Training', key: 'mop-hr-cost-of-training-v1', template: window.HR_TRAINING_TEMPLATE, zoom: 100, fill: true }
   ];
   let mod = MODULES[0];
   // The boxes for the page footer: input, part of the sheet, field.
@@ -27,7 +29,7 @@
   function save() {
     try {
       const used = {}; book.sheets.forEach(s => s.images.forEach(g => { if (media[g.media]) used[g.media] = media[g.media]; })); // not the removed photos
-      localStorage.setItem(mod.key, JSON.stringify({ book, media: used, tab, zoom, userBreaks: 1, issueSheets: 4 }));
+      localStorage.setItem(mod.key, JSON.stringify({ book, media: used, tab, zoom, view, userBreaks: 1, issueSheets: 4 }));
       $('saved').className = '';
       $('saved').textContent = 'Saved in this browser at ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     } catch (e) {
@@ -41,7 +43,7 @@
     const fresh = !d || !d.book || !d.book.sheets || !d.book.sheets.length;
     if (fresh) d = M.clone(mod.template);
     if (!fresh && mod.id === 'performance' && !d.userBreaks) M.dropExampleBreaks(d.book);
-    book = M.lockFormat(M.fixActionPlan(d.book)); media = d.media; zoom = d.zoom || mod.zoom;
+    book = M.lockFormat(M.fixActionPlan(d.book)); media = d.media; zoom = d.zoom || mod.zoom; view = d.view || 'fit';
     tab = d.tab || 0; oldSheet = false;
     // The updated register no longer has the "(2)" sheet. Saved work loses it once; if something was entered in it, the user is asked.
     if (!fresh && mod.id === 'document-issue' && d.issueSheets !== 4) {
@@ -81,24 +83,45 @@
 
   /* ---------- drawing ---------- */
   // fill: the columns are spread over the screen's width. Only the view changes; the Excel keeps its own widths.
-  let wide = 1;
+  // view: 'fit' picks the zoom at which all columns are in sight; a page that is only a little too tall, or has a chart, fits in height too.
+  let wide = 1, view = 'fit', squeezed = null;
   function fitWidth() {
     if (drag) return; // steady while a column is being resized
-    const sh = sheet(), labels = mod.fill && sh.rows.some(x => x.br) ? 90 : 5; // room for the page labels, or for the last column's resize handle
-    $('sheet').style.paddingRight = mod.fill ? '0' : '';
-    wide = mod.fill ? Math.max(.9, (($('scroll').clientWidth - 1) / (zoom / 100) - labels - SIDE) / sum(sh.cols, c => M.colPx(c.w), 0, sh.cols.length)) : 1;
+    const sh = sheet(), fit = view === 'fit', fill = mod.fill || fit, labels = fill && sh.rows.some(x => x.br) ? 90 : 5; // room for the page labels, or for the last column's resize handle
+    const W = $('scroll').clientWidth - 1, H = $('scroll').offsetHeight - 2, natural = sum(sh.cols, c => M.colPx(c.w), 0, sh.cols.length), least = mod.fill ? .9 : 1;
+    squeezed = null;
+    if (fit) {
+      zoom = Math.min(mod.zoom, W / (SIDE + labels + natural * least) * 100);
+      const all = HEAD + sum(sh.rows, rowPx, 0, sh.rows.length), z = H / all * 100;
+      if (sh.chart) {
+        // The rows behind the chart give way first, down to the least height at which the chart reads well.
+        const { r, r2 } = sh.chart.at, rows = sh.rows.slice(r, r2 + 1), was = sum(rows, rowPx, 0, rows.length), least = Math.min(was, 235);
+        zoom = Math.min(zoom, Math.max(52, H / (all - was + least) * 100));
+        const k = Math.min(1, Math.max(least, H / zoom * 100 - (all - was)) / was); if (k < 1) squeezed = { rows: new Set(rows), k };
+      } else if (z < zoom && z >= zoom * .75) zoom = z;
+      zoom = Math.max(25, Math.floor(zoom * 10) / 10);
+    }
+    $('sheet').style.paddingRight = fill ? '0' : '';  $('sheet').style.paddingBottom = fit && !sh.cols.some(x => x.br) ? '0' : ''; // room for the labels of column breaks
+    wide = fill ? Math.max(least, (W / (zoom / 100) - labels - SIDE) / natural) : 1;
   }
-  window.addEventListener('resize', () => { if (mod.fill && !editing) render(); });
-  const colPx = c => M.colPx(c.w) * wide, rowPx = r => r.h * PX;
+  window.addEventListener('resize', () => { if ((mod.fill || view === 'fit') && !editing) render(); });
+  const colPx = c => M.colPx(c.w) * wide, rowPx = r => r.h * PX * (squeezed && squeezed.rows.has(r) ? squeezed.k : 1);
   const sum = (list, fn, a, b) => { let n = 0; for (let i = a; i < b; i++) n += fn(list[i]); return n; };
   const css = c => c && c.argb ? '#' + c.argb.slice(-6) : '';
   const LINE = { hair: 1, thin: 1, dotted: 1, dashed: 1, medium: 2, thick: 3, double: 3 };
   // The row holding the signatures stays in view at the bottom.
   const signatureRow = sh => sh.rows.findIndex((row, r) => r >= sh.titleRows && row.cells.some(x => x && x.k && M.isSignature(x)));
   const PLAN = css({ argb: M.MARK.P });
+  // Which tools this sheet has. Done before measuring, because they take room from the sheet.
+  function showTools() {
+    const sh = sheet();
+    $('markTools').hidden = !sh.cols.some((k, c) => M.markOf(sh, c));
+    $('footBox').hidden = !sh.foot && !sh.sign; $('picTools').hidden = !sh.chart && M.imageCol(sh) < 0 && !M.photosIn(sh, 0, 0, sh.rows.length, sh.cols.length).length;
+    $('trendTools').hidden = !sh.chart; $('rowTools').hidden = $('colTools').hidden = !!sh.chart; // a trend page has a fixed layout
+  }
   function render() {
     const sh = sheet(), R = sh.rows.length, C = sh.cols.length;
-    calc = M.calculator(sh); M.fitPhotos(sh); fitWidth();
+    calc = M.calculator(sh); M.fitPhotos(sh); showTools(); fitWidth();
     clampSel();
     const covered = new Set(), span = new Map();
     sh.merges.forEach(m => { span.set(m[0] + ',' + m[1], m); for (let r = m[0]; r <= m[2]; r++) for (let c = m[1]; c <= m[3]; c++) if (r !== m[0] || c !== m[1]) covered.add(r + ',' + c); });
@@ -113,11 +136,11 @@
     sh.cols.forEach((k, c) => left.push(SIDE + sum(sh.cols, colPx, 0, c))); sh.rows.forEach((k, r) => top.push(HEAD + sum(sh.rows, rowPx, 0, r)));
     const frozenCols = Math.min(sh.titleCols, 3);
     const edge = (r, c, side) => { const b = styleAt(r, c).border; return b && b[side] && b[side].style ? b[side] : null; };
-    const signRow = signatureRow(sh);
+    const signRow = sh.chart ? -1 : signatureRow(sh);
     for (let c = 0; c < frozenCols; c++) Object.assign(hr.cells[c + 1].style, { left: left[c] + 'px', zIndex: 7 });
     for (let r = 0; r < R; r++) {
       const tr = body.insertRow(); if (r === signRow) tr.className = 'sign'; tr.style.height = rowPx(sh.rows[r]) + 'px';
-      const h = th(r + 1); h.dataset.row = r; h.append(document.createElement('i')); if (r < sh.titleRows) Object.assign(h.style, { top: top[r] + 'px', zIndex: 7 }); tr.append(h);
+      const h = th(r + 1); h.dataset.row = r; if (squeezed && squeezed.rows.has(sh.rows[r])) h.className = 'thin'; h.append(document.createElement('i')); if (r < sh.titleRows) Object.assign(h.style, { top: top[r] + 'px', zIndex: 7 }); tr.append(h);
       for (let c = 0; c < C; c++) {
         if (covered.has(r + ',' + c)) continue;
         const td = tr.insertCell(), m = span.get(r + ',' + c), er = m ? m[2] : r, ec = m ? m[3] : c, st = styleAt(r, c), v = calc(r, c);
@@ -154,18 +177,25 @@
       const [r0, c0] = origin(g.r, g.c), cell = table.querySelector(`td[data-r="${r0}"][data-c="${c0}"]`); // the picture may start inside a merged block
       if (cell) { i.style.left = left[g.c] - left[c0] + (g.co + g.w / 2) * wide - g.w / 2 + 'px'; i.style.top = top[g.r] - top[r0] + g.ro + 'px'; cell.append(i); } });
     const total = top[R - 1] + rowPx(sh.rows[R - 1]);
+    if (sh.chart) {
+      const put = (at, cls, inside) => {
+        const k = cls === 'draw chart' ? wide : 1, x = left[at.c] + at.co * k, y = top[at.r] + at.ro, h = top[at.r2] + at.ro2 - y, w = k === 1 ? sum(sh.cols, c => M.colPx(c.w), at.c, at.c2) + at.co2 - at.co : left[at.c2] + at.co2 * wide - x, s = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        s.setAttribute('class', cls); s.setAttribute('width', w); s.setAttribute('height', h); Object.assign(s.style, { left: x + 'px', top: y + 'px' }); s.innerHTML = inside(w, h); host.append(s);
+      };
+      put(sh.chart.at, 'draw chart', (w, h) => M.chartSvg(book, sh.chart, w, h));
+      M.arrowsOf(sh.chart).forEach(a => put(a.at, 'draw arrow ' + a.kind + (a.result ? ' result' : ''), (w, h) => M.arrowSvg(a.kind, w, h)));
+    }
+    $('result').value = sh.chart ? sh.chart.result : '';
     let page = 1;
     sh.rows.forEach((k, r) => { if (k.br && r < R - 1) { page++; mark('r', { top: top[r] + rowPx(k) - 2 + 'px', width: width + 'px' }, 'Page ' + page); } });
     let part = 1;
     sh.cols.forEach((k, c) => { if (k.br && c < C - 1) { part++; mark('c', { left: left[c] + colPx(k) - 2 + 'px', height: total + 'px' }, 'New page across'); } });
     function mark(cls, st, label) { const d = document.createElement('div'); d.className = 'brk ' + cls; Object.assign(d.style, st); const b = document.createElement('b'); b.textContent = label; d.append(b); host.append(d); }
 
-    $('markTools').hidden = !sh.cols.some((k, c) => M.markOf(sh, c));
-    $('footBox').hidden = !sh.foot && !sh.sign; $('picTools').hidden = M.imageCol(sh) < 0 && !M.photosIn(sh, 0, 0, R, C).length;
     FOOT.forEach(([id, part, k]) => { $(id).parentNode.hidden = !sh[part]; if (sh[part]) $(id).value = sh[part][k]; });
     const pg = M.pages(sh);
     $('pages').textContent = `${pg.overflow ? 'At least ' : ''}${pg.count} printed page${pg.count > 1 ? 's' : ''}, ${sh.paper === 8 ? 'A3' : 'A4'} ${sh.landscape ? 'landscape' : 'portrait'}, ${pg.scale}% size${pg.overflow ? '. Too long to fit: add a page break' : pg.scale < 25 ? '. Small print: add a page break to print larger' : ''}`;
-    $('orient').value = sh.landscape ? 'l' : 'p'; $('paper').value = sh.paper; $('zoom').value = zoom;
+    $('orient').value = sh.landscape ? 'l' : 'p'; $('paper').value = sh.paper; $('zoom').value = view;
     $('tabs').replaceChildren(...book.sheets.map((s, i) => { const b = document.createElement('button'); b.textContent = s.name.trim(); if (s.hidden) { const q = document.createElement('small'); q.textContent = ' (hidden in Excel)'; b.append(q); } b.setAttribute('aria-current', i === tab); b.onclick = () => { commit(); tab = i; sel = home(); render(); save(); $('scroll').scrollTo(0, 0); }; return b; }));
     paintSel();
   }
@@ -414,22 +444,29 @@
   function addRows(after) {
     const box = $('rowCount'), n = Number(box.value), max = +box.max;
     if (!Number.isInteger(n) || n < 1 || n > max) { toast(`Enter a whole number of rows from 1 to ${max}.`, true); box.focus(); box.select(); return false; }
-    const sh = sheet(), sign = signatureRow(sh); let [a, b] = picked('r');
+    const sh = sheet(), data = M.isChartData(book, sh), avg = data ? M.averageRow(sh) : -1, sign = avg >= 0 ? avg : signatureRow(sh); let [a, b] = picked('r');
+    if (sh.chart) { toast(LAYOUT(sh), true); return; }
     // Never inside the headings or below the signatures: the rows go to the start or the end of the entry rows.
     if (sh.titleRows < sh.rows.length && sign !== sh.titleRows) {
       if ((after ? b : a) < sh.titleRows) { a = b = sh.titleRows; after = false; } else if (sign > 0 && (after ? b : a) >= sign) { a = b = sign - 1; after = true; }
     }
-    const at = after ? b + 1 : a, last = after && b === sh.rows.length - 1;
+    const at = after ? b + 1 : a, was = data ? M.calculator(sh) : null, top = sh.titleRows, held = data ? sh.cols.map((k, c) => was(top, c)) : [], firstRow = c => held[c], last = after && b === sh.rows.length - 1;
     change(() => {
       M.insert(sheet(), 'r', after ? b - n + 1 : a, after ? b : a + n - 1, after); if (last) innerEdge(b, n);
+      if (data) M.refill(sheet(), at, at + n - 1, firstRow);
       for (let r = at; r < at + n; r++) for (let c = 0; c < sheet().cols.length; c++) setMark(r, c, false);
       sel = { r: at, r2: at + n - 1, c: sel.line ? 0 : sel.c, c2: sel.line ? sheet().cols.length - 1 : sel.c, line: sel.line };
     }, `Added ${plural(n, 'row')}.`);
     paintSel(true);
   }
-  function dropLines(ax) { const [a, b] = picked(ax), sh = sheet();
+  // A trend page keeps its layout; its months are added in the sheet with the figures.
+  const LAYOUT = sh => `This page has a fixed layout. Add or delete months in the sheet "${sh.chart.src}".`;
+  function dropLines(ax) { const [a, b] = picked(ax), sh = sheet(), data = ax === 'r' && M.isChartData(book, sh);
+    if (sh.chart) { toast(LAYOUT(sh), true); return; }
+    if (data) { const end = M.averageRow(sh); if (a <= sh.titleRows && b >= (end < 0 ? sh.rows.length : end) - 1) { toast('At least one month must stay for the chart.', true); return; } }
+    const was = data ? M.calculator(sh) : null, held = data ? sh.cols.map((k, c) => b + 1 < sh.rows.length ? was(b + 1, c) : null) : [];
     if (ax === 'r' ? M.hasLocked(sh, a, 0, b, sh.cols.length - 1) : M.hasLocked(sh, 0, a, sh.rows.length - 1, b)) { toast(`This ${ax === 'r' ? 'row' : 'column'} is part of the fixed format and cannot be deleted.`, true); return; }
-    change(() => { M.remove(sheet(), ax, a, b); sel = ax === 'r' ? { r: a, r2: a, c: sel.c, c2: sel.c } : { c: a, c2: a, r: sel.r, r2: sel.r }; }, `Deleted ${plural(b - a + 1, ax === 'r' ? 'row' : 'column')}.`); }
+    change(() => { M.remove(sheet(), ax, a, b); if (data) M.refill(sheet(), -1, -1, c => held[c]); sel = ax === 'r' ? { r: a, r2: a, c: sel.c, c2: sel.c } : { c: a, c2: a, r: sel.r, r2: sel.r }; }, `Deleted ${plural(b - a + 1, ax === 'r' ? 'row' : 'column')}.`); }
   async function mergeCells() {
     const { list, why } = mergeBlocks(), sh = sheet();
     if (!list.length) { toast(why, true); return; }
@@ -449,6 +486,7 @@
   // Photos: one per row in the IMAGE column, or in the selected cell on a sheet without one.
   const totalRow = r => sheet().rows[r].cells.some(x => x && x.k === 1);
   function photoCell(quiet) {
+    const box = M.photoBox(sheet()); if (box) return box;
     const sh = sheet(), [r, c0] = origin(sel.r, sel.c), ic = M.imageCol(sh), c = ic >= 0 ? ic : c0;
     if (r < sh.titleRows || totalRow(r)) { if (!quiet) toast('First click the row that the photo belongs to.', true); return null; }
     return origin(r, c);
@@ -490,8 +528,8 @@
         s.name = got.name; s.hidden = false; book.sheets.splice(tab + 1, 0, s); tab++; sel = home();
       });
     },
-    sheetRename: async () => { const got = await askName('Rename sheet', sheet().name, false); if (got) change(() => { sheet().name = got.name; }); },
-    sheetDelete: () => change(() => { const n = sheet(); book.sheets.splice(tab, 1); tab = Math.max(0, tab - 1); sel = home(); return n; }, `Deleted the sheet "${sheet().name.trim()}".`)
+    sheetRename: async () => { const got = await askName('Rename sheet', sheet().name, false); if (got) change(() => { const old = sheet().name; book.sheets.forEach(s => { if (s.chart && s.chart.src === old) s.chart.src = got.name; }); sheet().name = got.name; }); },
+    sheetDelete: () => M.isChartData(book, sheet()) ? toast('The chart takes its figures from this sheet, so it cannot be deleted.', true) : change(() => { const n = sheet(); book.sheets.splice(tab, 1); tab = Math.max(0, tab - 1); sel = home(); return n; }, `Deleted the sheet "${sheet().name.trim()}".`)
   };
   $('rowCount').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (addRows(true) !== false) focusGrid(); } };
   document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (!b || b.disabled) return; commit(); if (DO[b.dataset.do]() !== false && !document.querySelector('dialog[open]')) focusGrid(); });
@@ -500,9 +538,10 @@
     $(id).onchange = e => { const v = e.target.value.trim(); change(() => book.sheets.forEach(s => { if (s[part]) s[part][k] = v; })); };
     $(id).onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
   });
+  $('result').onchange = e => { const v = e.target.value; change(() => { sheet().chart.result = v; }); };
   $('orient').onchange = e => change(() => { sheet().landscape = e.target.value === 'l'; });
   $('paper').onchange = e => change(() => { sheet().paper = +e.target.value; });
-  $('zoom').onchange = e => { zoom = +e.target.value; render(); save(); };
+  $('zoom').onchange = e => { view = e.target.value; if (view !== 'fit') zoom = +view; render(); save(); };
 
   /* ---------- dialogs ---------- */
   function askName(title, value, kind) {
@@ -557,13 +596,17 @@
   });
 
   /* ---------- tabs of the website ---------- */
+  const lastIn = {}; // the sub tab last used under each main tab
   function openModule(m) {
-    if (book) { commit(); if (barAt) barDone(); if (/^foot/.test(doc.activeElement.id)) doc.activeElement.blur(); mod.state = { book, media, tab, zoom, sel, undo, redo, saved: $('saved').textContent, bad: $('saved').className }; }
+    if (book) { commit(); if (barAt) barDone(); if (/^foot/.test(doc.activeElement.id)) doc.activeElement.blur(); mod.state = { book, media, tab, zoom, view, sel, undo, redo, saved: $('saved').textContent, bad: $('saved').className }; }
     mod = m; $('toast').hidden = true; $('mergeBox').hidden = true; document.querySelector('.tools [data-do=mergePanel]').setAttribute('aria-expanded', 'false');
-    if (m.state) { ({ book, media, tab, zoom, sel, undo, redo } = m.state); $('saved').textContent = m.state.saved; $('saved').className = m.state.bad; }
+    if (m.state) { ({ book, media, tab, zoom, view, sel, undo, redo } = m.state); $('saved').textContent = m.state.saved; $('saved').className = m.state.bad; }
     else { undo = []; redo = []; $('saved').className = ''; load(); sel = home(); }
-    $('fname').value = book.file; doc.title = m.name;
-    $('modules').replaceChildren(...MODULES.map(x => { const a = doc.createElement('a'); a.href = '#' + x.id; a.textContent = x.name; if (x === m) a.setAttribute('aria-current', 'page'); return a; }));
+    $('fname').value = book.file; doc.title = (m.group ? m.group + ' - ' : '') + m.name;
+    const link = (x, text, on) => { const a = doc.createElement('a'); a.href = '#' + x.id; a.textContent = text; if (on) a.setAttribute('aria-current', 'page'); return a; };
+    if (m.group) lastIn[m.group] = m;
+    $('modules').replaceChildren(...MODULES.filter((x, i) => !x.group || MODULES.findIndex(y => y.group === x.group) === i).map(x => x.group ? link(lastIn[x.group] || x, x.group, x.group === m.group) : link(x, x.name, x === m)));
+    $('subs').hidden = !m.group; $('subs').setAttribute('aria-label', (m.group || '') + ' registers'); $('subs').replaceChildren(...MODULES.filter(x => m.group && x.group === m.group).map(x => link(x, x.name, x === m)));
     $('modules').querySelector('[aria-current]').scrollIntoView({ block: 'nearest', inline: 'nearest' });
     render(); $('scroll').scrollTo(0, 0); focusGrid();
     // Work saved before the format was blank still holds the example figures; ask once before replacing it.
