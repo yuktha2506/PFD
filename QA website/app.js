@@ -20,7 +20,17 @@
     { id: 'hr-house-keeping', group: 'HR', name: 'House Keeping Levels', key: 'mop-hr-house-keeping-v2', before: 'mop-hr-house-keeping-v1', template: window.HR_TEMPLATES['house-keeping'], zoom: 130, fill: true },
     { id: 'hr-safety', group: 'HR', name: 'Safety (Accident)', key: 'mop-hr-safety-v2', before: 'mop-hr-safety-v1', template: window.HR_TEMPLATES['safety'], zoom: 130, fill: true },
     { id: 'hr-training-hours', group: 'HR', name: 'Training Hours', key: 'mop-hr-training-hours-v2', before: 'mop-hr-training-hours-v1', template: window.HR_TEMPLATES['training-hours'], zoom: 130, fill: true },
-    { id: 'hr-training-planned', group: 'HR', name: 'Training Planned vs Achieved', key: 'mop-hr-training-planned-v2', before: 'mop-hr-training-planned-v1', template: window.HR_TEMPLATES['training-planned'], zoom: 130, fill: true }
+    { id: 'hr-training-planned', group: 'HR', name: 'Training Planned vs Achieved', key: 'mop-hr-training-planned-v2', before: 'mop-hr-training-planned-v1', template: window.HR_TEMPLATES['training-planned'], zoom: 130, fill: true },
+    { id: 'quality-mrm', group: 'Quality', name: 'Actions Proposed vs Completed (MRM)', key: 'mop-quality-mrm-v1', template: window.QUALITY_TEMPLATES['mrm'], zoom: 130, fill: true },
+    { id: 'quality-calibration-plan', group: 'Quality', name: 'Calibration Plan vs Actual', key: 'mop-quality-calibration-plan-v1', template: window.QUALITY_TEMPLATES['calibration-plan'], zoom: 130, fill: true },
+    { id: 'quality-copq', group: 'Quality', name: 'Cost of Poor Quality', key: 'mop-quality-copq-v1', template: window.QUALITY_TEMPLATES['copq'], zoom: 130, fill: true },
+    { id: 'quality-customer-end-ppm', group: 'Quality', name: 'Customer End PPM', key: 'mop-quality-customer-end-ppm-v1', template: window.QUALITY_TEMPLATES['customer-end-ppm'], zoom: 130, fill: true },
+    { id: 'quality-customer-complaint', group: 'Quality', name: 'Customer Complaint', key: 'mop-quality-customer-complaint-v1', template: window.QUALITY_TEMPLATES['customer-complaint'], zoom: 130, fill: true },
+    { id: 'quality-final-rejection', group: 'Quality', name: 'Final Rejection', key: 'mop-quality-final-rejection-v1', template: window.QUALITY_TEMPLATES['final-rejection'], zoom: 130, fill: true },
+    { id: 'quality-inhouse-rejection', group: 'Quality', name: 'In-house Rejection', key: 'mop-quality-inhouse-rejection-v1', template: window.QUALITY_TEMPLATES['inhouse-rejection'], zoom: 130, fill: true },
+    { id: 'quality-nc', group: 'Quality', name: "No. of NC's", key: 'mop-quality-nc-v1', template: window.QUALITY_TEMPLATES['nc'], zoom: 130, fill: true },
+    { id: 'quality-rework', group: 'Quality', name: 'Rework', key: 'mop-quality-rework-v1', template: window.QUALITY_TEMPLATES['rework'], zoom: 130, fill: true },
+    { id: 'quality-warranty-claim', group: 'Quality', name: 'Warranty Claim', key: 'mop-quality-warranty-claim-v1', template: window.QUALITY_TEMPLATES['warranty-claim'], zoom: 130, fill: true }
   ];
   let mod = MODULES[0];
   // The boxes for the page footer: input, part of the sheet, field.
@@ -143,7 +153,10 @@
   const signatureRow = sh => sh.rows.findIndex((row, r) => r >= sh.titleRows && row.cells.some(x => x && x.k && M.isSignature(x)));
   // Rows that stay in view at the bottom: the signatures, or the figures that stand below a trend page.
   function bottomRows(sh) {
-    if (sh.chart) return sh.chart.across ? sh.rows.map((x, r) => r).slice(sh.chart.cat) : [];
+    if (sh.chart) {
+      const list = sh.chart.across ? sh.rows.map((x, r) => r).slice(sh.chart.cat) : [];
+      return sum(list, r => sh.rows[r].h * PX, 0, list.length) > 160 ? [] : list; // a long list of customers would cover the chart
+    }
     const s = signatureRow(sh); return s >= 0 ? [s] : [];
   }
   const PLAN = css({ argb: M.MARK.P });
@@ -354,7 +367,7 @@
   function setCell(r, c, text) {
     const sh = sheet(), had = M.cell(sh, r, c), st = styleAt(r, c);
     if (had && had.k === 1) return;
-    if (had && had.k === 2) { had.v = (had.p + ' ' + text.trim()).trim(); return; }
+    if (had && had.k === 2) { had.v = (had.p + (had.p.endsWith("'") ? '' : ' ') + text.trim()).trim(); return; }
     if (text === M.editText(had, st.numFmt)) return;
     const p = M.parse(text, st.numFmt); if (p.v == null && p.f == null && !had) return;
     const x = M.ensure(sh, r, c); x.v = p.v ?? null; if (p.f != null) x.f = p.f; else delete x.f;
@@ -509,7 +522,7 @@
     const sh = sheet(), list = []; let from = -1;
     if (sh.chart) return null;
     for (let r = sh.titleRows; r <= sh.rows.length; r++) {
-      const fixed = r === sh.rows.length || sh.rows[r].cells.some(x => x && x.k);
+      const fixed = r === sh.rows.length || sh.rows[r].cells.some(x => x && x.k && !M.isPeriod(x));
       if (!fixed) { if (from < 0) from = r; continue; }
       if (from < 0) continue;
       let to = r - 1; const plain = sh.titleRows && sh.rows[to].cells.every((x, c) => !x || (x.v == null && x.f == null && !(styleAt(to, c).border || {}).bottom));
@@ -690,14 +703,14 @@
     M.fixActionPlan(got.book);
     got.book.sheets.forEach(s => { if ((s.titleRows === 3 || (s.titleRows === 4 || s.titleRows === 2) && s.foot) && !s.titleCols) s.titleCols = Math.min(3, s.cols.length); if (s.titleRows === 5 && s.sign && !s.titleCols) s.titleCols = 2; });
     M.lockFormat(got.book); got.book.blank = 1;
-    change(() => { book = got.book; media = got.media; tab = Math.max(0, book.sheets.findIndex(s => !s.hidden)); sel = home(); }, 'Opened ' + f.name);
+    change(() => { book = got.book; media = got.media; const has = s => !s.hidden && s.rows.some(r => r.cells.some(x => x && (x.v != null || x.f != null))); tab = Math.max(0, book.sheets.some(has) ? book.sheets.findIndex(has) : book.sheets.findIndex(s => !s.hidden)); sel = home(); }, 'Opened ' + f.name);
     $('fname').value = fileName();
   };
   $('reset').onclick = async () => {
     commit(); if (!await ask('Clear everything?', 'All entries on every sheet are removed and the blank format is shown. You can undo this until you close the page.', 'Clear all')) return;
     startBlank();
   };
-  function startBlank() { change(() => { const t = M.clone(mod.template); book = M.lockFormat(t.book); media = t.media; tab = 0; sel = home(); }, 'Now showing the blank format.'); $('fname').value = fileName(); }
+  function startBlank() { change(() => { const t = M.clone(mod.template); book = M.lockFormat(t.book); media = t.media; tab = t.tab || 0; sel = home(); }, 'Now showing the blank format.'); $('fname').value = fileName(); }
   // Keep two open browser tabs from overwriting each other.
   window.addEventListener('storage', e => {
     const m = MODULES.find(x => x.key === e.key); if (!m || !e.newValue || (m === mod && editing)) return;
