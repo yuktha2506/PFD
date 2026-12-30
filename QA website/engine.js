@@ -59,6 +59,12 @@
   FUNCS.ABS = a => Math.abs(num(scalar(a[0])));
   FUNCS.ROUND = a => { const p = 10 ** num(scalar(a[1])), x = num(scalar(a[0])); return Math.sign(x) * Math.round(Math.abs(x) * p + 1e-9) / p; };
 
+  FUNCS.TODAY = () => { const d = new Date(); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5 + 25569; };
+  FUNCS.EDATE = a => { // the same day some months later, or the last day of a shorter month
+    const d = new Date((Math.floor(num(scalar(a[0]))) - 25569) * 864e5), m = d.getUTCMonth() + Math.trunc(num(scalar(a[1]))), last = new Date(Date.UTC(d.getUTCFullYear(), m + 1, 0)).getUTCDate();
+    return Date.UTC(d.getUTCFullYear(), m, Math.min(d.getUTCDate(), last)) / 864e5 + 25569;
+  };
+
   M.calculator = function (sh) {
     const memo = new Map(), busy = new Set();
     function value(r, c) {
@@ -286,21 +292,29 @@
       const upper = sh.merges.some(m => m[0] === sh.titleRows - 2 && m[2] === sh.titleRows - 1) ? sh.titleRows - 2 : -1;
       sh.rows.forEach((r, i) => {
         // Column names: the last of the title rows, or any later row that starts with S.No / SL.NO.
+        const signed = r.cells.some(M.isSignature); // the legend beside the signatures is fixed too
         const a = r.cells[0], head = i === sh.titleRows - 1 || i === upper || a && typeof a.v === 'string' && /^sl?\.?\s*no\.?$/i.test(a.v.trim());
         r.cells.forEach(x => {
           if (!x || x.v == null) return;
-          const label = typeof x.v === 'string' && /^\s*((?:PREPARED|APPROVED)\s+BY\s*:|Updated on:|Format No\.?\s*:|Rev No\.?\s*:|Rev Date\s*:)/i.exec(x.v);
+          const label = typeof x.v === 'string' && /^\s*((?:PREPARED|APPROVED)\s+BY\s*:|Updated on:|CALIBRATION SCHEDULE FOR\s*:|Customer\s*:|Format No\.?\s*:|Rev No\.?\s*:|Rev Date\s*:)/i.exec(x.v);
           if (earlier) {
             if (!label || x.k === 2) return;
             if (x.k === 1) x.v = label[1]; // a fixed name from the example; users enter their own
             if (/^(Format No\.: F\/MR\/03|Rev No\.: 00|Rev Date: 18\.10\.2017)$/.test(x.v.trim())) x.v = label[1]; // the example's values
           }
-          if (label) { x.k = 2; x.p = label[1]; } else if (head) x.k = 1;
+          if (label) { x.k = 2; x.p = label[1]; } else if (head || signed) x.k = 1;
         });
       });
     });
     return book;
   };
+  // Calibration schedule. Under a heading "P" (plan) or "A" (actual) a month is marked by colouring its cell.
+  M.MARK = { P: 'FFFFFF00', A: 'FF00B050' };
+  M.markOf = (sh, c) => { const x = sh.titleRows && M.cell(sh, sh.titleRows - 1, c), t = x && typeof x.v === 'string' ? x.v.trim() : ''; return M.MARK[t] || ''; };
+  // Days left until a due date (a formula ending in "-TODAY()"): red below 5, amber below 10, otherwise green.
+  M.DAYS = [[5, 'FFFFC7CE', 'FF9C0006'], [10, 'FFFFEB9C', 'FF9C6500'], [Infinity, 'FFC6EFCE', 'FF006100']];
+  M.isDays = x => !!x && x.f != null && /-\s*TODAY\(\)/i.test(x.f);
+
   M.hasLocked = (sh, r1, c1, r2, c2) => { for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) { const x = M.cell(sh, r, c); if (x && x.k) return true; } return false; };
 
   // Blocks to merge so that each row ('r') or each column ('c') of the area is joined on its own.
