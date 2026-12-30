@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const M = window.MOP, $ = id => document.getElementById(id), doc = document;
-  
+  // One entry per tab. Each has its own workbook, saved work, undo history and download.
   const MODULES = [
     { id: 'performance', name: 'Measurement of Performance', key: 'mop-website-v1', template: window.MOP_TEMPLATE, zoom: 60 },
     { id: 'external-documents', name: 'List of External Documents', key: 'mop-external-documents-v1', template: window.EXTERNAL_TEMPLATE, zoom: 100, fill: true },
@@ -11,6 +11,7 @@
     { id: 'poka-yoke', name: 'List of Poka Yoke', key: 'mop-poka-yoke-v1', template: window.POKAYOKE_TEMPLATE, zoom: 100, fill: true },
     { id: 'calibration', name: 'Calibration Schedule', key: 'mop-calibration-v1', template: window.CALIBRATION_TEMPLATE, zoom: 60, fill: true },
     { id: 'drawing-list', name: 'Master List of Drawing', key: 'mop-drawing-list-v1', template: window.DRAWING_TEMPLATE, zoom: 100, fill: true },
+    { id: 'iqa-checklist', name: 'IQA Checklist', key: 'mop-iqa-checklist-v1', template: window.IQA_TEMPLATE, zoom: 100, fill: true },
     // A group is a main tab; its entries are the sub tabs below it.
     { id: 'hr-cost-of-training', group: 'HR', name: 'Cost of Training', key: 'mop-hr-cost-of-training-v1', template: window.HR_TRAINING_TEMPLATE, zoom: 100, fill: true }
   ];
@@ -119,6 +120,11 @@
     $('footBox').hidden = !sh.foot && !sh.sign; $('picTools').hidden = !sh.chart && M.imageCol(sh) < 0 && !M.photosIn(sh, 0, 0, sh.rows.length, sh.cols.length).length;
     $('trendTools').hidden = !sh.chart; $('rowTools').hidden = $('colTools').hidden = !!sh.chart; // a trend page has a fixed layout
   }
+  // First of the heading rows that stay in view. Headings taller than half the screen scroll away, except the column names.
+  function pinFrom(sh) {
+    if (!sh.titleRows || sum(sh.rows, rowPx, 0, sh.titleRows) * zoom / 100 < $('scroll').offsetHeight * .5) return 0;
+    const last = sh.titleRows - 1; return sh.merges.reduce((n, m) => m[2] === last ? Math.min(n, m[0]) : n, last);
+  }
   function render() {
     const sh = sheet(), R = sh.rows.length, C = sh.cols.length;
     calc = M.calculator(sh); M.fitPhotos(sh); showTools(); fitWidth();
@@ -134,20 +140,21 @@
     sh.cols.forEach((k, c) => { const x = th(M.colName(c), k.hidden ? 'off' : ''); x.dataset.col = c; if (k.hidden) x.title = 'Hidden in the Excel file'; x.append(document.createElement('i')); hr.append(x); });
     const body = table.createTBody(), left = [], top = [];
     sh.cols.forEach((k, c) => left.push(SIDE + sum(sh.cols, colPx, 0, c))); sh.rows.forEach((k, r) => top.push(HEAD + sum(sh.rows, rowPx, 0, r)));
-    const frozenCols = Math.min(sh.titleCols, 3);
+    const verdict = M.verdictCol(sh), frozenCols = Math.min(sh.titleCols, 3);
     const edge = (r, c, side) => { const b = styleAt(r, c).border; return b && b[side] && b[side].style ? b[side] : null; };
+    const pin = pinFrom(sh), pinTop = r => top[r] - top[pin] + HEAD + 'px';
     const signRow = sh.chart ? -1 : signatureRow(sh);
     for (let c = 0; c < frozenCols; c++) Object.assign(hr.cells[c + 1].style, { left: left[c] + 'px', zIndex: 7 });
     for (let r = 0; r < R; r++) {
       const tr = body.insertRow(); if (r === signRow) tr.className = 'sign'; tr.style.height = rowPx(sh.rows[r]) + 'px';
-      const h = th(r + 1); h.dataset.row = r; if (squeezed && squeezed.rows.has(sh.rows[r])) h.className = 'thin'; h.append(document.createElement('i')); if (r < sh.titleRows) Object.assign(h.style, { top: top[r] + 'px', zIndex: 7 }); tr.append(h);
+      const h = th(r + 1); h.dataset.row = r; if (squeezed && squeezed.rows.has(sh.rows[r])) h.className = 'thin'; h.append(document.createElement('i')); if (r < sh.titleRows && r >= pin) Object.assign(h.style, { top: pinTop(r), zIndex: 7 }); tr.append(h);
       for (let c = 0; c < C; c++) {
         if (covered.has(r + ',' + c)) continue;
         const td = tr.insertCell(), m = span.get(r + ',' + c), er = m ? m[2] : r, ec = m ? m[3] : c, st = styleAt(r, c), v = calc(r, c);
         td.dataset.r = r; td.dataset.c = c;
         if (m) { td.rowSpan = er - r + 1; td.colSpan = ec - c + 1; }
-        const fr = er < sh.titleRows, fc = ec < frozenCols;
-        if (fr || fc) { td.className = 'fix' + (fr && fc ? ' both' : fr ? ' head' : ''); if (fr) td.style.top = top[r] + 'px'; if (fc) td.style.left = left[c] + 'px'; }
+        const fr = er < sh.titleRows && r >= pin, fc = ec < frozenCols;
+        if (fr || fc) { td.className = 'fix' + (fr && fc ? ' both' : fr ? ' head' : ''); if (fr) td.style.top = pinTop(r); if (fc) td.style.left = left[c] + 'px'; }
         // Each cell draws its right and bottom edge; a neighbour's left/top border counts as the same line.
         const line = (a, b, name) => { const x = a || b; if (x) td.style['border' + name] = `${LINE[x.style] || 1}px ${/dot|dash|double/i.test(x.style) ? x.style.replace(/.*dash.*/i, 'dashed').replace(/.*dot.*/i, 'dotted') : 'solid'} ${css(x.color) || '#20262e'}`; };
         line(edge(r, ec, 'right'), ec + 1 < C && edge(r, ec + 1, 'left'), 'Right');
@@ -157,6 +164,7 @@
         td.style.font = `${f.italic ? 'italic ' : ''}${f.bold ? '700 ' : ''}${(f.size || 11) * PX}px/1.2 "${(f.name || 'Arial').replace(/["\\;]/g, '')}", Arial, sans-serif`;
         if (css(f.color)) td.style.color = css(f.color);
         if (typeof v === 'number' && M.isDays(M.cell(sh, r, c))) { const d = M.DAYS.find(x => v < x[0]); td.style.background = css({ argb: d[1] }); td.style.color = css({ argb: d[2] }); }
+        if (c === verdict && r >= sh.titleRows && typeof v === 'string' && v.toUpperCase() === 'NC') { td.style.color = '#ff0000'; td.style.fontWeight = '700'; }
         if (f.underline) td.style.textDecoration = 'underline';
         const box = document.createElement('div'), txt = document.createElement('span'), text = M.format(v, st.numFmt);
         const hor = al.horizontal && al.horizontal !== 'general' ? al.horizontal : typeof v === 'number' ? 'right' : 'left';
@@ -173,7 +181,7 @@
       }
     }
     const host = $('sheet'); host.style.zoom = zoom / 100; host.style.setProperty('--mark', Math.max(12, 1020 / zoom) + 'px'); host.replaceChildren(table);
-    sh.images.forEach(g => { if (!media[g.media]) return; const i = new Image(); i.className = g.r < sh.titleRows ? 'pic' : 'pic in'; i.alt = ''; i.src = `data:image/${media[g.media].ext};base64,${media[g.media].b64}`; Object.assign(i.style, { width: g.w + 'px', height: g.h + 'px' });
+    sh.images.forEach(g => { if (!media[g.media]) return; const i = new Image(); i.className = g.r < sh.titleRows && g.r >= pin ? 'pic' : 'pic in'; i.alt = ''; i.src = `data:image/${media[g.media].ext};base64,${media[g.media].b64}`; Object.assign(i.style, { width: g.w + 'px', height: g.h + 'px' });
       const [r0, c0] = origin(g.r, g.c), cell = table.querySelector(`td[data-r="${r0}"][data-c="${c0}"]`); // the picture may start inside a merged block
       if (cell) { i.style.left = left[g.c] - left[c0] + (g.co + g.w / 2) * wide - g.w / 2 + 'px'; i.style.top = top[g.r] - top[r0] + g.ro + 'px'; cell.append(i); } });
     const total = top[R - 1] + rowPx(sh.rows[R - 1]);
@@ -196,7 +204,7 @@
     const pg = M.pages(sh);
     $('pages').textContent = `${pg.overflow ? 'At least ' : ''}${pg.count} printed page${pg.count > 1 ? 's' : ''}, ${sh.paper === 8 ? 'A3' : 'A4'} ${sh.landscape ? 'landscape' : 'portrait'}, ${pg.scale}% size${pg.overflow ? '. Too long to fit: add a page break' : pg.scale < 25 ? '. Small print: add a page break to print larger' : ''}`;
     $('orient').value = sh.landscape ? 'l' : 'p'; $('paper').value = sh.paper; $('zoom').value = view;
-    $('tabs').replaceChildren(...book.sheets.map((s, i) => { const b = document.createElement('button'); b.textContent = s.name.trim(); if (s.hidden) { const q = document.createElement('small'); q.textContent = ' (hidden in Excel)'; b.append(q); } b.setAttribute('aria-current', i === tab); b.onclick = () => { commit(); tab = i; sel = home(); render(); save(); $('scroll').scrollTo(0, 0); }; return b; }));
+    $('tabs').replaceChildren(...book.sheets.map((s, i) => { const b = document.createElement('button'); b.textContent = s.name.trim().replace(/^check list\s*-\s*(?=\S)/i, ''); b.title = s.name.trim(); if (s.hidden) { const q = document.createElement('small'); q.textContent = ' (hidden in Excel)'; b.append(q); } b.setAttribute('aria-current', i === tab); b.onclick = () => { commit(); tab = i; sel = home(); render(); save(); $('scroll').scrollTo(0, 0); }; return b; }));
     paintSel();
   }
 
@@ -273,9 +281,9 @@
   function show(r, c) {
     const td = $('sheet').querySelector(`td[data-r="${r}"][data-c="${c}"]`), box = $('scroll'); if (!td) return;
     const sh = sheet(), z = zoom / 100, t = td.getBoundingClientRect(), b = box.getBoundingClientRect();
-    const T = b.top + (HEAD + sum(sh.rows, rowPx, 0, sh.titleRows)) * z, L = b.left + (SIDE + sum(sh.cols, colPx, 0, Math.min(sh.titleCols, 3))) * z;
+    const T = b.top + (HEAD + sum(sh.rows, rowPx, pinFrom(sh), sh.titleRows)) * z, L = b.left + (SIDE + sum(sh.cols, colPx, 0, Math.min(sh.titleCols, 3))) * z;
     const sr = signatureRow(sh), B = b.bottom - 18 - (sr >= 0 && r < sr ? rowPx(sh.rows[sr]) * z : 0);
-    if (r >= sh.titleRows) { if (t.top < T) box.scrollTop -= T - t.top; else if (t.bottom > B) box.scrollTop += Math.min(t.bottom - B, t.top - T); }
+    if (r >= sh.titleRows || r < pinFrom(sh)) { if (t.top < T) box.scrollTop -= T - t.top; else if (t.bottom > B) box.scrollTop += Math.min(t.bottom - B, t.top - T); }
     if (c >= sh.titleCols) { if (t.left < L) box.scrollLeft -= L - t.left; else if (t.right > b.right - 18) box.scrollLeft += Math.min(t.right - b.right + 18, t.left - L); }
   }
   function move(dr, dc, extend) {
