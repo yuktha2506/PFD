@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Measurement of Performance</title>
 <script>try { if (localStorage.getItem('mop-theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch (e) { /* light */ }</script>
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=15">
 </head>
 <body>
 <header class="top">
@@ -23,16 +23,17 @@
   <input type="file" id="picFile" accept="image/*" hidden>
 </header>
 <nav id="modules" aria-label="Registers"></nav>
+<nav id="subs" hidden></nav>
 
 <div class="tools" role="toolbar" aria-label="Sheet tools">
   <fieldset><legend>Edit</legend>
     <button data-do="undo" title="Ctrl+Z">Undo</button><button data-do="redo" title="Ctrl+Y">Redo</button>
   </fieldset>
-  <fieldset><legend>Rows</legend>
+  <fieldset id="rowTools"><legend>Rows</legend>
     <label>How many <input id="rowCount" type="number" min="1" max="200" step="1" value="1" title="Number of rows to add"></label>
     <button data-do="rowAbove">Add above</button><button data-do="rowBelow">Add below</button><button data-do="rowDelete">Delete</button>
   </fieldset>
-  <fieldset><legend>Columns</legend>
+  <fieldset id="colTools"><legend>Columns</legend>
     <button data-do="colDelete">Delete</button>
     <button data-do="colHide" title="Hidden columns stay visible here but not in the Excel file">Hide in Excel</button>
   </fieldset>
@@ -46,6 +47,9 @@
   </fieldset>
   <fieldset id="markTools" hidden><legend>Plan / actual</legend>
     <button data-do="mark" title="Colours the selected P cells yellow (plan) and A cells green (actual)">Mark month</button>
+  </fieldset>
+  <fieldset id="trendTools" hidden><legend>Performance result</legend>
+    <select id="result" aria-label="Performance result"><option value="">Not chosen</option><option value="up">Satisfactory</option><option value="down">Unsatisfactory</option></select>
   </fieldset>
   <fieldset id="picTools" hidden><legend>Image</legend>
     <button data-do="picAdd" title="Puts a photo in the IMAGE column of the selected row">Add photo</button><button data-do="picRemove">Remove photo</button>
@@ -61,7 +65,7 @@
   <p id="mergeInfo" role="status"></p>
 </section>
 
-<div class="entry"><output id="ref">A1</output><input id="bar" aria-label="Contents of the selected cell" autocomplete="off" spellcheck="false"><label>Zoom % <select id="zoom"><option>40</option><option>50</option><option>60</option><option>75</option><option>100</option><option>125</option></select></label></div>
+<div class="entry"><output id="ref">A1</output><input id="bar" aria-label="Contents of the selected cell" autocomplete="off" spellcheck="false"><label>Zoom % <select id="zoom"><option value="fit">Fit</option><option>40</option><option>50</option><option>60</option><option>75</option><option>100</option><option>125</option></select></label></div>
 
 <main id="scroll" tabindex="0" aria-label="Sheet. Use the arrow keys to move and type to enter a value."><div id="sheet"></div></main>
 
@@ -95,7 +99,7 @@
 <script src="lib/jszip.min.js"></script>
 <script>
   // A new address on every visit, so the browser never shows an old stored copy of these files.
-  ['template', 'template-external', 'template-issue', 'template-complaint', 'template-rework', 'template-pokayoke', 'template-calibration', 'template-drawing', 'engine', 'excel', 'app'].forEach(n => {
+  ['template', 'template-external', 'template-issue', 'template-complaint', 'template-rework', 'template-pokayoke', 'template-calibration', 'template-drawing', 'template-hr-training', 'engine', 'chart', 'excel', 'app'].forEach(n => {
     const s = document.createElement('script'); s.async = false; s.src = n + '.js?t=' + Date.now(); document.body.append(s);
   });
 </script>
