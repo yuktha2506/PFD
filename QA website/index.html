@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Measurement of Performance</title>
 <script>try { if (localStorage.getItem('mop-theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch (e) { /* light */ }</script>
-<link rel="stylesheet" href="style.css?v=20">
+<link rel="stylesheet" href="style.css?v=21">
 </head>
 <body>
 <header class="top">
@@ -100,7 +100,7 @@
 <script src="lib/jszip.min.js"></script>
 <script>
   // A new address on every visit, so the browser never shows an old stored copy of these files.
-  ['template', 'template-external', 'template-issue', 'template-complaint', 'template-rework', 'template-pokayoke', 'template-calibration', 'template-drawing', 'template-iqa', 'template-hr-training', 'template-hr-others', 'engine', 'chart', 'excel', 'app'].forEach(n => {
+  ['template', 'template-external', 'template-issue', 'template-complaint', 'template-rework', 'template-pokayoke', 'template-calibration', 'template-drawing', 'template-iqa', 'template-hr-training', 'template-hr-others', 'template-quality', 'engine', 'chart', 'excel', 'app'].forEach(n => {
     const s = document.createElement('script'); s.async = false; s.src = n + '.js?t=' + Date.now(); document.body.append(s);
   });
 </script>
