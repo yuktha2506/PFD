@@ -58,15 +58,19 @@
       $('saved').textContent = 'Could not save in this browser. Download the Excel to keep your work.';
     }
   }
-  // Spelling mistakes in the names and labels of the Quality files, corrected in work saved earlier. Names typed by the user are left alone.
+  // Spelling mistakes in the names and labels of the Quality and NPD files, corrected in work saved earlier. Names typed by the user are left alone.
   function correctNames(b) {
     const f = { 'CUSTOEMR END PPM': 'CUSTOMER END PPM', 'COST OF POOR QUALITY TERND': 'COST OF POOR QUALITY TREND', "NO. OF NC'S TERND": "NO. OF NC'S TREND", 'WARRANTY CLAIM TERND': 'WARRANTY CLAIM TREND' }, base = (b.file || '').replace(/\.xlsx$/i, '');
     if (f[base]) b.file = b.file.replace(base, f[base]);
     const bad = 'In Proess Rejection PPM', good = 'In Process Rejection PPM';
     b.sheets.forEach(s => { s.rows.forEach(r => r.cells.forEach(x => { if (x && x.v === bad) x.v = good; })); if (s.chart) s.chart.series.forEach(k => { if (k.name === bad) k.name = good; }); });
-    const was = 'CUTOMER END PPM (2)', now = 'CUSTOMER END PPM (2)', sh = b.sheets.find(s => s.name === was);
-    if (!sh || b.sheets.some(s => s.name === now)) return;
-    sh.name = now; b.sheets.forEach(s => { if (s.chart && s.chart.src === was) { s.chart.src = now; if (s.chart.xml) s.chart.xml = s.chart.xml.split(was).join(now); } });
+    for (const [was, now] of [['CUTOMER END PPM (2)', 'CUSTOMER END PPM (2)'], ['SPPLIER ', 'SUPPLIER']]) {
+      const sh = b.sheets.find(s => s.name === was); if (!sh || b.sheets.some(s => s.name === now)) continue;
+      sh.name = now; b.sheets.forEach(s => { if (s.chart && s.chart.src === was) { s.chart.src = now; if (s.chart.xml) s.chart.xml = s.chart.xml.split(was).join(now); } });
+    }
+    // The heading over the middle column was empty in the NPD files.
+    const data = mod.group === 'NPD' && b.sheets.find(s => s.name === 'SUPPLIER'), head = data && M.cell(data, 3, 1);
+    if (head && (head.v == null || head.v === '')) { head.v = 'ACTUAL'; head.k = 1; }
   }
   function load() {
     let d = null;
@@ -74,7 +78,7 @@
     const fresh = !d || !d.book || !d.book.sheets || !d.book.sheets.length;
     if (fresh) d = M.clone(mod.template);
     if (!fresh && mod.id === 'performance' && !d.userBreaks) M.dropExampleBreaks(d.book);
-    if (!fresh && mod.group === 'Quality') correctNames(d.book);
+    if (!fresh && (mod.group === 'Quality' || mod.group === 'NPD')) correctNames(d.book);
     book = M.lockFormat(M.fixActionPlan(d.book)); media = d.media; zoom = d.zoom || mod.zoom; view = d.view || 'fit';
     tab = d.tab || 0; oldSheet = false;
     // The updated register no longer has the "(2)" sheet. Saved work loses it once; if something was entered in it, the user is asked.
