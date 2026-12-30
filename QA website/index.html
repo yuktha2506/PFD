@@ -98,7 +98,6 @@
 <script src="lib/exceljs.min.js"></script>
 <script src="lib/jszip.min.js"></script>
 <script>
-  // A new address on every visit, so the browser never shows an old stored copy of these files.
   ['template', 'template-external', 'template-issue', 'template-complaint', 'template-rework', 'template-pokayoke', 'template-calibration', 'template-drawing', 'template-iqa', 'template-hr-training', 'engine', 'chart', 'excel', 'app'].forEach(n => {
     const s = document.createElement('script'); s.async = false; s.src = n + '.js?t=' + Date.now(); document.body.append(s);
   });
