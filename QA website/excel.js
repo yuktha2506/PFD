@@ -71,7 +71,7 @@
         ws.eachRow({ includeEmpty: false }, (row, r) => row.eachCell({ includeEmpty: false }, (c, i) => { if (c.value != null) { r0 = Math.max(r0, r); c0 = Math.max(c0, i); } }));
         R = Math.min(R, r0); C = Math.min(C, c0);
       }
-      R = Math.max(R, 1); C = Math.max(C, 1);
+      R = Math.max(R, 1); C = Math.max(C, 1); const beyond = area && (+area[3] < R || M.colIndex(area[2]) + 1 < C) ? [Math.min(R, +area[3]), Math.min(C, M.colIndex(area[2]) + 1)] : null;
       const sh = {
         name: ws.name, hidden: ws.state !== 'visible', rows: [], cols: [], merges: [], images: [],
         titleRows: titles && +titles[1] === 1 ? Math.min(+titles[2], R) : 0, titleCols: sides && sides[1] === 'A' ? M.colIndex(sides[2]) + 1 : 0,
@@ -85,6 +85,7 @@
         const by = /^&L\s*Prepared by\s*:\s*((?:&&|[^&])*)&R\s*Approved by\s*:\s*((?:&&|[^&])*)$/i.exec(hf.oddFooter);
         if (by) sh.sign = { prepared: by[1].trim().replace(/&&/g, '&'), approved: by[2].trim().replace(/&&/g, '&') }; else sh.footer = hf.oddFooter;
       }
+      if (beyond) sh.print = beyond;
       if (hf.oddHeader) sh.header = hf.oddHeader;
       for (let c = 1; c <= C; c++) { const k = ws.getColumn(c), o = { w: k.width || ws.properties.defaultColWidth || 9.14 }; if (k.hidden) o.hidden = true; if (breaks[si] && breaks[si].cols.includes(c) && c < C) o.br = true; sh.cols.push(o); }
       for (let r = 1; r <= R; r++) {
@@ -116,6 +117,7 @@
       book.sheets.push(sh);
     });
     if (M.readCharts) await M.readCharts(source, book);
+    book.sheets.forEach(s => { if (!s.chart || !s.chart.across) delete s.print; }); // only a trend page keeps figures outside the printed area
     return { book, media };
   };
 
@@ -134,7 +136,7 @@
         },
         pageSetup: {
           paperSize: sh.paper, orientation: sh.landscape ? 'landscape' : 'portrait', scale: pg.scale, fitToPage: false,
-          margins: sh.margins, horizontalCentered: true, printArea: `A1:${M.colName(C - 1)}${R}`,
+          margins: sh.margins, horizontalCentered: true, printArea: `A1:${M.colName((sh.print ? sh.print[1] : C) - 1)}${sh.print ? sh.print[0] : R}`,
           ...(sh.titleRows ? { printTitlesRow: `1:${sh.titleRows}` } : {}),
           ...(sh.titleCols && pg.cols.length > 1 ? { printTitlesColumn: `A:${M.colName(sh.titleCols - 1)}` } : {})
         }
