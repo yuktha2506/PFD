@@ -118,6 +118,7 @@
     const sh = sheet();
     $('markTools').hidden = !sh.cols.some((k, c) => M.markOf(sh, c));
     $('footBox').hidden = !sh.foot && !sh.sign; $('picTools').hidden = !sh.chart && M.imageCol(sh) < 0 && !M.photosIn(sh, 0, 0, sh.rows.length, sh.cols.length).length;
+    $('downloadSheet').hidden = book.sheets.length < 2; if (!$('download').disabled) $('download').textContent = book.sheets.length < 2 ? 'Download Excel' : 'Download all sheets';
     $('trendTools').hidden = !sh.chart; $('rowTools').hidden = $('colTools').hidden = !!sh.chart; // a trend page has a fixed layout
   }
   // First of the heading rows that stay in view. Headings taller than half the screen scroll away, except the column names.
@@ -265,6 +266,7 @@
     $('ref').textContent = M.colName(oc) + (or + 1);
     $('bar').value = rawText(or, oc); $('bar').readOnly = locked(or, oc);
     const [r1, r2] = picked('r'), [c1, c2] = picked('c'), b = n => document.querySelector(`.tools [data-do=${n}], footer [data-do=${n}]`);
+    if (doc.activeElement !== $('rowCount')) { const e = entryRows(); $('rowCount').value = e ? e[1] - e[0] + 1 : ''; }
     b('undo').disabled = !undo.length; b('redo').disabled = !redo.length;
     b('rowDelete').disabled = r2 - r1 + 1 >= sh.rows.length; b('colDelete').disabled = c2 - c1 + 1 >= sh.cols.length;
     b('breakRow').textContent = sh.rows[r2].br ? 'Remove row break' : 'Break below row'; b('breakRow').disabled = r2 >= sh.rows.length - 1;
@@ -448,24 +450,52 @@
     if (!list.length) { toast('First click a P or A cell under a month.', true); return; }
     const on = !list.every(([r, c]) => marked(r, c)); change(() => list.forEach(([r, c]) => setMark(r, c, on)));
   }
-  // Adds as many rows as the "How many" box says, each formatted like the selected row.
-  function addRows(after) {
-    const box = $('rowCount'), n = Number(box.value), max = +box.max;
-    if (!Number.isInteger(n) || n < 1 || n > max) { toast(`Enter a whole number of rows from 1 to ${max}.`, true); box.focus(); box.select(); return false; }
+  // The entry rows of the table the selected cell is in, as [first, last]: no headings, total lines, signatures or empty lines before them.
+  function entryRows() {
+    const sh = sheet(), list = []; let from = -1;
+    if (sh.chart) return null;
+    for (let r = sh.titleRows; r <= sh.rows.length; r++) {
+      const fixed = r === sh.rows.length || sh.rows[r].cells.some(x => x && x.k);
+      if (!fixed) { if (from < 0) from = r; continue; }
+      if (from < 0) continue;
+      let to = r - 1; const plain = sh.titleRows && sh.rows[to].cells.every((x, c) => !x || (x.v == null && x.f == null && !(styleAt(to, c).border || {}).bottom));
+      if (plain) while (to >= from && sh.rows[to].cells.every((x, c) => !x || (x.v == null && x.f == null && !(styleAt(to, c).border || {}).bottom))) to--;
+      if (to >= from) list.push([from, to]);
+      from = -1;
+    }
+    return list.filter(x => x[0] <= sel.r).pop() || list[0] || null;
+  }
+  // Adds n rows above or below the selected row, formatted like it.
+  function addRows(after, n = 1) {
     const sh = sheet(), data = M.isChartData(book, sh), avg = data ? M.averageRow(sh) : -1, sign = avg >= 0 ? avg : signatureRow(sh); let [a, b] = picked('r');
     if (sh.chart) { toast(LAYOUT(sh), true); return; }
     // Never inside the headings or below the signatures: the rows go to the start or the end of the entry rows.
     if (sh.titleRows < sh.rows.length && sign !== sh.titleRows) {
       if ((after ? b : a) < sh.titleRows) { a = b = sh.titleRows; after = false; } else if (sign > 0 && (after ? b : a) >= sign) { a = b = sign - 1; after = true; }
     }
-    const at = after ? b + 1 : a, was = data ? M.calculator(sh) : null, top = sh.titleRows, held = data ? sh.cols.map((k, c) => was(top, c)) : [], firstRow = c => held[c], last = after && b === sh.rows.length - 1;
-    change(() => {
-      M.insert(sheet(), 'r', after ? b - n + 1 : a, after ? b : a + n - 1, after); if (last) innerEdge(b, n);
-      if (data) M.refill(sheet(), at, at + n - 1, firstRow);
-      for (let r = at; r < at + n; r++) for (let c = 0; c < sheet().cols.length; c++) setMark(r, c, false);
-      sel = { r: at, r2: at + n - 1, c: sel.line ? 0 : sel.c, c2: sel.line ? sheet().cols.length - 1 : sel.c, line: sel.line };
-    }, `Added ${plural(n, 'row')}.`);
+    change(() => insertRows(a, b, after, n, data), `Added ${plural(n, 'row')}.`);
     paintSel(true);
+  }
+  function insertRows(a, b, after, n, data) {
+    const sh = sheet(), at = after ? b + 1 : a, was = data ? M.calculator(sh) : null, top = sh.titleRows, held = data ? sh.cols.map((k, c) => was(top, c)) : [], last = after && b === sh.rows.length - 1;
+    M.insert(sh, 'r', after ? b - n + 1 : a, after ? b : a + n - 1, after); if (last) innerEdge(b, n);
+    if (data) M.refill(sh, at, at + n - 1, c => held[c]);
+    for (let r = at; r < at + n; r++) for (let c = 0; c < sh.cols.length; c++) setMark(r, c, false);
+    sel = { r: at, r2: at + n - 1, c: sel.line ? 0 : sel.c, c2: sel.line ? sh.cols.length - 1 : sel.c, line: sel.line };
+  }
+  // Gives the table exactly the number of rows in the "Total rows" box: rows are added or removed at its end.
+  function setRows() {
+    const box = $('rowCount'), n = Number(box.value), max = +box.max, at = entryRows();
+    if (!Number.isInteger(n) || n < 1 || n > max) { toast(`Enter the total number of rows, from 1 to ${max}.`, true); box.focus(); box.select(); return false; }
+    if (!at) { toast('This sheet has no rows to add to.', true); return; }
+    const sh = sheet(), [from, to] = at, now = to - from + 1, say = `The table now has ${plural(n, 'row')}.`;
+    if (n === now) { toast(`The table already has ${plural(n, 'row')}.`, true); return; }
+    if (n > now) { change(() => insertRows(to, to, true, n - now, M.isChartData(book, sh)), say); paintSel(true); return; }
+    const first = from + n; let used = 0;
+    for (let r = first; r <= to; r++) if (sh.rows[r].cells.some((x, c) => x && x.f == null && x.v != null && x.v !== '' || M.markOf(sh, c) && marked(r, c)) || M.photosIn(sh, r, 0, r, sh.cols.length - 1).length) used++;
+    const cut = () => { change(() => { M.remove(sheet(), 'r', first, to); sel = { r: first - 1, r2: first - 1, c: sel.c, c2: sel.c }; }, say); paintSel(true); };
+    if (!used) { cut(); return; }
+    ask(`Keep only ${plural(n, 'row')}?`, `${used === 1 ? '1 of the rows' : used + ' of the rows'} to be removed at the end ${used === 1 ? 'has' : 'have'} entries, which will be removed too. You can undo this.`, 'Remove rows').then(yes => { if (yes) cut(); else paintSel(); });
   }
   // A trend page keeps its layout; its months are added in the sheet with the figures.
   const LAYOUT = sh => `This page has a fixed layout. Add or delete months in the sheet "${sh.chart.src}".`;
@@ -519,7 +549,7 @@
   const toggleBreak = x => { if (x.br) delete x.br; else x.br = true; };
   const DO = {
     undo: () => travel(undo, redo), redo: () => travel(redo, undo),
-    rowAbove: () => addRows(false), rowBelow: () => addRows(true), rowDelete: () => dropLines('r'),
+    rowAbove: () => addRows(false), rowBelow: () => addRows(true), rowSet: setRows, rowDelete: () => dropLines('r'),
     colDelete: () => dropLines('c'),
     colHide: () => { const [a, b] = picked('c'), h = !sheet().cols[a].hidden; change(() => { for (let c = a; c <= b; c++) if (h) sheet().cols[c].hidden = true; else delete sheet().cols[c].hidden; }); },
     breakRow: () => change(() => toggleBreak(sheet().rows[picked('r')[1]])), breakCol: () => change(() => toggleBreak(sheet().cols[picked('c')[1]])),
@@ -539,7 +569,7 @@
     sheetRename: async () => { const got = await askName('Rename sheet', sheet().name, false); if (got) change(() => { const old = sheet().name; book.sheets.forEach(s => { if (s.chart && s.chart.src === old) s.chart.src = got.name; }); sheet().name = got.name; }); },
     sheetDelete: () => M.isChartData(book, sheet()) ? toast('The chart takes its figures from this sheet, so it cannot be deleted.', true) : change(() => { const n = sheet(); book.sheets.splice(tab, 1); tab = Math.max(0, tab - 1); sel = home(); return n; }, `Deleted the sheet "${sheet().name.trim()}".`)
   };
-  $('rowCount').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (addRows(true) !== false) focusGrid(); } };
+  $('rowCount').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); commit(); if (setRows() !== false && !doc.querySelector('dialog[open]')) focusGrid(); } };
   document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (!b || b.disabled) return; commit(); if (DO[b.dataset.do]() !== false && !document.querySelector('dialog[open]')) focusGrid(); });
   // One value for the whole register, so it is set on every sheet that prints it.
   FOOT.forEach(([id, part, k]) => {
@@ -570,16 +600,23 @@
   /* ---------- files ---------- */
   const cleanName = s => (s.replace(/\.xlsx?$/i, '').replace(/[<>:"\/\\|?*\x00-\x1f]/g, '-').trim() || 'Measurement of performance') + '.xlsx';
   $('fname').onchange = e => { const n = cleanName(e.target.value); e.target.value = n; change(() => { book.file = n; }); };
-  $('download').onclick = async () => {
-    commit(); const b = $('download'); b.disabled = true; b.textContent = 'Preparing file';
+  // The open sheet as a workbook of its own. A chart page takes the sheet with its figures along, or the chart would be empty.
+  function sheetBook() {
+    const sh = sheet(), src = sh.chart && book.sheets.find(s => s.name === sh.chart.src);
+    return { ...book, file: cleanName(cleanName(book.file).slice(0, -5) + ' - ' + sh.name.trim()), sheets: [{ ...sh, hidden: false }, ...(src ? [src] : [])] };
+  }
+  $('download').onclick = () => download('download', () => book);
+  $('downloadSheet').onclick = () => download('downloadSheet', sheetBook);
+  async function download(id, pick) {
+    commit(); const b = $(id), label = b.textContent; b.disabled = true; b.textContent = 'Preparing file';
     try {
-      const buf = await M.writeExcel(book, media), a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); a.download = cleanName(book.file);
+      const out = pick(), buf = await M.writeExcel(out, media), a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); a.download = cleanName(out.file);
       document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
       toast('Downloaded ' + a.download, true);
     } catch (e) { console.error(e); toast('The Excel file could not be created: ' + e.message, true); }
-    b.disabled = false; b.textContent = 'Download Excel';
-  };
+    b.disabled = false; b.textContent = label;
+  }
   $('open').onclick = () => { commit(); $('file').click(); };
   $('file').onchange = async e => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
