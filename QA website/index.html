@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Measurement of Performance</title>
 <script>try { if (localStorage.getItem('mop-theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch (e) { /* light */ }</script>
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
 <header class="top">
@@ -30,8 +30,8 @@
     <button data-do="undo" title="Ctrl+Z">Undo</button><button data-do="redo" title="Ctrl+Y">Redo</button>
   </fieldset>
   <fieldset id="rowTools"><legend>Rows</legend>
-    <label>How many <input id="rowCount" type="number" min="1" max="200" step="1" value="1" title="Number of rows to add"></label>
-    <button data-do="rowAbove">Add above</button><button data-do="rowBelow">Add below</button><button data-do="rowDelete">Delete</button>
+    <label title="The number of rows the table should have in total, without the headings">Total rows <input id="rowCount" type="number" min="1" max="300" step="1"></label><button data-do="rowSet">Set</button>
+    <button data-do="rowAbove" title="Adds one row above the selected row">Add above</button><button data-do="rowBelow" title="Adds one row below the selected row">Add below</button><button data-do="rowDelete">Delete</button>
   </fieldset>
   <fieldset id="colTools"><legend>Columns</legend>
     <button data-do="colDelete">Delete</button>
@@ -99,7 +99,7 @@
 <script src="lib/jszip.min.js"></script>
 <script>
   // A new address on every visit, so the browser never shows an old stored copy of these files.
-  ['template', 'template-external', 'template-issue', 'template-complaint', 'template-rework', 'template-pokayoke', 'template-calibration', 'template-drawing', 'template-hr-training', 'engine', 'chart', 'excel', 'app'].forEach(n => {
+  ['template', 'template-external', 'template-issue', 'template-complaint', 'template-rework', 'template-pokayoke', 'template-calibration', 'template-drawing', 'template-iqa', 'template-hr-training', 'engine', 'chart', 'excel', 'app'].forEach(n => {
     const s = document.createElement('script'); s.async = false; s.src = n + '.js?t=' + Date.now(); document.body.append(s);
   });
 </script>
