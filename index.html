@@ -1475,7 +1475,8 @@
         if (!make || (blank(s.no) && blank(s.desc))) return;
         const emptyCp = (x, n) => !cpCont(n) && !hasText((x.procs[0] || {}).rows);
         let free = blank(s.no) ? -1 : doc.controlPlans.findIndex((x, n) => emptyCp(x, n) && normKey((x.procs[0] || {}).no) === normKey(s.no));
-        if (free < 0) free = doc.controlPlans.findIndex((x, n) => emptyCp(x, n) && blank((x.procs[0] || {}).no) && blank((x.procs[0] || {}).desc));
+        if (free < 0) free = emptySlot(doc.controlPlans, s, (x, n) => emptyCp(x, n) && blank((x.procs[0] || {}).no) && blank((x.procs[0] || {}).desc),
+          (x) => { const id = (x.procs[0] || {}).stepId; return id ? doc.steps.find((t) => t.id === id) : null; });
         let q;
         if (free >= 0) q = doc.controlPlans[free].procs[0];
         else {
@@ -1513,6 +1514,14 @@
     if (i < 0 && no) i = list.findIndex((x, n) => !skip(n) && normKey(noOf(x)) === no && (!desc || !normKey(descOf(x)) || isEmpty(x)));
     return i;
   }
+  // The empty process whose automatic number (shown greyed in its box: 10, 20, 30 …) is the file's number p.no,
+  // so that process 30 of the file goes into the 3rd empty box, not the 1st; else the first empty one (-1: none).
+  function emptySlot(list, p, isFree, link = () => null) {
+    const no = normKey(p.no);
+    const auto = (x, n) => { const st = link(x), k = st ? doc.steps.indexOf(st) : -1; return String(((k >= 0 ? k : n) + 1) * 10); };
+    const at = no ? list.findIndex((x, n) => isFree(x, n) && auto(x, n) === no) : -1;
+    return at >= 0 ? at : list.findIndex((x, n) => isFree(x, n));
+  }
   function secFill(res) {
     const sec = secImp.sec, fields = secMapped(), ided = secIded(), out = { cells: 0, over: 0, added: 0, used: 0, fmea: new Set() };
     // an empty process / step on the website (no number, no name, nothing in its rows): filled before new ones are added
@@ -1541,7 +1550,7 @@
           const stepEmpty = (x) => ["machine", "variation", "productChar", "processChar", "moveTo", "moveBy"].every((k) => blank(x[k])) && !(x.symbols || []).length;
           st = doc.steps[matchProc(doc.steps, s, (x) => x.no, (x) => x.desc, stepEmpty)] || null;
         } else st = doc.steps[pos++];
-        if (!st && ided && (st = doc.steps.find(emptyStep))) out.used++;
+        if (!st && ided && (st = doc.steps[emptySlot(doc.steps, s, emptyStep)])) out.used++;
         if (!st) { st = newStep(); doc.steps.push(st); out.added++; }
         put(st, s, keys);
         if (fields.includes("desc") && s.moveTo) st.moveTo = s.moveTo;
@@ -1566,7 +1575,8 @@
             });
           }
           if (i < 0) {
-            i = doc.fmeaProcs.findIndex((x) => blank(x.no) && blank(x.desc) && !hasText(x.fmea));
+            i = emptySlot(doc.fmeaProcs, p, (x) => blank(x.no) && blank(x.desc) && !hasText(x.fmea),
+              (x) => (x.stepId ? doc.steps.find((t) => t.id === x.stepId) : null));
             if (i >= 0) {
               const q = doc.fmeaProcs[i];
               q.no = p.no || "";
@@ -1610,7 +1620,8 @@
           const k = matchProc(doc.controlPlans, p, (x) => (x.procs[0] || {}).no, (x) => (x.procs[0] || {}).desc,
             (x) => !hasText((x.procs[0] || {}).rows), cpCont);
           if (k >= 0) ["no", "desc"].forEach((f) => { cpRun(k).forEach((n) => { const q = doc.controlPlans[n].procs[0]; if (blank(q[f]) && !blank(p[f])) q[f] = p[f]; }); });
-          const free = k >= 0 ? -1 : doc.controlPlans.findIndex((x, n) => !cpCont(n) && blank((x.procs[0] || {}).no) && blank((x.procs[0] || {}).desc) && !hasText((x.procs[0] || {}).rows));
+          const free = k >= 0 ? -1 : emptySlot(doc.controlPlans, p, (x, n) => !cpCont(n) && blank((x.procs[0] || {}).no) && blank((x.procs[0] || {}).desc) && !hasText((x.procs[0] || {}).rows),
+            (x) => { const id = (x.procs[0] || {}).stepId; return id ? doc.steps.find((t) => t.id === id) : null; });
           if (k >= 0) ks = cpRun(k);
           else if (free >= 0) {
             const q = doc.controlPlans[free].procs[0];
