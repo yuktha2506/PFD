@@ -1,5 +1,4 @@
 Option Explicit
-
 ' Events must be on for the "+" tab to give a Control Plan sheet; switch them
 ' back on in case an earlier macro error left them off.
 Private Sub Workbook_Open()
