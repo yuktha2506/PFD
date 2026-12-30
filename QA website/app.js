@@ -13,7 +13,14 @@
     { id: 'drawing-list', name: 'Master List of Drawing', key: 'mop-drawing-list-v1', template: window.DRAWING_TEMPLATE, zoom: 100, fill: true },
     { id: 'iqa-checklist', name: 'IQA Checklist', key: 'mop-iqa-checklist-v1', template: window.IQA_TEMPLATE, zoom: 100, fill: true },
     // A group is a main tab; its entries are the sub tabs below it.
-    { id: 'hr-cost-of-training', group: 'HR', name: 'Cost of Training', key: 'mop-hr-cost-of-training-v1', template: window.HR_TRAINING_TEMPLATE, zoom: 100, fill: true }
+    { id: 'hr-cost-of-training', group: 'HR', name: 'Cost of Training', key: 'mop-hr-cost-of-training-v1', template: window.HR_TRAINING_TEMPLATE, zoom: 100, fill: true },
+    { id: 'hr-absenteeism', group: 'HR', name: 'Absenteeism', key: 'mop-hr-absenteeism-v1', template: window.HR_TEMPLATES['absenteeism'], zoom: 100, fill: true },
+    { id: 'hr-continual-improvement', group: 'HR', name: 'Continual Improvement', key: 'mop-hr-continual-improvement-v1', template: window.HR_TEMPLATES['continual-improvement'], zoom: 100, fill: true },
+    { id: 'hr-employee-satisfaction', group: 'HR', name: 'Employee Satisfaction Level', key: 'mop-hr-employee-satisfaction-v1', template: window.HR_TEMPLATES['employee-satisfaction'], zoom: 100, fill: true },
+    { id: 'hr-house-keeping', group: 'HR', name: 'House Keeping Levels', key: 'mop-hr-house-keeping-v1', template: window.HR_TEMPLATES['house-keeping'], zoom: 100, fill: true },
+    { id: 'hr-safety', group: 'HR', name: 'Safety (Accident)', key: 'mop-hr-safety-v1', template: window.HR_TEMPLATES['safety'], zoom: 100, fill: true },
+    { id: 'hr-training-hours', group: 'HR', name: 'Training Hours', key: 'mop-hr-training-hours-v1', template: window.HR_TEMPLATES['training-hours'], zoom: 100, fill: true },
+    { id: 'hr-training-planned', group: 'HR', name: 'Training Planned vs Achieved', key: 'mop-hr-training-planned-v1', template: window.HR_TEMPLATES['training-planned'], zoom: 100, fill: true }
   ];
   let mod = MODULES[0];
   // The boxes for the page footer: input, part of the sheet, field.
@@ -69,7 +76,7 @@
     if (!from.length) return;
     to.push([JSON.stringify({ book, tab }), media]);
     const [s, md] = from.pop(); ({ book, tab } = JSON.parse(s)); media = md;
-    $('toast').hidden = true; $('fname').value = book.file; render(); save();
+    $('toast').hidden = true; $('fname').value = fileName(); render(); save();
   }
   let timer;
   function toast(text, plain) {
@@ -186,6 +193,14 @@
       const [r0, c0] = origin(g.r, g.c), cell = table.querySelector(`td[data-r="${r0}"][data-c="${c0}"]`); // the picture may start inside a merged block
       if (cell) { i.style.left = left[g.c] - left[c0] + (g.co + g.w / 2) * wide - g.w / 2 + 'px'; i.style.top = top[g.r] - top[r0] + g.ro + 'px'; cell.append(i); } });
     const total = top[R - 1] + rowPx(sh.rows[R - 1]);
+    // The box above "I AM RESPONSIBLE" is a button for the person's picture. The words are on screen only, not in the Excel.
+    const face = M.photoBox(sh), faceCell = face && table.querySelector(`td[data-r="${face[0]}"][data-c="${face[1]}"]`);
+    if (faceCell) {
+      const has = M.photosIn(sh, ...face, ...face).length, x = M.cell(sh, ...face);
+      if (has || !x || x.v == null && x.f == null) {
+        const b = doc.createElement('button'); b.type = 'button'; b.className = has ? 'face has' : 'face'; b.dataset.do = 'picAdd'; b.textContent = has ? 'Change picture' : 'Click to upload picture'; faceCell.append(b);
+      }
+    }
     if (sh.chart) {
       const put = (at, cls, inside) => {
         const k = cls === 'draw chart' ? wide : 1, x = left[at.c] + at.co * k, y = top[at.r] + at.ro, h = top[at.r2] + at.ro2 - y, w = k === 1 ? sum(sh.cols, c => M.colPx(c.w), at.c, at.c2) + at.co2 - at.co : left[at.c2] + at.co2 * wide - x, s = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -205,7 +220,14 @@
     const pg = M.pages(sh);
     $('pages').textContent = `${pg.overflow ? 'At least ' : ''}${pg.count} printed page${pg.count > 1 ? 's' : ''}, ${sh.paper === 8 ? 'A3' : 'A4'} ${sh.landscape ? 'landscape' : 'portrait'}, ${pg.scale}% size${pg.overflow ? '. Too long to fit: add a page break' : pg.scale < 25 ? '. Small print: add a page break to print larger' : ''}`;
     $('orient').value = sh.landscape ? 'l' : 'p'; $('paper').value = sh.paper; $('zoom').value = view;
-    $('tabs').replaceChildren(...book.sheets.map((s, i) => { const b = document.createElement('button'); b.textContent = s.name.trim().replace(/^check list\s*-\s*(?=\S)/i, ''); b.title = s.name.trim(); if (s.hidden) { const q = document.createElement('small'); q.textContent = ' (hidden in Excel)'; b.append(q); } b.setAttribute('aria-current', i === tab); b.onclick = () => { commit(); tab = i; sel = home(); render(); save(); $('scroll').scrollTo(0, 0); }; return b; }));
+    // Rebuilt only when the sheets change: a click that also ends typing in a box would otherwise lose its button.
+    const names = JSON.stringify(book.sheets.map(s => [s.name, !!s.hidden]));
+    if ($('tabs').dataset.names !== names) {
+      $('tabs').dataset.names = names;
+      $('tabs').replaceChildren(...book.sheets.map((s, i) => { const b = document.createElement('button'); b.textContent = s.name.trim().replace(/^check list\s*-\s*(?=\S)/i, ''); b.title = s.name.trim(); if (s.hidden) { const q = document.createElement('small'); q.textContent = ' (hidden in Excel)'; b.append(q); } b.onclick = () => { commit(); tab = i; sel = home(); render(); save(); $('scroll').scrollTo(0, 0); }; return b; }));
+    }
+    [...$('tabs').children].forEach((b, i) => b.setAttribute('aria-current', i === tab));
+    if (doc.activeElement !== $('fname')) $('fname').value = fileName();
     paintSel();
   }
 
@@ -318,6 +340,7 @@
     if (editing) return;
     const [r, c] = origin(sel.r, sel.c), td = $('sheet').querySelector(`td[data-r="${r}"][data-c="${c}"]`); if (!td) return;
     if (locked(r, c)) { toast(FIXED, true); return; }
+    const face = M.photoBox(sheet()); if (face && face.join() === r + ',' + c && rawText(r, c) === '') { if (first == null) DO.picAdd(); else toast('This box is for the person\'s picture. Click it to upload one.', true); return; }
     show(r, c);
     const t = document.createElement('textarea'); t.value = first != null ? first : rawText(r, c);
     t.setAttribute('aria-label', 'Value for ' + M.colName(c) + (r + 1));
@@ -426,7 +449,7 @@
   });
   const drop = () => { if (drag && drag.line && JSON.stringify({ book, tab }) !== drag.before) { undo.push([drag.before, media]); redo = []; paintSel(); save(); } drag = null; };
   document.addEventListener('pointerup', drop); document.addEventListener('pointercancel', drop);
-  $('sheet').addEventListener('dblclick', e => { const td = e.target.closest('td'); if (!td || editing) return; const r = +td.dataset.r; if (+td.dataset.c === M.imageCol(sheet()) && r >= sheet().titleRows && !totalRow(r)) DO.picAdd(); else if (markable(r, +td.dataset.c)) DO.mark(); else edit(); });
+  $('sheet').addEventListener('dblclick', e => { const td = e.target.closest('td'); if (!td || editing || e.target.closest('[data-do]')) return; const r = +td.dataset.r; if (+td.dataset.c === M.imageCol(sheet()) && r >= sheet().titleRows && !totalRow(r)) DO.picAdd(); else if (markable(r, +td.dataset.c)) DO.mark(); else edit(); });
 
   /* ---------- tools ---------- */
   const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
@@ -563,7 +586,7 @@
       const got = await askName('Add a sheet', '', true); if (!got) return;
       change(() => {
         const s = got.kind === 'copy' ? M.clone(sheet()) : { rows: Array.from({ length: 30 }, () => ({ h: 24, cells: [] })), cols: Array.from({ length: 12 }, () => ({ w: 16 })), merges: [], images: [], titleRows: 0, titleCols: 0, landscape: true, paper: 9, margins: { left: .25, right: .25, top: .75, bottom: .75, header: .3, footer: .3 } };
-        s.name = got.name; s.hidden = false; book.sheets.splice(tab + 1, 0, s); tab++; sel = home();
+        s.name = got.name; s.hidden = false; delete s.file; book.sheets.splice(tab + 1, 0, s); tab++; sel = home();
       });
     },
     sheetRename: async () => { const got = await askName('Rename sheet', sheet().name, false); if (got) change(() => { const old = sheet().name; book.sheets.forEach(s => { if (s.chart && s.chart.src === old) s.chart.src = got.name; }); sheet().name = got.name; }); },
@@ -599,13 +622,23 @@
 
   /* ---------- files ---------- */
   const cleanName = s => (s.replace(/\.xlsx?$/i, '').replace(/[<>:"\/\\|?*\x00-\x1f]/g, '-').trim() || 'Measurement of performance') + '.xlsx';
-  $('fname').onchange = e => { const n = cleanName(e.target.value); e.target.value = n; change(() => { book.file = n; }); };
+  // Each sheet can have a file name of its own; a sheet without one shows the name of the register. Emptying the box brings the earlier name back.
+  function fileName() { return sheet().file || book.file; }
+  $('fname').onchange = e => {
+    const typed = e.target.value.trim(), n = typed && cleanName(typed);
+    change(() => {
+      const sh = sheet(), own = sh.file; delete sh.file;
+      if (!n) { if (!own) book.file = mod.template.book.file; } else if (book.sheets.length < 2) book.file = n; else if (n !== book.file) sh.file = n;
+    });
+    e.target.value = fileName();
+  };
+  $('fname').onkeydown = e => { if (e.key === 'Enter') { e.target.blur(); focusGrid(); } };
   // The open sheet as a workbook of its own. A chart page takes the sheet with its figures along, or the chart would be empty.
   function sheetBook() {
     const sh = sheet(), src = sh.chart && book.sheets.find(s => s.name === sh.chart.src);
-    return { ...book, file: cleanName(cleanName(book.file).slice(0, -5) + ' - ' + sh.name.trim()), sheets: [{ ...sh, hidden: false }, ...(src ? [src] : [])] };
+    return { ...book, file: sh.file || cleanName(cleanName(book.file).slice(0, -5) + ' - ' + sh.name.trim()), sheets: [{ ...sh, hidden: false }, ...(src ? [src] : [])] };
   }
-  $('download').onclick = () => download('download', () => book);
+  $('download').onclick = () => download('download', () => ({ ...book, file: fileName() }));
   $('downloadSheet').onclick = () => download('downloadSheet', sheetBook);
   async function download(id, pick) {
     commit(); const b = $(id), label = b.textContent; b.disabled = true; b.textContent = 'Preparing file';
@@ -626,28 +659,28 @@
     got.book.sheets.forEach(s => { if ((s.titleRows === 3 || (s.titleRows === 4 || s.titleRows === 2) && s.foot) && !s.titleCols) s.titleCols = Math.min(3, s.cols.length); if (s.titleRows === 5 && s.sign && !s.titleCols) s.titleCols = 2; });
     M.lockFormat(got.book); got.book.blank = 1;
     change(() => { book = got.book; media = got.media; tab = Math.max(0, book.sheets.findIndex(s => !s.hidden)); sel = home(); }, 'Opened ' + f.name);
-    $('fname').value = book.file;
+    $('fname').value = fileName();
   };
   $('reset').onclick = async () => {
     commit(); if (!await ask('Clear everything?', 'All entries on every sheet are removed and the blank format is shown. You can undo this until you close the page.', 'Clear all')) return;
     startBlank();
   };
-  function startBlank() { change(() => { const t = M.clone(mod.template); book = M.lockFormat(t.book); media = t.media; tab = 0; sel = home(); }, 'Now showing the blank format.'); $('fname').value = book.file; }
+  function startBlank() { change(() => { const t = M.clone(mod.template); book = M.lockFormat(t.book); media = t.media; tab = 0; sel = home(); }, 'Now showing the blank format.'); $('fname').value = fileName(); }
   // Keep two open browser tabs from overwriting each other.
   window.addEventListener('storage', e => {
     const m = MODULES.find(x => x.key === e.key); if (!m || !e.newValue || (m === mod && editing)) return;
     delete m.state; if (m !== mod) return;
-    load(); undo = []; redo = []; $('fname').value = book.file; render(); $('saved').textContent = 'Updated from another tab';
+    load(); undo = []; redo = []; $('fname').value = fileName(); render(); $('saved').textContent = 'Updated from another tab';
   });
 
   /* ---------- tabs of the website ---------- */
   const lastIn = {}; // the sub tab last used under each main tab
   function openModule(m) {
-    if (book) { commit(); if (barAt) barDone(); if (/^foot/.test(doc.activeElement.id)) doc.activeElement.blur(); mod.state = { book, media, tab, zoom, view, sel, undo, redo, saved: $('saved').textContent, bad: $('saved').className }; }
+    if (book) { commit(); if (barAt) barDone(); if (/^(foot|fname)/.test(doc.activeElement.id)) doc.activeElement.blur(); mod.state = { book, media, tab, zoom, view, sel, undo, redo, saved: $('saved').textContent, bad: $('saved').className }; }
     mod = m; $('toast').hidden = true; $('mergeBox').hidden = true; document.querySelector('.tools [data-do=mergePanel]').setAttribute('aria-expanded', 'false');
     if (m.state) { ({ book, media, tab, zoom, view, sel, undo, redo } = m.state); $('saved').textContent = m.state.saved; $('saved').className = m.state.bad; }
     else { undo = []; redo = []; $('saved').className = ''; load(); sel = home(); }
-    $('fname').value = book.file; doc.title = (m.group ? m.group + ' - ' : '') + m.name;
+    $('fname').value = fileName(); doc.title = (m.group ? m.group + ' - ' : '') + m.name;
     const link = (x, text, on) => { const a = doc.createElement('a'); a.href = '#' + x.id; a.textContent = text; if (on) a.setAttribute('aria-current', 'page'); return a; };
     if (m.group) lastIn[m.group] = m;
     $('modules').replaceChildren(...MODULES.filter((x, i) => !x.group || MODULES.findIndex(y => y.group === x.group) === i).map(x => x.group ? link(lastIn[x.group] || x, x.group, x.group === m.group) : link(x, x.name, x === m)));
