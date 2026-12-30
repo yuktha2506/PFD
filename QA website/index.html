@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Measurement of Performance</title>
 <script>try { if (localStorage.getItem('mop-theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch (e) { /* light */ }</script>
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
 <header class="top">
   <img id="logo" alt="Micro Tech logo">
   <div class="ident">
-    <nav id="modules" aria-label="Registers"></nav>
+    <h1>Quality Registers</h1>
     <p id="saved" role="status">Loading</p>
   </div>
   <label class="fname">File name <input id="fname" spellcheck="false" autocomplete="off"></label>
@@ -22,16 +22,18 @@
   <input type="file" id="file" accept=".xlsx" hidden>
   <input type="file" id="picFile" accept="image/*" hidden>
 </header>
+<nav id="modules" aria-label="Registers"></nav>
 
 <div class="tools" role="toolbar" aria-label="Sheet tools">
   <fieldset><legend>Edit</legend>
     <button data-do="undo" title="Ctrl+Z">Undo</button><button data-do="redo" title="Ctrl+Y">Redo</button>
   </fieldset>
   <fieldset><legend>Rows</legend>
+    <label>How many <input id="rowCount" type="number" min="1" max="200" step="1" value="1" title="Number of rows to add"></label>
     <button data-do="rowAbove">Add above</button><button data-do="rowBelow">Add below</button><button data-do="rowDelete">Delete</button>
   </fieldset>
   <fieldset><legend>Columns</legend>
-    <button data-do="colLeft">Add left</button><button data-do="colRight">Add right</button><button data-do="colDelete">Delete</button>
+    <button data-do="colDelete">Delete</button>
     <button data-do="colHide" title="Hidden columns stay visible here but not in the Excel file">Hide in Excel</button>
   </fieldset>
   <fieldset><legend>Page separation</legend>
@@ -41,6 +43,9 @@
   </fieldset>
   <fieldset><legend>Merge</legend>
     <button data-do="mergePanel" aria-controls="mergeBox" aria-expanded="false">Merge cells</button><button data-do="unmerge">Unmerge</button>
+  </fieldset>
+  <fieldset id="markTools" hidden><legend>Plan / actual</legend>
+    <button data-do="mark" title="Colours the selected P cells yellow (plan) and A cells green (actual)">Mark month</button>
   </fieldset>
   <fieldset id="picTools" hidden><legend>Image</legend>
     <button data-do="picAdd" title="Puts a photo in the IMAGE column of the selected row">Add photo</button><button data-do="picRemove">Remove photo</button>
@@ -90,7 +95,7 @@
 <script src="lib/jszip.min.js"></script>
 <script>
   // A new address on every visit, so the browser never shows an old stored copy of these files.
-  ['template', 'template-external', 'template-issue', 'template-complaint', 'template-rework', 'template-pokayoke', 'engine', 'excel', 'app'].forEach(n => {
+  ['template', 'template-external', 'template-issue', 'template-complaint', 'template-rework', 'template-pokayoke', 'template-calibration', 'template-drawing', 'engine', 'excel', 'app'].forEach(n => {
     const s = document.createElement('script'); s.async = false; s.src = n + '.js?t=' + Date.now(); document.body.append(s);
   });
 </script>
