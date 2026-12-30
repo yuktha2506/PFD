@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const M = window.MOP, $ = id => document.getElementById(id), doc = document;
-  // One entry per tab. Each has its own workbook, saved work, undo history and download.
+  
   const MODULES = [
     { id: 'performance', name: 'Measurement of Performance', key: 'mop-website-v1', template: window.MOP_TEMPLATE, zoom: 60 },
     { id: 'external-documents', name: 'List of External Documents', key: 'mop-external-documents-v1', template: window.EXTERNAL_TEMPLATE, zoom: 100, fill: true },
