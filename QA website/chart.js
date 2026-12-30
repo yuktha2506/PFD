@@ -182,7 +182,7 @@
     let o = `<rect x="1" y="1" width="${W - 2}" height="${H - 2}" fill="#fff" stroke="#000" stroke-width="2"/>`;
     const note = s => o + T(W / 2, H / 2, s, 16, 'text-anchor="middle" fill="#555"');
     if (!d) return note(`The sheet "${ch.src}" with the figures is missing.`);
-    if (!d.values.some(l => l.some(v => v != null))) return note(ch.across ? 'The chart appears here after you enter the figures below the page.' : `The chart appears here after you enter the figures in the sheet "${ch.src}".`);
+    if (!d.values.some(l => l.some(v => v != null))) return note(ch.across ? 'The chart appears here after you enter the figures in the table at the bottom.' : `The chart appears here after you enter the figures in the sheet "${ch.src}".`);
     const x0 = Math.max(150, W * .198, nameRoom(ch)), w = W * .968 - x0, y0 = H * .1, h = H * .62, y1 = y0 + h, step = w / n, rh = 19, high = Math.max(0, ...d.values.flat().filter(v => v != null)), [top, unit] = ch.axis && high <= ch.axis[0] ? ch.axis : scaleOf(high);
     const size = Math.max(6, Math.min(12, step / 4.6)), Y = v => y1 - Math.max(0, v) / top * h, X = i => x0 + step * (i + .5), num = v => String(+v.toPrecision(10));
     for (let k = 0; k * unit <= top + unit / 1e6; k++) { const v = k * unit; o += `<path d="M${x0 - 5} ${Y(v)}h10" stroke="#000" stroke-width="2"/>` + T(x0 - 9, Y(v) + 4.5, num(v), 13, 'text-anchor="end" font-weight="700"'); }
