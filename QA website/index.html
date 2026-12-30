@@ -14,10 +14,11 @@
     <h1>Quality Registers</h1>
     <p id="saved" role="status">Loading</p>
   </div>
-  <label class="fname">File name <input id="fname" spellcheck="false" autocomplete="off"></label>
+  <label class="fname">File name <input id="fname" title="Name for the sheet that is open. Other sheets keep their own name." spellcheck="false" autocomplete="off"></label>
   <button id="theme"></button>
   <button id="open">Open Excel</button>
   <button id="reset">Clear all</button>
+  <button id="downloadSheet" class="primary" title="Downloads only the sheet that is open">Download this sheet</button>
   <button id="download" class="primary">Download Excel</button>
   <input type="file" id="file" accept=".xlsx" hidden>
   <input type="file" id="picFile" accept="image/*" hidden>
@@ -98,6 +99,7 @@
 <script src="lib/exceljs.min.js"></script>
 <script src="lib/jszip.min.js"></script>
 <script>
+  // A new address on every visit, so the browser never shows an old stored copy of these files.
   ['template', 'template-external', 'template-issue', 'template-complaint', 'template-rework', 'template-pokayoke', 'template-calibration', 'template-drawing', 'template-iqa', 'template-hr-training', 'engine', 'chart', 'excel', 'app'].forEach(n => {
     const s = document.createElement('script'); s.async = false; s.src = n + '.js?t=' + Date.now(); document.body.append(s);
   });
