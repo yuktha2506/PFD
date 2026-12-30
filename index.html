@@ -1359,6 +1359,7 @@
     secImp.row = h.row;
     secImp.cols = PFDGenerator.importColumns(sh, h.row);
     secImp.map = {};
+    secImp.order = {};   // the order typed for the processes of the file
     Object.entries(h.cols).forEach(([f, c]) => { if (SEC_FIELDS[sec].includes(f)) secImp.map[c] = f; });
     // Control Plan from a PFMEA-style sheet: its Process function / Requirement gives the Product characteristics
     // (the numbers in it go to the specification, as when the PFMEA is typed)
@@ -1407,8 +1408,21 @@
     let where = "";
     if (cur.mode === "fill") {
       if (secIded()) {
-        where = `<p class="hint" style="margin:6px 0 0">The rows go to the ${sec === "pfd" ? "step" : "process"} with the same
-          ${sec === "pfmea" ? "process number / name" : "number or name"}, from its first row; ${sec === "pfd" ? "steps" : "processes"} that are not here yet go into the empty ones first, then are added at the end.</p>`;
+        const one = sec === "pfd" ? "step" : "process";
+        const plan = res ? secPlan(res) : null, list = sec === "pfd" ? res.steps || [] : sec === "pfmea" ? res.fmeaProcs || [] : (res.cps || []).flatMap((c) => c.procs);
+        const HOW = { same: "the same process here", moved: "the same process here, moved to this place", empty: "an empty box", new: "a new " + one };
+        const lines = list.map((p, fi) => {
+          const x = plan && plan.placed.find((y) => y.fi === fi), own = (cur.order || {})[fi] || "";
+          const name = [p.no, p.desc].filter((v) => String(v || "").trim()).join(" ").split("\n")[0];
+          return `<tr><td>${esc(name) || `<span class="muted">(no number or name)</span>`}</td>
+            <td>${x ? `${sec === "cp" ? "Control Plan" : one[0].toUpperCase() + one.slice(1)} ${x.place} <span class="muted">(No. ${esc(x.no)}) — ${HOW[x.how]}</span>` : ""}</td>
+            <td><input type="number" min="1" data-imporder="${fi}" value="${esc(own)}" placeholder="${x ? x.place : ""}" style="width:70px" title="Optional: the place of this ${one} (1 = first). Empty: by its number"></td></tr>`;
+        }).join("");
+        where = `<p class="hint" style="margin:8px 0 4px">Each ${one} of the file goes to the ${one} here with the same ${sec === "pfmea" ? "process number / name" : "number or name"};
+          a new one goes in by its number — process 50 into the 5th box (No. 50), with empty boxes left for the numbers before it that are
+          not here yet. To put a ${one} somewhere else, type its place in <b>Order</b> (optional: 1 = first).</p>
+          <div class="tw"><table class="t imp-map"><colgroup><col style="width:34%"><col><col style="width:90px"></colgroup>
+          <thead><tr><th>${one[0].toUpperCase() + one.slice(1)} in the file</th><th>Goes to</th><th>Order</th></tr></thead><tbody>${lines}</tbody></table></div>`;
       } else if (sec === "pfd") {
         const o = doc.steps.map((s, i) => `<option value="${i}"${i === cur.start ? " selected" : ""}>${esc(stepNo(s, i) + " – " + ((s.desc || "").split("\n")[0].slice(0, 40) || "(no name yet)"))}</option>`).join("");
         where = `<div class="row imp-where"><label>Starting at step <select data-impstart>${o}<option value="${doc.steps.length}"${cur.start >= doc.steps.length ? " selected" : ""}>(new steps at the end)</option></select></label>
@@ -1468,21 +1482,19 @@
   // Returns {cells, made}.
   function importFnToCp(list, make) {
     const blank = (v) => !String(v == null ? "" : v).trim(), out = { cells: 0, made: 0 };
-    list.forEach((i) => {
+    list.slice().sort((a, b) => a - b).forEach((i) => {
       const s = doc.fmeaProcs[i];
       if (!s || !s.fmea.some((r) => !blank(r.fn))) return;
       if (!cpSheetsOf(s).length) {
         if (!make || (blank(s.no) && blank(s.desc))) return;
         const emptyCp = (x, n) => !cpCont(n) && !hasText((x.procs[0] || {}).rows);
         let free = blank(s.no) ? -1 : doc.controlPlans.findIndex((x, n) => emptyCp(x, n) && normKey((x.procs[0] || {}).no) === normKey(s.no));
-        if (free < 0) free = emptySlot(doc.controlPlans, s, (x, n) => emptyCp(x, n) && blank((x.procs[0] || {}).no) && blank((x.procs[0] || {}).desc),
-          (x) => { const id = (x.procs[0] || {}).stepId; return id ? doc.steps.find((t) => t.id === id) : null; });
         let q;
         if (free >= 0) q = doc.controlPlans[free].procs[0];
-        else {
-          const cp = cpLike(doc.controlPlans[Math.min(cpIndex, doc.controlPlans.length - 1)], doc.header);
-          doc.controlPlans.push(cp);
-          q = cp.procs[0];
+        else {   // in number order with the Control Plans already here (an empty one in its place is used)
+          const L = placeProc("cp", s.no, (x, n) => emptyCp(x, n) && blank((x.procs[0] || {}).no) && blank((x.procs[0] || {}).desc),
+            () => cpLike(doc.controlPlans[Math.min(cpIndex, doc.controlPlans.length - 1)], doc.header), {});
+          q = doc.controlPlans[L.i].procs[0];
         }
         q.no = s.no || "";
         q.desc = s.desc || "";
@@ -1514,16 +1526,101 @@
     if (i < 0 && no) i = list.findIndex((x, n) => !skip(n) && normKey(noOf(x)) === no && (!desc || !normKey(descOf(x)) || isEmpty(x)));
     return i;
   }
-  // The empty process whose automatic number (shown greyed in its box: 10, 20, 30 …) is the file's number p.no,
-  // so that process 30 of the file goes into the 3rd empty box, not the 1st; else the first empty one (-1: none).
-  function emptySlot(list, p, isFree, link = () => null) {
-    const no = normKey(p.no);
-    const auto = (x, n) => { const st = link(x), k = st ? doc.steps.indexOf(st) : -1; return String(((k >= 0 ? k : n) + 1) * 10); };
-    const at = no ? list.findIndex((x, n) => isFree(x, n) && auto(x, n) === no) : -1;
-    return at >= 0 ? at : list.findIndex((x, n) => isFree(x, n));
+  // ---- Where an imported process goes on its tab (Process Flow steps, PFMEA processes, Control Plans)
+  const numVal = (v) => { const m = String(v == null ? "" : v).match(/\d+(?:\.\d+)?/); return m ? parseFloat(m[0]) : NaN; };
+  const stepOfId = (id) => (id ? doc.steps.find((t) => t.id === id) : null);
+  const autoNo = (st, n) => { const k = st ? doc.steps.indexOf(st) : -1; return ((k >= 0 ? k : n) + 1) * 10; };
+  // list, skip(n): a Control Plan sheet that carries the process before on (not a process of its own),
+  // shown(x, n): the number shown in the box (typed, else the automatic one: 10, 20, 30 …)
+  const PLACE = {
+    pfd: { list: () => doc.steps, skip: () => false, shown: (x, n) => x.no || autoNo(null, n) },
+    pfmea: { list: () => doc.fmeaProcs, skip: () => false, shown: (x, n) => x.no || autoNo(stepOfId(x.stepId), n) },
+    cp: { list: () => doc.controlPlans, skip: (n) => cpCont(n), shown: (x, n) => (x.procs[0] || {}).no || autoNo(stepOfId((x.procs[0] || {}).stepId), n) },
+  };
+  // index of the pos-th process (1 = first; past the end: the length of the list); and the place (1, 2 …) of index n
+  function posIndex(sec, pos) {
+    const P = PLACE[sec], list = P.list();
+    let c = 0;
+    for (let n = 0; n < list.length; n++) if (!P.skip(n) && ++c === pos) return n;
+    return list.length;
+  }
+  function posOf(sec, n) {
+    const P = PLACE[sec];
+    let c = 0;
+    for (let m = 0; m <= n; m++) if (!P.skip(m)) c++;
+    return c;
+  }
+  // moves the process at index `from` (a Control Plan with its continuation sheets) to place pos; returns its new index
+  function moveProc(sec, from, pos) {
+    const list = PLACE[sec].list(), block = list.splice(from, sec === "cp" ? cpRun(from).length : 1);
+    const to = posIndex(sec, pos);
+    list.splice(to, 0, ...block);
+    return to;
+  }
+  // A process of the file that is not on the tab yet, number `no` -> {i, how: "empty" (an empty box is used) | "new"}.
+  // By its number, in number order: with numbers in tens it goes into the box of that number (process 50 into the
+  // 5th box; when only 10 is here, empty boxes are left for 20, 30 and 40), else between the processes with the
+  // numbers before and after it (an empty box there is used, else one is inserted). free(x, n): an empty box;
+  // make(): a new empty process; out.gaps counts the empty boxes left.
+  function placeProc(sec, no, free, make, out) {
+    const P = PLACE[sec], list = P.list(), own = (n) => !P.skip(n), N = numVal(no);
+    const used = (n) => own(n) && !free(list[n], n);
+    const add = (at) => { list.splice(at, 0, make()); return { i: at, how: "new" }; };
+    if (isNaN(N)) {
+      const f = list.findIndex((x, n) => own(n) && free(x, n));
+      return f >= 0 ? { i: f, how: "empty" } : add(list.length);
+    }
+    // in number order with the processes already here
+    const fits = (at) => list.every((x, n) => {
+      if (!used(n) || n === at) return true;
+      const v = numVal(P.shown(x, n));
+      return isNaN(v) || (n < at ? v < N : v > N);
+    });
+    if (N > 0 && N % 10 === 0) {
+      const G = N / 10, count = list.filter((x, n) => own(n)).length;
+      if (G <= count) {
+        const at = posIndex(sec, G);
+        if (free(list[at], at) && fits(at)) return { i: at, how: "empty" };
+      } else if (G - count <= 50 && fits(list.length)) {
+        for (let g = count + 1; g < G; g++) { list.push(make()); out.gaps = (out.gaps || 0) + 1; }
+        return add(list.length);
+      }
+    }
+    let ins = list.findIndex((x, n) => used(n) && numVal(P.shown(x, n)) > N);
+    if (ins < 0) ins = list.length;
+    let lo = 0;
+    for (let n = ins - 1; n >= 0; n--) if (used(n)) { lo = n + 1; break; }
+    let best = -1;   // an empty box between them: the one with the number nearest below, else the first
+    for (let n = lo; n < ins; n++) {
+      if (!own(n) || !free(list[n], n)) continue;
+      if (best < 0 || numVal(P.shown(list[n], n)) <= N) best = n;
+    }
+    return best >= 0 ? { i: best, how: "empty" } : add(ins);
+  }
+  // The process m that matched (-1: none) or the place for process p of the file: the order typed for it (pos) first,
+  // else by its number. -> {i, how: "same" | "moved" | "empty" | "new"}
+  function locateProc(sec, p, pos, m, free, make, out) {
+    const list = PLACE[sec].list();
+    if (pos) {
+      const at = posIndex(sec, pos);
+      if (m >= 0) return m === at ? { i: m, how: "same" } : { i: moveProc(sec, m, pos), how: "moved" };
+      if (at < list.length && free(list[at], at)) return { i: at, how: "empty" };
+      list.splice(at, 0, make());
+      return { i: at, how: "new" };
+    }
+    return m >= 0 ? { i: m, how: "same" } : placeProc(sec, p.no, free, make, out);
+  }
+  // the file's processes in the order they are placed: by number, then the ones with an order typed, by that order
+  function secOrder(arr, ided) {
+    const order = (secImp && secImp.order) || {};
+    const it = arr.map((p, fi) => ({ p, fi, pos: ided ? Math.max(0, Math.floor(+order[fi]) || 0) : 0 }));
+    if (!ided) return it;
+    const k = (x) => { const v = numVal(x.p.no); return isNaN(v) ? Infinity : v; };
+    return it.filter((x) => !x.pos).sort((a, b) => k(a) - k(b)).concat(it.filter((x) => x.pos).sort((a, b) => a.pos - b.pos));
   }
   function secFill(res) {
-    const sec = secImp.sec, fields = secMapped(), ided = secIded(), out = { cells: 0, over: 0, added: 0, used: 0, fmea: new Set() };
+    const sec = secImp.sec, fields = secMapped(), ided = secIded();
+    const out = { cells: 0, over: 0, added: 0, used: 0, moved: 0, gaps: 0, fmea: new Set(), placed: [] };
     // an empty process / step on the website (no number, no name, nothing in its rows): filled before new ones are added
     const blank = (v) => !String(v == null ? "" : v).trim();
     const emptyStep = (x) => ["no", "desc", "machine", "variation", "productChar", "processChar", "moveTo", "moveBy"].every((k) => blank(x[k])) && !(x.symbols || []).length;
@@ -1541,16 +1638,20 @@
       proc.merges = (proc.merges || []).filter((m) => !add.some((a) => a.f === m.f && a.a <= m.b && m.a <= a.b)).concat(add);
       clipMerges(proc, kind);
     };
+    const count = (how) => { if (how === "empty") out.used++; else if (how === "new") out.added++; else if (how === "moved") out.moved++; };
+    const fmeaObjs = [];
     if (sec === "pfd") {
       const keys = fields.filter((f) => f !== "no" && f !== "desc").concat(fields.filter((f) => f === "no" || f === "desc"));
       let pos = secImp.start;
-      (res.steps || []).forEach((s) => {
+      secOrder(res.steps || [], ided).forEach(({ p: s, fi, pos: want }) => {
         let st = null;
         if (ided) {
           const stepEmpty = (x) => ["machine", "variation", "productChar", "processChar", "moveTo", "moveBy"].every((k) => blank(x[k])) && !(x.symbols || []).length;
-          st = doc.steps[matchProc(doc.steps, s, (x) => x.no, (x) => x.desc, stepEmpty)] || null;
+          const L = locateProc("pfd", s, want, matchProc(doc.steps, s, (x) => x.no, (x) => x.desc, stepEmpty), emptyStep, newStep, out);
+          st = doc.steps[L.i];
+          count(L.how);
+          out.placed.push({ fi, obj: st, how: L.how });
         } else st = doc.steps[pos++];
-        if (!st && ided && (st = doc.steps[emptySlot(doc.steps, s, emptyStep)])) out.used++;
         if (!st) { st = newStep(); doc.steps.push(st); out.added++; }
         put(st, s, keys);
         if (fields.includes("desc") && s.moveTo) st.moveTo = s.moveTo;
@@ -1561,43 +1662,37 @@
       });
     } else if (sec === "pfmea") {
       const keys = fields.filter((f) => f !== "proc");
-      (res.fmeaProcs || []).forEach((p) => {
+      const freeProc = (x) => blank(x.no) && blank(x.desc) && !hasText(x.fmea);
+      secOrder(res.fmeaProcs || [], ided).forEach(({ p, fi, pos: want }) => {
         let i = secImp.target, start = secImp.start;
         if (ided) {
           start = 0;
-          i = matchProc(doc.fmeaProcs, p, (x) => x.no, (x) => x.desc, (x) => !hasText(x.fmea));
-          if (i >= 0) {   // matched by number: a process here without a name or number gets the file's
-            const q = doc.fmeaProcs[i], st = q.stepId ? doc.steps.find((x) => x.id === q.stepId) : null;
+          const L = locateProc("pfmea", p, want, matchProc(doc.fmeaProcs, p, (x) => x.no, (x) => x.desc, (x) => !hasText(x.fmea)),
+            freeProc, () => newFmeaProc(), out);
+          i = L.i;
+          count(L.how);
+          const q = doc.fmeaProcs[i];
+          if (L.how === "same" || L.how === "moved") {   // matched by number: a process here without a name or number gets the file's
+            const st = stepOfId(q.stepId);
             ["no", "desc"].forEach((f) => {
               if (!blank(q[f]) || blank(p[f])) return;
               q[f] = p[f];
               if (st && blank(st[f])) st[f] = p[f];   // a linked step keeps the same number and name
             });
-          }
-          if (i < 0) {
-            i = emptySlot(doc.fmeaProcs, p, (x) => blank(x.no) && blank(x.desc) && !hasText(x.fmea),
-              (x) => (x.stepId ? doc.steps.find((t) => t.id === x.stepId) : null));
-            if (i >= 0) {
-              const q = doc.fmeaProcs[i];
-              q.no = p.no || "";
-              q.desc = p.desc || "";
-              // linked to an empty Process Flow step: the step gets the name too (as when typed); else no link
-              const st = q.stepId ? doc.steps.find((x) => x.id === q.stepId) : null;
-              if (st && blank(st.no) && blank(st.desc)) { st.no = q.no; st.desc = q.desc; }
-              else if (st) q.stepId = "";
-              out.used++;
-            }
-          }
-          if (i < 0) {
-            const q = newFmeaProc();
+          } else {
             q.no = p.no || "";
             q.desc = p.desc || "";
-            const st = doc.steps.find((x) => normKey(x.desc) && normKey(x.desc) === normKey(q.desc) && !doc.fmeaProcs.some((o) => o.stepId === x.id));
-            if (st) q.stepId = st.id;
-            doc.fmeaProcs.push(q);
-            i = doc.fmeaProcs.length - 1;
-            out.added++;
+            const st = stepOfId(q.stepId);
+            if (L.how === "empty") {
+              // linked to an empty Process Flow step: the step gets the name too (as when typed); else no link
+              if (st && blank(st.no) && blank(st.desc)) { st.no = q.no; st.desc = q.desc; }
+              else if (st) q.stepId = "";
+            } else {
+              const t = doc.steps.find((x) => normKey(x.desc) && normKey(x.desc) === normKey(q.desc) && !doc.fmeaProcs.some((o) => o.stepId === x.id));
+              if (t) q.stepId = t.id;
+            }
           }
+          out.placed.push({ fi, obj: q, how: L.how });
         }
         const s = doc.fmeaProcs[i];
         if (!s) return;
@@ -1608,39 +1703,29 @@
           if (keys.includes("fn") && row.fn !== was) fnToCp(i, start + j, was, row.fn);
         });
         addMerges(s, p.merges, start, keys, "fmea");
-        out.fmea.add(i);
+        fmeaObjs.push(s);
         followCp(i);
       });
     } else {
       const keys = fields.filter((f) => !["no", "desc", "machine", "reaction"].includes(f));
-      (res.cps || []).forEach((c) => c.procs.forEach((p) => {
+      const freeCp = (x, n) => !cpCont(n) && blank((x.procs[0] || {}).no) && blank((x.procs[0] || {}).desc) && !hasText((x.procs[0] || {}).rows);
+      const flat = (res.cps || []).flatMap((c) => c.procs.map((p) => Object.assign({}, p, { cpHead: c.cp })));
+      secOrder(flat, ided).forEach(({ p, fi, pos: want }) => {
         let ks = null, start = secImp.start;
         if (ided) {
           start = 0;
           const k = matchProc(doc.controlPlans, p, (x) => (x.procs[0] || {}).no, (x) => (x.procs[0] || {}).desc,
             (x) => !hasText((x.procs[0] || {}).rows), cpCont);
-          if (k >= 0) ["no", "desc"].forEach((f) => { cpRun(k).forEach((n) => { const q = doc.controlPlans[n].procs[0]; if (blank(q[f]) && !blank(p[f])) q[f] = p[f]; }); });
-          const free = k >= 0 ? -1 : emptySlot(doc.controlPlans, p, (x, n) => !cpCont(n) && blank((x.procs[0] || {}).no) && blank((x.procs[0] || {}).desc) && !hasText((x.procs[0] || {}).rows),
-            (x) => { const id = (x.procs[0] || {}).stepId; return id ? doc.steps.find((t) => t.id === id) : null; });
-          if (k >= 0) ks = cpRun(k);
-          else if (free >= 0) {
-            const q = doc.controlPlans[free].procs[0];
-            q.no = p.no || "";
-            q.desc = p.desc || "";
-            ks = [free];
-            out.used++;
-          } else {
-            const cp = cpLike(doc.controlPlans[cpIndex], doc.header);
-            cp.procs[0].no = p.no || "";
-            cp.procs[0].desc = p.desc || "";
-            doc.controlPlans.push(cp);
-            ks = [doc.controlPlans.length - 1];
-            out.added++;
-          }
+          const L = locateProc("cp", p, want, k, freeCp, () => cpLike(doc.controlPlans[Math.min(cpIndex, doc.controlPlans.length - 1)], doc.header), out);
+          count(L.how);
+          ks = cpRun(L.i);
+          if (L.how === "same" || L.how === "moved") ["no", "desc"].forEach((f) => { ks.forEach((n) => { const q = doc.controlPlans[n].procs[0]; if (blank(q[f]) && !blank(p[f])) q[f] = p[f]; }); });
+          else { const q = doc.controlPlans[L.i].procs[0]; q.no = p.no || ""; q.desc = p.desc || ""; }
+          out.placed.push({ fi, obj: doc.controlPlans[L.i], how: L.how });
         } else ks = cpRun(Math.min(secImp.target, doc.controlPlans.length - 1));
         // title block details of the file go into empty ones
         const cp0 = doc.controlPlans[ks[0]];
-        Object.entries(c.cp || {}).forEach(([k, v]) => { if (String(v || "").trim() && !String(cp0[k] || "").trim()) cp0[k] = v; });
+        Object.entries(p.cpHead || {}).forEach(([k, v]) => { if (String(v || "").trim() && !String(cp0[k] || "").trim()) cp0[k] = v; });
         ["machine", "reaction"].forEach((f) => {
           if (!fields.includes(f) || !String(p[f] || "").trim()) return;
           ks.forEach((k, n) => { const q = doc.controlPlans[k].procs[0]; if (n === 0) put(q, p, [f]); else q[f] = p[f]; });
@@ -1666,9 +1751,26 @@
           if (a.n !== b.n) return;
           addMerges(doc.controlPlans[ks[a.n]].procs[0], [{ f: m.f, a: a.j, b: b.j }], 0, keys, "cp");
         });
-      }));
+      });
     }
+    out.fmea = new Set(fmeaObjs.map((o) => doc.fmeaProcs.indexOf(o)).filter((i) => i >= 0));
+    // where each process of the file ended up: its place (1, 2 …) on the tab
+    const list = PLACE[sec].list();
+    out.placed.forEach((x) => { const n = list.indexOf(x.obj); x.place = n >= 0 ? posOf(sec, n) : 0; x.no = n >= 0 ? String(PLACE[sec].shown(x.obj, n)) : ""; });
     return out;
+  }
+  // a trial import on a copy of the project: where each process of the file would go (for the import card)
+  function secPlan(res) {
+    const keep = doc, ci = cpIndex;
+    try {
+      doc = JSON.parse(JSON.stringify(doc));
+      return secFill(res);
+    } catch (e) {
+      return null;
+    } finally {
+      doc = keep;
+      cpIndex = ci;
+    }
   }
 
   // ---- Uploaded Excel files: kept in this browser (IndexedDB) so a refresh does not lose them, with an
@@ -1729,8 +1831,8 @@
     if (!pendingReady) return;
     try {
       if (secImp && secImp.id) {
-        const { sec, id, name, si, row, map, mode, target, start } = secImp;
-        localStorage.setItem(PENDING, JSON.stringify({ kind: "sec", sec, id, name, si, row, map, mode, target, start }));
+        const { sec, id, name, si, row, map, mode, target, start, order } = secImp;
+        localStorage.setItem(PENDING, JSON.stringify({ kind: "sec", sec, id, name, si, row, map, mode, target, start, order }));
       } else if (imported && imported.id) {
         localStorage.setItem(PENDING, JSON.stringify({ kind: "xls", id: imported.id, name: imported.name }));
       } else localStorage.removeItem(PENDING);
@@ -2432,10 +2534,14 @@
         const cpr = sec === "pfmea" && secMapped().includes("fn") ? importFnToCp([...r.fmea], true) : null;
         doc = fix(doc);
         msg = `Filled ${r.cells} cell${r.cells === 1 ? "" : "s"} of the ${what} from “${name}”` +
-          ([r.used ? `${r.used} empty ${sec === "pfd" ? "step" : "process"}${r.used === 1 ? "" : "es"} filled` : "",
-            r.added ? `${r.added} new ${sec === "pfd" ? "step" : "process"}${r.added === 1 ? "" : "es"} added at the end` : ""].filter(Boolean).join(", ").replace(/^(.+)$/, " ($1)")) + "." +
+          ([r.used ? `${r.used} empty ${(n => sec === "pfd" ? (n === 1 ? "step" : "steps") : (n === 1 ? "process" : "processes"))(r.used)} filled` : "",
+            r.added ? `${r.added} new ${(n => sec === "pfd" ? (n === 1 ? "step" : "steps") : (n === 1 ? "process" : "processes"))(r.added)} added` : "",
+            r.moved ? `${r.moved} moved to the order typed` : "",
+            r.gaps ? `${r.gaps} empty ${(n => sec === "pfd" ? (n === 1 ? "step" : "steps") : (n === 1 ? "process" : "processes"))(r.gaps)} left for the numbers before` : ""].filter(Boolean).join(", ").replace(/^(.+)$/, " ($1)")) + "." +
           (cpr ? cpNote(cpr) : "");
       }
+      cpIndex = Math.max(0, Math.min(cpIndex, doc.controlPlans.length - 1));
+      while (cpIndex > 0 && cpCont(cpIndex)) cpIndex--;
       cpSel.clear();
       secImp = null;
       save();
@@ -2713,8 +2819,14 @@
       const c = +ds.impmap;
       Object.keys(secImp.map).forEach((k) => { if (el.value && secImp.map[k] === el.value) delete secImp.map[k]; });   // one column per field
       if (el.value) secImp.map[c] = el.value; else delete secImp.map[c];
+      if (SEC_ID[secImp.sec].includes(el.value) || !el.value) secImp.order = {};   // the processes read may change
     } else if (ds.impmode != null) { if (el.checked) secImp.mode = el.value; }
     else if (ds.imptarget != null) secImp.target = +el.value;
+    else if (ds.imporder != null) {
+      secImp.order = secImp.order || {};
+      const v = Math.floor(+el.value);
+      if (v >= 1) secImp.order[ds.imporder] = v; else delete secImp.order[ds.imporder];
+    }
     else if (ds.impstart != null) secImp.start = Math.max(0, secImp.sec === "pfd" ? +el.value : (Math.floor(+el.value) || 1) - 1);
     else return;
     render();
