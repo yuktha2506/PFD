@@ -13,9 +13,6 @@
     { id: 'drawing-list', name: 'Master List of Drawing', key: 'mop-drawing-list-v1', template: window.DRAWING_TEMPLATE, zoom: 100, fill: true },
     { id: 'iqa-checklist', name: 'IQA Checklist', key: 'mop-iqa-checklist-v1', template: window.IQA_TEMPLATE, zoom: 100, fill: true },
     // A group is a main tab; its entries are the sub tabs below it.
-    { id: 'npd-fixture-calibration', group: 'NPD', name: 'Fixture Calibration Plan vs Actual', key: 'mop-npd-fixture-calibration-v1', template: window.NPD_TEMPLATES['fixture-calibration'], zoom: 130, fill: true },
-    { id: 'npd-new-tools', group: 'NPD', name: 'New Tools, Jigs, Fixtures Developed On-time', key: 'mop-npd-new-tools-v1', template: window.NPD_TEMPLATES['new-tools'], zoom: 130, fill: true },
-    { id: 'npd-npd-plan', group: 'NPD', name: 'NPD Plan vs Actual', key: 'mop-npd-npd-plan-v1', template: window.NPD_TEMPLATES['npd-plan'], zoom: 130, fill: true },
     { id: 'hr-cost-of-training', group: 'HR', name: 'Cost of Training', key: 'mop-hr-cost-of-training-v1', template: window.HR_TRAINING_TEMPLATE, zoom: 130, fill: true },
     { id: 'hr-absenteeism', group: 'HR', name: 'Absenteeism', key: 'mop-hr-absenteeism-v2', before: 'mop-hr-absenteeism-v1', template: window.HR_TEMPLATES['absenteeism'], zoom: 130, fill: true },
     { id: 'hr-continual-improvement', group: 'HR', name: 'Continual Improvement', key: 'mop-hr-continual-improvement-v2', before: 'mop-hr-continual-improvement-v1', template: window.HR_TEMPLATES['continual-improvement'], zoom: 130, fill: true },
@@ -33,7 +30,10 @@
     { id: 'quality-inhouse-rejection', group: 'Quality', name: 'In-house Rejection', key: 'mop-quality-inhouse-rejection-v1', template: window.QUALITY_TEMPLATES['inhouse-rejection'], zoom: 130, fill: true },
     { id: 'quality-nc', group: 'Quality', name: "No. of NC's", key: 'mop-quality-nc-v1', template: window.QUALITY_TEMPLATES['nc'], zoom: 130, fill: true },
     { id: 'quality-rework', group: 'Quality', name: 'Rework', key: 'mop-quality-rework-v1', template: window.QUALITY_TEMPLATES['rework'], zoom: 130, fill: true },
-    { id: 'quality-warranty-claim', group: 'Quality', name: 'Warranty Claim', key: 'mop-quality-warranty-claim-v1', template: window.QUALITY_TEMPLATES['warranty-claim'], zoom: 130, fill: true }
+    { id: 'quality-warranty-claim', group: 'Quality', name: 'Warranty Claim', key: 'mop-quality-warranty-claim-v1', template: window.QUALITY_TEMPLATES['warranty-claim'], zoom: 130, fill: true },
+    { id: 'npd-fixture-calibration', group: 'NPD', name: 'Fixture Calibration Plan vs Actual', key: 'mop-npd-fixture-calibration-v1', template: window.NPD_TEMPLATES['fixture-calibration'], zoom: 130, fill: true },
+    { id: 'npd-new-tools', group: 'NPD', name: 'New Tools, Jigs, Fixtures Developed On-time', key: 'mop-npd-new-tools-v1', template: window.NPD_TEMPLATES['new-tools'], zoom: 130, fill: true },
+    { id: 'npd-npd-plan', group: 'NPD', name: 'NPD Plan vs Actual', key: 'mop-npd-npd-plan-v1', template: window.NPD_TEMPLATES['npd-plan'], zoom: 130, fill: true }
   ];
   let mod = MODULES[0];
   // The boxes for the page footer: input, part of the sheet, field.
