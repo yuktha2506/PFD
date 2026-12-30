@@ -13,6 +13,9 @@
     { id: 'drawing-list', name: 'Master List of Drawing', key: 'mop-drawing-list-v1', template: window.DRAWING_TEMPLATE, zoom: 100, fill: true },
     { id: 'iqa-checklist', name: 'IQA Checklist', key: 'mop-iqa-checklist-v1', template: window.IQA_TEMPLATE, zoom: 100, fill: true },
     // A group is a main tab; its entries are the sub tabs below it.
+    { id: 'npd-fixture-calibration', group: 'NPD', name: 'Fixture Calibration Plan vs Actual', key: 'mop-npd-fixture-calibration-v1', template: window.NPD_TEMPLATES['fixture-calibration'], zoom: 130, fill: true },
+    { id: 'npd-new-tools', group: 'NPD', name: 'New Tools, Jigs, Fixtures Developed On-time', key: 'mop-npd-new-tools-v1', template: window.NPD_TEMPLATES['new-tools'], zoom: 130, fill: true },
+    { id: 'npd-npd-plan', group: 'NPD', name: 'NPD Plan vs Actual', key: 'mop-npd-npd-plan-v1', template: window.NPD_TEMPLATES['npd-plan'], zoom: 130, fill: true },
     { id: 'hr-cost-of-training', group: 'HR', name: 'Cost of Training', key: 'mop-hr-cost-of-training-v1', template: window.HR_TRAINING_TEMPLATE, zoom: 130, fill: true },
     { id: 'hr-absenteeism', group: 'HR', name: 'Absenteeism', key: 'mop-hr-absenteeism-v2', before: 'mop-hr-absenteeism-v1', template: window.HR_TEMPLATES['absenteeism'], zoom: 130, fill: true },
     { id: 'hr-continual-improvement', group: 'HR', name: 'Continual Improvement', key: 'mop-hr-continual-improvement-v2', before: 'mop-hr-continual-improvement-v1', template: window.HR_TEMPLATES['continual-improvement'], zoom: 130, fill: true },
@@ -55,12 +58,23 @@
       $('saved').textContent = 'Could not save in this browser. Download the Excel to keep your work.';
     }
   }
+  // Spelling mistakes in the names and labels of the Quality files, corrected in work saved earlier. Names typed by the user are left alone.
+  function correctNames(b) {
+    const f = { 'CUSTOEMR END PPM': 'CUSTOMER END PPM', 'COST OF POOR QUALITY TERND': 'COST OF POOR QUALITY TREND', "NO. OF NC'S TERND": "NO. OF NC'S TREND", 'WARRANTY CLAIM TERND': 'WARRANTY CLAIM TREND' }, base = (b.file || '').replace(/\.xlsx$/i, '');
+    if (f[base]) b.file = b.file.replace(base, f[base]);
+    const bad = 'In Proess Rejection PPM', good = 'In Process Rejection PPM';
+    b.sheets.forEach(s => { s.rows.forEach(r => r.cells.forEach(x => { if (x && x.v === bad) x.v = good; })); if (s.chart) s.chart.series.forEach(k => { if (k.name === bad) k.name = good; }); });
+    const was = 'CUTOMER END PPM (2)', now = 'CUSTOMER END PPM (2)', sh = b.sheets.find(s => s.name === was);
+    if (!sh || b.sheets.some(s => s.name === now)) return;
+    sh.name = now; b.sheets.forEach(s => { if (s.chart && s.chart.src === was) { s.chart.src = now; if (s.chart.xml) s.chart.xml = s.chart.xml.split(was).join(now); } });
+  }
   function load() {
     let d = null;
     try { d = JSON.parse(localStorage.getItem(mod.key)); } catch (e) { /* unreadable: start from the template */ }
     const fresh = !d || !d.book || !d.book.sheets || !d.book.sheets.length;
     if (fresh) d = M.clone(mod.template);
     if (!fresh && mod.id === 'performance' && !d.userBreaks) M.dropExampleBreaks(d.book);
+    if (!fresh && mod.group === 'Quality') correctNames(d.book);
     book = M.lockFormat(M.fixActionPlan(d.book)); media = d.media; zoom = d.zoom || mod.zoom; view = d.view || 'fit';
     tab = d.tab || 0; oldSheet = false;
     // The updated register no longer has the "(2)" sheet. Saved work loses it once; if something was entered in it, the user is asked.
