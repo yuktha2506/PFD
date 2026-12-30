@@ -16,6 +16,8 @@
   M.isClosing = (x, c) => { const m = x && x.f != null && /\b(?:SUM|AVERAGE)\(\$?([A-Z]+)\$?\d+:\$?\1\$?\d+\)/.exec(x.f); return !!m && M.colIndex(m[1]) === c; };
   M.averageRow = sh => sh.rows.findIndex((row, r) => { const x = r >= sh.titleRows && row.cells.find(k => k && k.v != null); return !!x && typeof x.v === 'string' && /^\s*(AVERAGE|TOTAL)\s*$/i.test(x.v) || r >= sh.titleRows && row.cells.some(M.isClosing); });
   M.isChartData = (book, sh) => book.sheets.some(s => s.chart && s.chart.src === sh.name);
+  // A series is named by the cell in front of its figures, so a changed customer name shows in the chart too.
+  const nameOf = (sh, ch, s) => { if (!sh || !ch.across || ch.series.length < 3) return s.name; const x = M.cell(sh, s.c, ch.across.from - 1); return x && x.v != null ? String(x.v) : ''; };
   M.chartData = function (book, ch) {
     const sh = book.sheets.find(s => s.name === ch.src); if (!sh) return null;
     if (ch.across) {
@@ -54,7 +56,11 @@
   // Runs before the fixed texts are locked.
   M.prepareTrend = function (book) {
     book.sheets.forEach(sh => {
-      const ch = sh.chart; if (!ch || ch.ready) return; ch.ready = 1;
+      const ch = sh.chart; if (!ch) return;
+      // The red arrow stands in front of the word UNSATISFACTORY. Calibration Plan vs Actual and House Keeping Levels had it behind the word; saved work is put right too.
+      const word = find(sh, /---\s*UNSATISFACTORY/i), red = word && ch.shapes.find(s => s.kind === 'down' && s.at.c > word[1]);
+      if (red) { const w = 28; Object.assign(red.at, { c: word[1], co: 8, c2: word[1], co2: 8 + w }); }
+      if (ch.ready) return; ch.ready = 1;
       if (!sh.titleRows) sh.titleRows = 1;
       const top = find(sh, /^\s*PERFORMANCE RESULT/i), me = find(sh, ME);
       if (!ch.resultAt && top) ch.resultAt = { r: top[0], ro: 8, c: sh.cols.length - 2, co: 60, r2: top[0] + 2, ro2: 15, c2: sh.cols.length - 1, co2: 26 };
@@ -125,7 +131,9 @@
   // The original chart with today's figures. Its axis limits stay as long as the figures fit inside them.
   function originalXml(book, ch) {
     const sh = book.sheets.find(s => s.name === ch.src), d = M.chartData(book, ch), calc = M.calculator(sh), name = `'${ch.src.replace(/'/g, "''")}'`;
-    let x = ch.xml.replace(/<c:(num|str)Ref><c:f>([^<]*)<\/c:f><\/c:\1Ref>/g, (all, kind, f) => {
+    // A name written into the chart itself is linked to its cell, like the other names.
+    const linked = !ch.across || ch.series.length < 3 ? ch.xml : ch.xml.replace(/<c:ser>.*?<\/c:ser>/gs, s => { const row = first(/<c:val>.*?<c:f>[^<]*!\$?[A-Z]+\$?(\d+):/s, s); return row ? s.replace(/<c:tx><c:v>[^<]*<\/c:v><\/c:tx>/, `<c:tx><c:strRef><c:f>${esc(name)}!$${M.colName(ch.across.from - 1)}$${row}</c:f></c:strRef></c:tx>`) : s; });
+    let x = linked.replace(/<c:(num|str)Ref><c:f>([^<]*)<\/c:f><\/c:\1Ref>/g, (all, kind, f) => {
       const m = /!\$?([A-Z]+)\$?(\d+)(?::\$?([A-Z]+)\$?(\d+))?$/.exec(plainXml(f)); if (!m) return all;
       let r = m[2] - 1, c = M.colIndex(m[1]), r2 = r, c2 = c; if (m[3]) { if (ch.across) c2 = M.colIndex(m[3]); else { r = d.from; r2 = d.to; } }
       const list = []; for (let i = r; i <= r2; i++) for (let j = c; j <= c2; j++) { const v = calc(i, j), k = M.cell(sh, i, j); list.push([v == null || v.error || v === '' ? null : v, (k && book.styles[k.s] && book.styles[k.s].numFmt) || 'General']); }
@@ -180,6 +188,7 @@
   /* ---------- on the screen ---------- */
   function scaleOf(max) { if (!(max > 0)) return [1, 1]; const raw = max / 6, p = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 5, 10].map(k => k * p).find(k => k >= raw); let top = Math.ceil(max / step) * step; if (top - max < step * .3) top += step; return [top, step]; }
   M.chartSvg = function (book, ch, W, H) {
+    const data = book.sheets.find(s => s.name === ch.src); ch = { ...ch, series: ch.series.map(s => ({ ...s, name: nameOf(data, ch, s) })) }; // today's names
     const d = M.chartData(book, ch), n = d ? d.cats.length : 0, T = (x, y, s, size, o = '') => `<text x="${x}" y="${y}" font-size="${size}" ${o}>${esc(s)}</text>`;
     let o = `<rect x="1" y="1" width="${W - 2}" height="${H - 2}" fill="#fff" stroke="#000" stroke-width="2"/>`;
     const note = s => o + T(W / 2, H / 2, s, 16, 'text-anchor="middle" fill="#555"');
