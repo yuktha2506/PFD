@@ -302,7 +302,7 @@
         const a = r.cells[0], head = i === sh.titleRows - 1 || i === upper || a && typeof a.v === 'string' && /^sl?\.?\s*no\.?$/i.test(a.v.trim());
         r.cells.forEach(x => {
           if (!x || x.v == null) return;
-          const label = typeof x.v === 'string' && /^\s*((?:PREPARED|APPROVED)\s+BY\s*:|Updated on:|CALIBRATION SCHEDULE FOR\s*:|Customer\s*:|Format No\.?\s*:|Rev No\.?\s*:|Rev Date\s*:)/i.exec(x.v);
+          const label = typeof x.v === 'string' && /^\s*((?:PREPARED|APPROVED)\s+BY\s*:|Updated on:|ABSENTEEISM TRACK FOR THE YEAR\s*-|HOUSE KEEPING LEVELS FOR THE YEAR\s*-|CALIBRATION SCHEDULE FOR\s*:|Customer\s*:|Format No\.?\s*:|Rev No\.?\s*:|Rev Date\s*:)/i.exec(x.v);
           if (earlier) {
             if (!label || x.k === 2) return;
             if (x.k === 1) x.v = label[1]; // a fixed name from the example; users enter their own
@@ -310,7 +310,7 @@
           }
           const entry = i < sh.titleRows - 1 && typeof x.v === 'string' && M.isChecklist(sh) && AUDIT.exec(x.v);
           if (entry) { x.k = 2; x.p = entry[1]; } else if (label) { x.k = 2; x.p = label[1]; } else if (head || signed) x.k = 1; else if (sh.chart && typeof x.v === 'string') M.lockTrend(sh, x);
-          else if (x === a && /^\s*AVERAGE\s*$/i.test(x.v) && M.isChartData && M.isChartData(book, sh)) x.k = 1;
+          else if (x === a && /^\s*(AVERAGE|TOTAL)\s*$/i.test(x.v) && M.isChartData && M.isChartData(book, sh)) x.k = 1;
         });
       });
     });
