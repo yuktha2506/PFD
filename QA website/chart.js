@@ -1,6 +1,7 @@
 /* Trend pages: a chart fed by another sheet of the same workbook, the satisfactory / unsatisfactory arrows and the photo box.
    ExcelJS neither reads nor writes charts, so they are handled here directly in the file's XML.
-   sheet.chart = { src: name of the data sheet, cat: month column, title, series: [{ name, c, kind: 'bar'|'line', color, thin }], avg: the AVERAGE row is plotted too, at, shapes: [{ kind, at }], result: 'up'|'down'|'', resultAt }
+   sheet.chart = { src: name of the data sheet, cat: month column, title, series: [{ name, c, kind: 'bar'|'line', color, thin }], avg: the AVERAGE row is plotted too, axis: [max, step], xml: the original chart, at, shapes: [{ kind, at }], result: 'up'|'down'|'', resultAt }
+   across: { from, to } when the months run from left to right; then cat and every series c are rows and from/to are columns.
    A place "at" is { r, ro, c, co, r2, ro2, c2, co2 }: first and last row/column with pixel offsets. */
 (function (root) {
   'use strict';
@@ -11,11 +12,17 @@
   const find = (sh, re) => { for (let r = 0; r < sh.rows.length; r++) for (let c = 0; c < sh.cols.length; c++) { const x = M.cell(sh, r, c); if (x && typeof x.v === 'string' && re.test(x.v)) return [r, c]; } return null; };
 
   /* ---------- the data ---------- */
-  // The closing line under the months: AVERAGE or TOTAL.
-  M.averageRow = sh => sh.rows.findIndex((row, r) => { const x = r >= sh.titleRows && row.cells.find(k => k && k.v != null); return !!x && typeof x.v === 'string' && /^\s*(AVERAGE|TOTAL)\s*$/i.test(x.v); });
+  // The closing line under the months: AVERAGE, TOTAL, or a sum or average of its own column without a name.
+  M.isClosing = (x, c) => { const m = x && x.f != null && /\b(?:SUM|AVERAGE)\(\$?([A-Z]+)\$?\d+:\$?\1\$?\d+\)/.exec(x.f); return !!m && M.colIndex(m[1]) === c; };
+  M.averageRow = sh => sh.rows.findIndex((row, r) => { const x = r >= sh.titleRows && row.cells.find(k => k && k.v != null); return !!x && typeof x.v === 'string' && /^\s*(AVERAGE|TOTAL)\s*$/i.test(x.v) || r >= sh.titleRows && row.cells.some(M.isClosing); });
   M.isChartData = (book, sh) => book.sheets.some(s => s.chart && s.chart.src === sh.name);
   M.chartData = function (book, ch) {
     const sh = book.sheets.find(s => s.name === ch.src); if (!sh) return null;
+    if (ch.across) {
+      const calc = M.calculator(sh), cols = []; for (let c = ch.across.from; c <= ch.across.to; c++) cols.push(c);
+      const x = M.cell(sh, ch.cat, cols[0]), fmt = (x && book.styles[x.s] && book.styles[x.s].numFmt) || 'General', val = (r, c) => { const v = calc(r, c); return v == null || v.error || v === '' ? null : v; };
+      return { from: cols[0], to: cols.at(-1), fmt, cats: cols.map(c => val(ch.cat, c)), labels: cols.map(c => M.format(val(ch.cat, c), fmt)), values: ch.series.map(s => cols.map(c => { const v = val(s.c, c); return typeof v === 'number' ? v : null; })) };
+    }
     const end = M.averageRow(sh), from = sh.titleRows, calc = M.calculator(sh), rows = [];
     let to = (end < 0 ? sh.rows.length : end) - 1; const dated = r => { const k = M.cell(sh, r, ch.cat); return k && (k.f != null || k.v != null && k.v !== ''); };
     for (let r = to; r >= from; r--) if (dated(r)) { to = r; break; } // notes below the last month are not part of the chart
@@ -41,13 +48,15 @@
   };
 
   /* ---------- the page ---------- */
-  M.photoBox = sh => { const at = sh.chart && find(sh, /^\s*I AM RESPONSIBLE/i); if (!at || !at[0]) return null; const m = M.mergeAt(sh, at[0] - 1, at[1]); return m ? [m[0], m[1]] : [at[0] - 1, at[1]]; };
+  const ME = /^\s*I AM RESPONSIBI?LE/i;
+  M.photoBox = sh => { const at = sh.chart && find(sh, ME); if (!at || !at[0]) return null; const own = M.mergeAt(sh, ...at); if (own && own[2] - own[0] > 2) return [own[0], own[1]]; // the words stand at the bottom of the box itself
+    const m = M.mergeAt(sh, at[0] - 1, at[1]); return m ? [m[0], m[1]] : [at[0] - 1, at[1]]; };
   // Runs before the fixed texts are locked.
   M.prepareTrend = function (book) {
     book.sheets.forEach(sh => {
       const ch = sh.chart; if (!ch || ch.ready) return; ch.ready = 1;
       if (!sh.titleRows) sh.titleRows = 1;
-      const top = find(sh, /^\s*PERFORMANCE RESULT/i), me = find(sh, /^\s*I AM RESPONSIBLE/i);
+      const top = find(sh, /^\s*PERFORMANCE RESULT/i), me = find(sh, ME);
       if (!ch.resultAt && top) ch.resultAt = { r: top[0], ro: 8, c: sh.cols.length - 2, co: 60, r2: top[0] + 2, ro2: 15, c2: sh.cols.length - 1, co2: 26 };
       // The empty space above "I AM RESPONSIBLE" becomes one cell for the photo.
       if (me && me[0] > 2 && !M.mergeAt(sh, me[0] - 1, me[1])) M.merge(sh, 1, me[1], me[0] - 1, me[1] + 1);
@@ -55,8 +64,8 @@
     });
     return book;
   };
-  const FIXED = /^\s*(PERSON\b|SECTION\b|PERFORMANCE RESULT|I AM RESPONSIBLE|---)/i, LABEL = /^\s*(TARGET\s*:|DATE\s*:)/i;
-  M.lockTrend = (sh, x) => { const m = LABEL.exec(x.v); if (m) { x.k = 2; x.p = m[1]; } else if (FIXED.test(x.v)) x.k = 1; };
+  const FIXED = /^\s*(PERSON\b|SECTION\b|PERFORMANCE RESULT|I AM RESPONSIBI?LE|---)/i, LABEL = /^\s*(TARGET\s*:|DATE\s*:)/i;
+  M.lockTrend = (sh, x, r, c) => { const ch = sh.chart; if (ch.across && r > ch.at.r2 && ch.series.some(s => s.c === r) && c < ch.across.from) { x.k = 1; return; } const m = LABEL.exec(x.v); if (m) { x.k = 2; x.p = m[1]; } else if (FIXED.test(x.v)) x.k = 1; };
 
   /* ---------- reading ---------- */
   const place = xml => { const p = (tag, k) => +(first(new RegExp(`<xdr:${tag}>.*?<xdr:${k}>(-?\\d+)<`, 's'), xml) || 0), px = n => n / 9525; return { r: p('from', 'row'), ro: px(p('from', 'rowOff')), c: p('from', 'col'), co: px(p('from', 'colOff')), r2: p('to', 'row'), ro2: px(p('to', 'rowOff')), c2: p('to', 'col'), co2: px(p('to', 'colOff')) }; };
@@ -66,6 +75,13 @@
   async function sheetPaths(zip) {
     const text = async p => (p && zip.file(p) ? zip.file(p).async('string') : ''), wb = await text('xl/workbook.xml'), rels = await text('xl/_rels/workbook.xml.rels');
     return [text, [...wb.matchAll(/<sheet\b[^>]*?\br:id="([^"]+)"/g)].map(m => join('xl/workbook.xml', relOf(rels, x => x.includes(`Id="${m[1]}"`)) || ''))];
+  }
+  const axisOf = x => { const v = first(/(<c:valAx>.*?<\/c:valAx>)/s, x), n = t => +(first(new RegExp(`<c:${t} val="([^"]+)"`), v) || 0); return n('max') > 0 && n('majorUnit') > 0 ? { axis: [n('max'), n('majorUnit')] } : {}; };
+  // The chart as it is in the file, without its stored figures and the parts that point to other files.
+  function slim(x) {
+    x = x.replace(/<c:(num|str)Cache>.*?<\/c:\1Cache>/gs, '').replace(/<c:userShapes\b[^>]*\/>|<c:externalData\b.*?<\/c:externalData>|<c:printSettings>.*?<\/c:printSettings>|<c:printSettings\/>/gs, '');
+    for (let was = ''; was !== x;) { was = x; x = x.replace(/<c:extLst>(?:(?!<c:extLst>).)*?<\/c:extLst>/gs, ''); }
+    return x;
   }
   M.readCharts = async function (zip, book) {
     const [text, paths] = await sheetPaths(zip);
@@ -77,20 +93,20 @@
         const id = first(/<c:chart\b[^>]*r:id="([^"]+)"/, a), arrow = first(/prstGeom prst="(up|down)Arrow"/, a);
         if (arrow) shapes.push({ kind: arrow, at: place(a) });
         if (!id || ch) continue;
-        const x = await text(join(dp, relOf(dr, y => y.includes(`Id="${id}"`)) || '')), series = []; let src = null, cat = null;
+        const x = await text(join(dp, relOf(dr, y => y.includes(`Id="${id}"`)) || '')), series = [], across = /<c:val>(?:(?!<\/c:val>).)*<c:f>[^<]*!\$?([A-Z]+)\$?(\d+):\$?(?!\1\$?\d)[A-Z]+\$?\2</s.test(x); let src = null, cat = null;
         for (const [, kind, body] of x.matchAll(/<c:(bar|line)Chart>(.*?)<\/c:\1Chart>/gs)) for (const [s] of body.matchAll(/<c:ser>.*?<\/c:ser>/gs)) {
           const own = first(/<c:spPr>.*?srgbClr val="([0-9A-Fa-f]{6})"/s, s), thin = kind === 'bar' ? own === 'FFFFFF' && /<c:trendline>/.test(s) : /<c:symbol val="none"/.test(s); // invisible bars with a trend line: drawn as that line
-          const ref = tag => /^(?:'((?:[^']|'')+)'|([^'!]+))!\$?([A-Z]+)\$?(\d+):\$?\3\$?(\d+)$/.exec(plainXml(first(new RegExp(`<c:${tag}>.*?<c:f>([^<]+)<`, 's'), s) || '')), v = ref('val'), c = ref('cat'); if (!v || !c) continue;
-          src = src || { name: (v[1] || v[2]).replace(/''/g, "'"), from: +v[4], to: +v[5] }; cat = M.colIndex(c[3]);
-          series.push({ name: plainXml(first(/<c:tx>.*?<c:v>([^<]*)</s, s) || 'Series ' + (series.length + 1)), c: M.colIndex(v[3]), kind: thin ? 'line' : kind, color: thin && kind === 'bar' ? '000000' : own || (kind === 'bar' ? '00B050' : '000080'), ...(thin ? { thin: 1 } : {}) });
+          const ref = tag => (across ? /^(?:'((?:[^']|'')+)'|([^'!]+))!\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?\4$/ : /^(?:'((?:[^']|'')+)'|([^'!]+))!\$?([A-Z]+)\$?(\d+):\$?\3\$?(\d+)$/).exec(plainXml(first(new RegExp(`<c:${tag}>.*?<c:f>([^<]+)<`, 's'), s) || '')), v = ref('val'), c = ref('cat'); if (!v || !c) continue;
+          src = src || { name: (v[1] || v[2]).replace(/''/g, "'"), from: +v[4], to: across ? v[5] : +v[5], first: v[3] }; cat = across ? c[4] - 1 : M.colIndex(c[3]);
+          series.push({ name: plainXml(first(/<c:tx>.*?<c:v>([^<]*)</s, s) || 'Series ' + (series.length + 1)), c: across ? v[4] - 1 : M.colIndex(v[3]), kind: thin ? 'line' : kind, color: thin && kind === 'bar' ? '000000' : own || (kind === 'bar' ? '00B050' : '000080'), ...(thin ? { thin: 1 } : {}) });
         }
         const data = src && book.sheets.find(s => s.name === src.name); if (!data) continue;
-        if (!data.titleRows) data.titleRows = src.from - 1;
-        const seen = /<c:plotVisOnly val="0"/.test(x) ? series : series.filter(s => !data.cols[s.c] || !data.cols[s.c].hidden), box = place(a), last = sh.cols.length - 1, sign = sh.rows.findIndex(r => r.cells.some(M.isSignature));
+        if (!data.titleRows && !across) data.titleRows = src.from - 1;
+        const seen = /<c:plotVisOnly val="0"/.test(x) || across ? series : series.filter(s => !data.cols[s.c] || !data.cols[s.c].hidden), box = place(a), last = sh.cols.length - 1, sign = sh.rows.findIndex(r => r.cells.some(M.isSignature));
         // A chart drawn slightly over the edge of the page or over the signatures is kept inside its space.
         if (box.c2 > last) { box.c2 = last; box.co2 = M.colPx(sh.cols[last].w) - 2; }
         if (sign > box.r && box.r2 >= sign) { box.r2 = sign - 1; box.ro2 = sh.rows[sign - 1].h * 96 / 72 - 2; }
-        ch = { src: src.name, cat, ...(M.averageRow(data) === src.to - 1 ? { avg: 1 } : {}), title: plainXml([...(first(/<c:valAx>.*?<c:title>(.*?)<\/c:title>/s, x) || '').matchAll(/<a:t>([^<]*)</g)].map(m => m[1]).join('')).trim(), series: seen, at: box };
+        ch = { src: src.name, cat, ...(across ? { across: { from: M.colIndex(src.first), to: M.colIndex(src.to) } } : M.averageRow(data) === src.to - 1 ? { avg: 1 } : {}), ...axisOf(x), ...(/<c:showKeys val="0"/.test(x) ? { plain: 1 } : {}), xml: slim(x), title: plainXml([...(first(/<c:valAx>.*?<c:title>(.*?)<\/c:title>/s, x) || '').matchAll(/<a:t>([^<]*)</g)].map(m => m[1]).join('')).trim(), series: seen, at: box };
       }
       if (!ch) continue;
       const m = M.mergeAt(sh, ...result) || [result[0], 0, result[0], 0], own = shapes.find(s => s.at.r >= m[0] && s.at.r <= m[2]);
@@ -104,7 +120,25 @@
   const font = (tag, size, bold) => `<c:${tag}><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${size}" b="${bold}"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="Arial"/><a:cs typeface="Arial"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:${tag}>`;
   // Room left of the plot for the longest name in the table of figures, as a share of the chart's width.
   const nameRoom = ch => Math.max(...ch.series.map(s => s.name.length)) * 7.8 + 52;
+  // The original chart with today's figures. Its axis limits stay as long as the figures fit inside them.
+  function originalXml(book, ch) {
+    const sh = book.sheets.find(s => s.name === ch.src), d = M.chartData(book, ch), calc = M.calculator(sh), name = `'${ch.src.replace(/'/g, "''")}'`;
+    let x = ch.xml.replace(/<c:(num|str)Ref><c:f>([^<]*)<\/c:f><\/c:\1Ref>/g, (all, kind, f) => {
+      const m = /!\$?([A-Z]+)\$?(\d+)(?::\$?([A-Z]+)\$?(\d+))?$/.exec(plainXml(f)); if (!m) return all;
+      let r = m[2] - 1, c = M.colIndex(m[1]), r2 = r, c2 = c; if (m[3]) { if (ch.across) c2 = M.colIndex(m[3]); else { r = d.from; r2 = d.to; } }
+      const list = []; for (let i = r; i <= r2; i++) for (let j = c; j <= c2; j++) { const v = calc(i, j), k = M.cell(sh, i, j); list.push([v == null || v.error || v === '' ? null : v, (k && book.styles[k.s] && book.styles[k.s].numFmt) || 'General']); }
+      const at = (a, b) => `$${M.colName(b)}$${a + 1}`, text = kind === 'str' || list.some(([v]) => typeof v === 'string'), t = text ? 'str' : 'num';
+      return `<c:${t}Ref><c:f>${esc(name)}!${at(r, c)}${m[3] ? ':' + at(r2, c2) : ''}</c:f><c:${t}Cache>${text ? '' : `<c:formatCode>${esc(list[0][1])}</c:formatCode>`}<c:ptCount val="${list.length}"/>${list.map(([v, fmt], i) => v == null ? '' : `<c:pt idx="${i}"><c:v>${esc(text ? M.format(v, fmt) : v)}</c:v></c:pt>`).join('')}</c:${t}Cache></c:${t}Ref>`;
+    });
+    const all = d.values.flat().filter(v => v != null), top = Math.max(0, ...all), low = Math.min(...all, Infinity);
+    return x.replace(/<c:valAx>.*?<\/c:valAx>/s, v => {
+      const max = +(first(/<c:max val="([^"]+)"/, v) ?? Infinity), min = +(first(/<c:min val="([^"]+)"/, v) ?? -Infinity);
+      if (top > max) v = v.replace(/<c:max val="[^"]*"\/>|<c:majorUnit val="[^"]*"\/>|<c:minorUnit val="[^"]*"\/>/g, '');
+      return low < min ? v.replace(/<c:min val="[^"]*"\/>/, '') : v;
+    });
+  }
   function chartXml(book, ch) {
+    if (ch.xml) return originalXml(book, ch);
     const fx = Math.min(.4, Math.max(.198, nameRoom(ch) / 985)), names = d => `<c:strRef><c:f>${esc(sheet)}!$${M.colName(ch.cat)}$${d.from + 1}:$${M.colName(ch.cat)}$${d.to + 1}</c:f><c:strCache><c:ptCount val="${d.labels.length}"/>${d.labels.map((t, i) => t === '' ? '' : `<c:pt idx="${i}"><c:v>${esc(t)}</c:v></c:pt>`).join('')}</c:strCache></c:strRef>`;
     const d = M.chartData(book, ch), sheet = `'${ch.src.replace(/'/g, "''")}'`;
     const ref = (c, list, fmt) => `<c:numRef><c:f>${esc(sheet)}!$${M.colName(c)}$${d.from + 1}:$${M.colName(c)}$${d.to + 1}</c:f><c:numCache><c:formatCode>${esc(fmt)}</c:formatCode><c:ptCount val="${list.length}"/>${list.map((v, i) => typeof v === 'number' ? `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>` : '').join('')}</c:numCache></c:numRef>`;
@@ -148,8 +182,8 @@
     let o = `<rect x="1" y="1" width="${W - 2}" height="${H - 2}" fill="#fff" stroke="#000" stroke-width="2"/>`;
     const note = s => o + T(W / 2, H / 2, s, 16, 'text-anchor="middle" fill="#555"');
     if (!d) return note(`The sheet "${ch.src}" with the figures is missing.`);
-    if (!d.values.some(l => l.some(v => v != null))) return note(`The chart appears here after you enter the figures in the sheet "${ch.src}".`);
-    const x0 = Math.max(150, W * .198, nameRoom(ch)), w = W * .968 - x0, y0 = H * .1, h = H * .62, y1 = y0 + h, step = w / n, rh = 19, [top, unit] = scaleOf(Math.max(0, ...d.values.flat().filter(v => v != null)));
+    if (!d.values.some(l => l.some(v => v != null))) return note(ch.across ? 'The chart appears here after you enter the figures below the page.' : `The chart appears here after you enter the figures in the sheet "${ch.src}".`);
+    const x0 = Math.max(150, W * .198, nameRoom(ch)), w = W * .968 - x0, y0 = H * .1, h = H * .62, y1 = y0 + h, step = w / n, rh = 19, high = Math.max(0, ...d.values.flat().filter(v => v != null)), [top, unit] = ch.axis && high <= ch.axis[0] ? ch.axis : scaleOf(high);
     const size = Math.max(6, Math.min(12, step / 4.6)), Y = v => y1 - Math.max(0, v) / top * h, X = i => x0 + step * (i + .5), num = v => String(+v.toPrecision(10));
     for (let k = 0; k * unit <= top + unit / 1e6; k++) { const v = k * unit; o += `<path d="M${x0 - 5} ${Y(v)}h10" stroke="#000" stroke-width="2"/>` + T(x0 - 9, Y(v) + 4.5, num(v), 13, 'text-anchor="end" font-weight="700"'); }
     if (ch.title) o += `<text transform="translate(${x0 * .45} ${y0 + h / 2}) rotate(-90)" text-anchor="middle" font-size="11" font-weight="700">${esc(ch.title)}</text>`;
@@ -161,7 +195,7 @@
     const left = Math.max(8, x0 - Math.max(150, nameRoom(ch) - 10)), yb = y1 + rh * (ch.series.length + 1);
     o += `<path d="M${x0} ${y1 + rh}H${left}V${yb}H${x0 + w}V${y1}M${left} ${y1 + rh}H${x0 + w}${ch.series.map((s, i) => `M${left} ${y1 + rh * (i + 2)}H${x0 + w}`).join('')}${Array.from({ length: n }, (_, i) => `M${x0 + step * i} ${y1}V${yb}`).join('')}" fill="none" stroke="#000" stroke-width="1.4"/>`;
     d.labels.forEach((t, i) => { o += T(X(i), y1 + 14, t, size, 'text-anchor="middle" font-weight="700"'); });
-    ch.series.forEach((s, i) => { const y = y1 + rh * (i + 1); o += (s.kind === 'bar' ? `<rect x="${left + 4}" y="${y + 6}" width="28" height="8" fill="#${s.color}"/>` : `<path d="M${left + 4} ${y + 10}h28" stroke="#${s.color}" stroke-width="${s.thin ? 1.2 : 2.5}"/>${s.thin ? '' : `<path d="M${left + 18} ${y + 5}l5 5-5 5-5-5z" fill="#${s.color}"/>`}`) + T(left + 36, y + 14, s.name, 12, 'font-weight="700"'); d.values[i].forEach((v, k) => { if (v != null) o += T(X(k), y + 14, num(v), size, 'text-anchor="middle" font-weight="700"'); }); });
+    ch.series.forEach((s, i) => { const y = y1 + rh * (i + 1); o += (ch.plain ? '' : s.kind === 'bar' ? `<rect x="${left + 4}" y="${y + 6}" width="28" height="8" fill="#${s.color}"/>` : `<path d="M${left + 4} ${y + 10}h28" stroke="#${s.color}" stroke-width="${s.thin ? 1.2 : 2.5}"/>${s.thin ? '' : `<path d="M${left + 18} ${y + 5}l5 5-5 5-5-5z" fill="#${s.color}"/>`}`) + T(left + 36, y + 14, s.name, 12, 'font-weight="700"'); d.values[i].forEach((v, k) => { if (v != null) o += T(X(k), y + 14, num(v), size, 'text-anchor="middle" font-weight="700"'); }); });
     return o;
   };
   M.arrowSvg = (kind, W, H) => { const k = Math.min(H / 2, W / 2), a = W / 4, p = [[W / 2, 1], [W - 1, k], [W - a, k], [W - a, H - 1], [a, H - 1], [a, k], [1, k]].map(([x, y]) => `${x},${kind === 'up' ? y : H - y}`).join(' '); return `<polygon points="${p}" fill="#${COLOR[kind]}" stroke="#000"/>`; };
