@@ -53,7 +53,7 @@
   M.readExcel = async function (buffer, file) {
     const wb = new root.ExcelJS.Workbook();
     await wb.xlsx.load(buffer);
-    const breaks = await readBreaks(await root.JSZip.loadAsync(buffer));
+    const source = await root.JSZip.loadAsync(buffer), breaks = await readBreaks(source);
     const theme = themeColors(wb._themes && String(wb._themes.theme1));
     const book = { file, styles: [{}], sheets: [] }, media = {}, seen = new Map([['{}', 0]]);
     const styleOf = st => { const f = fixColors(M.clone(st || {}), theme), k = JSON.stringify(f); if (!seen.has(k)) seen.set(k, book.styles.push(f) - 1); return seen.get(k); };
@@ -80,7 +80,8 @@
       };
       // Page footer. The register forms print "Format No.: / Rev No.:" there; those two become fill-in boxes.
       const hf = ws.headerFooter || {}, form = /^&R(?:&\d+)?\s*Format No\.?\s*[:;][ \t]*([^\n]*?)[ \t]*\r?\n\s*Rev No\.?\s*:\s*(.*?)\s*$/s.exec(hf.oddFooter || '');
-      if (form) sh.foot = { format: form[1].replace(/&&/g, '&'), rev: form[2].replace(/&&/g, '&') }; else if (hf.oddFooter) {
+      const left = /^&L(?:(.*?)\s*;\s*)?Rev:\s*(.*?)\s*&R&P of &N$/s.exec(hf.oddFooter || ''); // "F/MR/34; Rev:00" on the left, page number on the right
+      if (left) sh.foot = { format: (left[1] || '').trim().replace(/&&/g, '&'), rev: left[2].replace(/&&/g, '&'), left: true }; else if (form) sh.foot = { format: form[1].replace(/&&/g, '&'), rev: form[2].replace(/&&/g, '&') }; else if (hf.oddFooter) {
         const by = /^&L\s*Prepared by\s*:\s*((?:&&|[^&])*)&R\s*Approved by\s*:\s*((?:&&|[^&])*)$/i.exec(hf.oddFooter);
         if (by) sh.sign = { prepared: by[1].trim().replace(/&&/g, '&'), approved: by[2].trim().replace(/&&/g, '&') }; else sh.footer = hf.oddFooter;
       }
@@ -114,6 +115,7 @@
       });
       book.sheets.push(sh);
     });
+    if (M.readCharts) await M.readCharts(source, book);
     return { book, media };
   };
 
@@ -125,10 +127,10 @@
       const pg = M.pages(sh), R = sh.rows.length, C = sh.cols.length;
       const ws = wb.addWorksheet(sh.name, {
         state: sh.hidden ? 'hidden' : 'visible',
-        ...(sh.titleRows ? { views: [{ state: 'frozen', xSplit: 0, ySplit: sh.titleRows, topLeftCell: 'A' + (sh.titleRows + 1) }] } : {}),
+        ...(sh.titleRows && sh.rows.slice(0, sh.titleRows).reduce((n, r) => n + r.h, 0) < 170 ? { views: [{ state: 'frozen', xSplit: 0, ySplit: sh.titleRows, topLeftCell: 'A' + (sh.titleRows + 1) }] } : { views: [{ state: 'normal' }] }), // without any view Excel shows the rows at two thirds of their height on a scaled display
         headerFooter: {
           ...(sh.header ? { oddHeader: sh.header } : {}),
-          ...(sh.foot ? { oddFooter: `&RFormat No.: ${sh.foot.format.replace(/&/g, '&&')}\nRev No.: ${sh.foot.rev.replace(/&/g, '&&')}` } : sh.sign ? { oddFooter: `&LPrepared by: ${sh.sign.prepared.replace(/&/g, '&&')}&RApproved by: ${sh.sign.approved.replace(/&/g, '&&')}` } : sh.footer ? { oddFooter: sh.footer } : {})
+          ...(sh.foot && sh.foot.left ? { oddFooter: `&L${[sh.foot.format.replace(/&/g, '&&').replace(/^(?=\d)/, ' '), 'Rev:' + sh.foot.rev.replace(/&/g, '&&')].filter(Boolean).join('; ')}&R&P of &N` } : sh.foot ? { oddFooter: `&RFormat No.: ${sh.foot.format.replace(/&/g, '&&')}\nRev No.: ${sh.foot.rev.replace(/&/g, '&&')}` } : sh.sign ? { oddFooter: `&LPrepared by: ${sh.sign.prepared.replace(/&/g, '&&')}&RApproved by: ${sh.sign.approved.replace(/&/g, '&&')}` } : sh.footer ? { oddFooter: sh.footer } : {})
         },
         pageSetup: {
           paperSize: sh.paper, orientation: sh.landscape ? 'landscape' : 'portrait', scale: pg.scale, fitToPage: false,
@@ -153,6 +155,8 @@
         const a = M.colName(c) + rows[0], look = ([, bg, fg]) => ({ font: { color: { argb: fg } }, fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: bg } } });
         ws.addConditionalFormatting({ ref: `${a}:${M.colName(c)}${rows.at(-1)}`, rules: M.DAYS.map((d, i) => ({ type: 'expression', priority: i + 1, style: look(d), formulae: [`AND(ISNUMBER(${a}),${i ? `${a}>=${M.DAYS[i - 1][0]}` : 'TRUE'}${d[0] < Infinity ? `,${a}<${d[0]}` : ''})`] })) });
       }
+      const vc = M.verdictCol(sh);
+      if (vc >= 0 && R > sh.titleRows) ws.addConditionalFormatting({ ref: `${M.colName(vc)}${sh.titleRows + 1}:${M.colName(vc)}${R}`, rules: [{ type: 'cellIs', operator: 'equal', priority: 9, formulae: ['"NC"'], style: { font: { bold: true, color: { argb: 'FFFF0000' } } } }] });
       sh.merges.forEach(m => ws.mergeCellsWithoutStyle(m[0] + 1, m[1] + 1, m[2] + 1, m[3] + 1));
       sh.rows.forEach((row, r) => { if (row.br && r < R - 1) ws.getRow(r + 1).addPageBreak(); });
       sh.images.forEach(g => {
@@ -164,6 +168,11 @@
     const first = book.sheets.findIndex(s => !s.hidden);
     wb.views = [{ x: 0, y: 0, width: 20000, height: 12000, firstSheet: 0, activeTab: Math.max(first, 0), visibility: 'visible' }];
     let buf = await wb.xlsx.writeBuffer();
+    if (book.sheets.some(s => s.name.includes("'"))) { // ExcelJS forgets to double an apostrophe in a sheet name, and Excel then refuses the file
+      const zip = await root.JSZip.loadAsync(buf), p = 'xl/workbook.xml';
+      const xml = (await zip.file(p).async('string')).replace(/(<definedName\b[^>]*localSheetId="(\d+)"[^>]*>)&apos;.*?&apos;!(?=\$)/g, (m, tag, n) => `${tag}&apos;${book.sheets[+n].name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;&apos;')}&apos;!`);
+      zip.file(p, xml); buf = await zip.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE' });
+    }
     if (book.sheets.some(s => s.cols.some((c, i) => c.br && i < s.cols.length - 1))) {
       const zip = await root.JSZip.loadAsync(buf);
       for (let i = 0; i < book.sheets.length; i++) {
@@ -177,6 +186,7 @@
       }
       buf = await zip.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE' });
     }
+    if (M.hasCharts && M.hasCharts(book)) { const zip = await root.JSZip.loadAsync(buf); await M.writeCharts(zip, book); buf = await zip.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE' }); }
     return buf;
   };
 })(typeof window !== 'undefined' ? window : globalThis);
