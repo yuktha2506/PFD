@@ -64,6 +64,13 @@
         const b = c.style.border || {}, f = c.style.fill;
         if (c.value != null || b.left || b.right || b.top || b.bottom || (f && f.pattern && f.pattern !== 'none')) { R = Math.max(R, r); C = Math.max(C, i); }
       }));
+      // Borders far outside the print area are left out, unless there is something written there.
+      const area = /^\$?([A-Z]+)\$?\d+:\$?([A-Z]+)\$?(\d+)$/.exec(ps.printArea || '');
+      if (area) {
+        let r0 = +area[3], c0 = M.colIndex(area[2]) + 1;
+        ws.eachRow({ includeEmpty: false }, (row, r) => row.eachCell({ includeEmpty: false }, (c, i) => { if (c.value != null) { r0 = Math.max(r0, r); c0 = Math.max(c0, i); } }));
+        R = Math.min(R, r0); C = Math.min(C, c0);
+      }
       R = Math.max(R, 1); C = Math.max(C, 1);
       const sh = {
         name: ws.name, hidden: ws.state !== 'visible', rows: [], cols: [], merges: [], images: [],
@@ -72,7 +79,7 @@
         margins: Object.assign({ left: .7, right: .7, top: .75, bottom: .75, header: .3, footer: .3 }, ps.margins)
       };
       // Page footer. The register forms print "Format No.: / Rev No.:" there; those two become fill-in boxes.
-      const hf = ws.headerFooter || {}, form = /^&R\s*Format No\.?\s*[:;][ \t]*([^\n]*?)[ \t]*\r?\n\s*Rev No\.?\s*:\s*(.*?)\s*$/s.exec(hf.oddFooter || '');
+      const hf = ws.headerFooter || {}, form = /^&R(?:&\d+)?\s*Format No\.?\s*[:;][ \t]*([^\n]*?)[ \t]*\r?\n\s*Rev No\.?\s*:\s*(.*?)\s*$/s.exec(hf.oddFooter || '');
       if (form) sh.foot = { format: form[1].replace(/&&/g, '&'), rev: form[2].replace(/&&/g, '&') }; else if (hf.oddFooter) {
         const by = /^&L\s*Prepared by\s*:\s*((?:&&|[^&])*)&R\s*Approved by\s*:\s*((?:&&|[^&])*)$/i.exec(hf.oddFooter);
         if (by) sh.sign = { prepared: by[1].trim().replace(/&&/g, '&'), approved: by[2].trim().replace(/&&/g, '&') }; else sh.footer = hf.oddFooter;
@@ -141,6 +148,11 @@
           else if (x.v != null) k.value = x.v;
         }
       });
+      for (let c = 0; c < C; c++) {
+        const rows = sh.rows.map((row, r) => M.isDays(row.cells[c]) ? r + 1 : 0).filter(Boolean); if (!rows.length) continue;
+        const a = M.colName(c) + rows[0], look = ([, bg, fg]) => ({ font: { color: { argb: fg } }, fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: bg } } });
+        ws.addConditionalFormatting({ ref: `${a}:${M.colName(c)}${rows.at(-1)}`, rules: M.DAYS.map((d, i) => ({ type: 'expression', priority: i + 1, style: look(d), formulae: [`AND(ISNUMBER(${a}),${i ? `${a}>=${M.DAYS[i - 1][0]}` : 'TRUE'}${d[0] < Infinity ? `,${a}<${d[0]}` : ''})`] })) });
+      }
       sh.merges.forEach(m => ws.mergeCellsWithoutStyle(m[0] + 1, m[1] + 1, m[2] + 1, m[3] + 1));
       sh.rows.forEach((row, r) => { if (row.br && r < R - 1) ws.getRow(r + 1).addPageBreak(); });
       sh.images.forEach(g => {
