@@ -253,7 +253,7 @@
   // Photos added here are always centred in their cell and as large as it allows, also after the cell is resized.
   M.fitPhotos = sh => sh.images.forEach(g => {
     if (!g.fit) return;
-    const m = M.mergeAt(sh, g.r, g.c) || [g.r, g.c, g.r, g.c]; let w = 0, h = 0;
+    const m = M.mergeAt(sh, g.r, g.c) || [g.r, g.c, g.r, g.c], x = M.cell(sh, m[0], m[1]); let w = 0, h = x && x.k === 1 ? -18 : 0; // words at the bottom of the box stay free
     for (let c = m[1]; c <= m[3]; c++) w += M.colPx(sh.cols[c].w);
     for (let r = m[0]; r <= m[2]; r++) h += sh.rows[r].h * 96 / 72;
     const z = Math.min((w - 8) / g.fit[0], (h - 8) / g.fit[1]);
@@ -300,8 +300,9 @@
         // Column names: the last of the title rows, or any later row that starts with S.No / SL.NO.
         const signed = r.cells.some(M.isSignature); // the legend beside the signatures is fixed too
         const a = r.cells[0], head = i === sh.titleRows - 1 || i === upper || a && typeof a.v === 'string' && /^sl?\.?\s*no\.?$/i.test(a.v.trim());
-        r.cells.forEach(x => {
-          if (!x || x.v == null) return;
+        r.cells.forEach((x, c) => {
+          if (x && i >= sh.titleRows && M.isClosing && M.isClosing(x, c) && M.isChartData(book, sh)) x.k = 1;
+          if (!x || x.v == null || x.f != null && x.k) return;
           const label = typeof x.v === 'string' && /^\s*((?:PREPARED|APPROVED)\s+BY\s*:|Updated on:|ABSENTEEISM TRACK FOR THE YEAR\s*-|HOUSE KEEPING LEVELS FOR THE YEAR\s*-|CALIBRATION SCHEDULE FOR\s*:|Customer\s*:|Format No\.?\s*:|Rev No\.?\s*:|Rev Date\s*:)/i.exec(x.v);
           if (earlier) {
             if (!label || x.k === 2) return;
@@ -309,8 +310,8 @@
             if (/^(Format No\.: F\/MR\/03|Rev No\.: 00|Rev Date: 18\.10\.2017)$/.test(x.v.trim())) x.v = label[1]; // the example's values
           }
           const entry = i < sh.titleRows - 1 && typeof x.v === 'string' && M.isChecklist(sh) && AUDIT.exec(x.v);
-          if (entry) { x.k = 2; x.p = entry[1]; } else if (label) { x.k = 2; x.p = label[1]; } else if (head || signed) x.k = 1; else if (sh.chart && typeof x.v === 'string') M.lockTrend(sh, x);
-          else if (x === a && /^\s*(AVERAGE|TOTAL)\s*$/i.test(x.v) && M.isChartData && M.isChartData(book, sh)) x.k = 1;
+          if (entry) { x.k = 2; x.p = entry[1]; } else if (label) { x.k = 2; x.p = label[1]; } else if (head || signed) x.k = 1; else if (sh.chart && typeof x.v === 'string') M.lockTrend(sh, x, i, c);
+          else if (x === r.cells.find(y => y && y.v != null) && i >= sh.titleRows && /^\s*(AVERAGE|TOTAL)\s*$/i.test(x.v) && M.isChartData && M.isChartData(book, sh)) x.k = 1;
         });
       });
     });
@@ -357,7 +358,7 @@
   // Page sections made by the breaks, and the print scale at which each section fits one page.
   M.pages = function (sh) {
     const cut = (list, size) => { const o = []; let s = 0, n = 0; list.forEach((x, i) => { n += size(x); if (x.br && i < list.length - 1) { o.push({ from: s, to: i, size: n }); s = i + 1; n = 0; } }); o.push({ from: s, to: list.length - 1, size: n }); return o; };
-    const rs = cut(sh.rows, r => r.h), cs = cut(sh.cols, c => c.hidden ? 0 : M.colPx(c.w) * 0.75);
+    const [R, C] = sh.print || [sh.rows.length, sh.cols.length], rs = cut(sh.rows.slice(0, R), r => r.h), cs = cut(sh.cols.slice(0, C), c => c.hidden ? 0 : M.colPx(c.w) * 0.75);
     const head = sh.rows.slice(0, sh.titleRows).reduce((n, r) => n + r.h, 0);
     const side = cs.length > 1 ? sh.cols.slice(0, sh.titleCols).reduce((n, c) => n + (c.hidden ? 0 : M.colPx(c.w) * 0.75), 0) : 0;
     let [pw, ph] = M.PAPER[sh.paper] || M.PAPER[9]; if (sh.landscape) [pw, ph] = [ph, pw];
