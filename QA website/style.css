@@ -125,3 +125,4 @@ th.thin { font-size:0; }
 .face.has { opacity:0; }
 .face.has:hover, .face.has:focus-visible { opacity:1; background:rgba(255,255,255,.82); }
 .face.over { height:calc(100% - 26px); }
+tr.sign.more > td, tr.sign.more > th { border-top:0; }
