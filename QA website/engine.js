@@ -284,6 +284,7 @@
   // Runs once per sheet, so the heading of a column added later can still be typed.
   M.isSignature = x => !!x && typeof x.v === 'string' && /^\s*(PREPARED|APPROVED)\s+BY/i.test(x.v);
   M.lockFormat = function (book) {
+    if (M.prepareTrend) M.prepareTrend(book);
     book.sheets.forEach(sh => {
       if (sh.locked === 3) return;
       const earlier = sh.locked; // work saved while some of today's fill-in lines were still fixed text
@@ -302,7 +303,8 @@
             if (x.k === 1) x.v = label[1]; // a fixed name from the example; users enter their own
             if (/^(Format No\.: F\/MR\/03|Rev No\.: 00|Rev Date: 18\.10\.2017)$/.test(x.v.trim())) x.v = label[1]; // the example's values
           }
-          if (label) { x.k = 2; x.p = label[1]; } else if (head || signed) x.k = 1;
+          if (label) { x.k = 2; x.p = label[1]; } else if (head || signed) x.k = 1; else if (sh.chart && typeof x.v === 'string') M.lockTrend(sh, x);
+          else if (x === a && /^\s*AVERAGE\s*$/i.test(x.v) && M.isChartData && M.isChartData(book, sh)) x.k = 1;
         });
       });
     });
