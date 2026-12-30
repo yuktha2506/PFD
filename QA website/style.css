@@ -3,6 +3,8 @@
 :root[data-theme=dark] { --ink:#e4e8ed; --mute:#a3adba; --line:#3b444f; --bg:#14181d; --panel:#1e242b; --act:#1f7a6d; --act-hover:#29907f; --act-text:#74d3c3; --act-soft:#22403b; --brk:#ff8f80; --off:#6b7683; --note:#332c1c; color-scheme:dark; }
 /* On screen the sheet is shown with its light and dark swapped and its colours kept; photos and the logo are swapped back. */
 [data-theme=dark] #sheet { filter:invert(.9) hue-rotate(180deg); }
+[data-theme=dark] td.tint { isolation:isolate; }
+[data-theme=dark] td.tint::before { content:""; position:absolute; inset:0; z-index:-1; background:#906600; /* shows as gold after the filter above; plain yellow would turn nearly black */ }
 [data-theme=dark] #sheet .pic { filter:invert(1) hue-rotate(180deg); }
 * { box-sizing:border-box; }
 html, body { height:100%; margin:0; }
@@ -20,18 +22,25 @@ input { height:32px; padding:0 9px; border:1px solid var(--line); border-radius:
 
 .top { display:flex; align-items:center; gap:10px; padding:10px 16px; background:var(--panel); }
 .top img { width:38px; height:34px; object-fit:contain; }
+[data-theme=dark] .top img { background:#fff; border-radius:6px; padding:2px; }
 .ident { margin-right:auto; }
-#modules { display:flex; flex-wrap:wrap; gap:4px 18px; }
-#modules a { padding:2px 0 3px; font-size:15px; font-weight:600; color:var(--mute); text-decoration:none; border-bottom:3px solid transparent; }
-#modules a:hover { color:var(--act-text); }
-#modules a[aria-current] { color:var(--ink); border-color:var(--act-text); }
+.ident h1 { margin:0; font-size:18px; line-height:1.25; font-weight:650; }
+/* The registers: one straight row of tabs; the open one joins the tools below it. */
+#modules { display:flex; gap:4px; padding:8px 16px 0; background:var(--bg); border-top:1px solid var(--line); overflow-x:auto; overflow-y:hidden; scrollbar-width:thin; flex:none; }
+#modules a { flex:none; padding:7px 12px 9px; font-size:14px; font-weight:600; color:var(--mute); text-decoration:none; white-space:nowrap; border:1px solid transparent; border-bottom:0; border-top-width:3px; border-radius:7px 7px 0 0; }
+@media (max-width:1470px) { #modules { gap:2px; } #modules a { padding-inline:7px; font-size:13px; } } /* all tabs stay in view on a laptop */
+#modules a:hover { color:var(--ink); background:var(--act-soft); }
+#modules a:focus-visible { outline-offset:-3px; }
+#modules a[aria-current] { color:var(--act-text); background:var(--panel); border-color:var(--act-text) var(--line) transparent; }
 #saved { margin:0; font-size:12px; color:var(--mute); }
 #saved.bad, .bad { color:var(--brk); }
 .fname { white-space:nowrap; display:flex; align-items:center; gap:8px; font-size:13px; color:var(--mute); }
 .fname input { width:min(250px, 17vw); color:var(--ink); }
 
-.tools { display:flex; flex-wrap:wrap; gap:8px 14px; padding:6px 16px 10px; background:var(--panel); border-bottom:1px solid var(--line); }
+.tools { display:flex; flex-wrap:wrap; gap:8px 14px; padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--line); }
 fieldset { display:flex; gap:4px; border:0; margin:0; padding:0; min-width:0; }
+.tools label { display:flex; align-items:center; gap:6px; margin-right:4px; font-size:13px; color:var(--mute); }
+#rowCount { width:62px; padding-right:4px; color:var(--ink); font-size:14px; }
 legend { padding:0; margin-bottom:3px; font-size:12px; color:var(--mute); }
 
 #mergeBox { padding:10px 16px; background:var(--note); border-bottom:1px solid var(--line); }
@@ -71,7 +80,8 @@ td.lock { cursor:default; }
 #bar:read-only { background:var(--bg); color:var(--mute); }
 td.pick::after { content:""; position:absolute; inset:0; background:rgba(214,140,20,.28); pointer-events:none; }
 td.err { color:var(--brk); }
-td textarea { position:absolute; inset:0; width:100%; height:100%; border:0; outline:4px solid var(--act); outline-offset:-2px; padding:4px; resize:none; font:inherit; text-align:inherit; background:#fffdf0; z-index:9; }
+td.typing { z-index:6 !important; } /* above the cells below when the box grows */
+td textarea { overflow:hidden; position:absolute; inset:0; width:100%; height:100%; border:0; outline:4px solid var(--act); outline-offset:-2px; padding:4px; resize:none; font:inherit; text-align:inherit; background:#fffdf0; z-index:9; }
 .pic { position:absolute; z-index:4; pointer-events:none; }
 .pic.in { z-index:1; /* photos slide under the fixed headings when scrolling */ }
 .brk { position:absolute; z-index:3; pointer-events:none; border:0 dashed var(--brk); }
