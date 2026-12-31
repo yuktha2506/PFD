@@ -1,788 +1,2386 @@
-(function () {
-  'use strict';
-  const M = window.MOP, $ = id => document.getElementById(id), doc = document;
-  // One entry per tab. Each has its own workbook, saved work, undo history and download.
-  const MODULES = [
-    { id: 'performance', name: 'Measurement of Performance', key: 'mop-website-v1', template: window.MOP_TEMPLATE, zoom: 60 },
-    { id: 'external-documents', name: 'List of External Documents', key: 'mop-external-documents-v1', template: window.EXTERNAL_TEMPLATE, zoom: 100, fill: true },
-    { id: 'document-issue', name: 'Document Issue Register', key: 'mop-document-issue-v1', template: window.ISSUE_TEMPLATE, zoom: 100, fill: true },
-    { id: 'customer-complaints', name: 'Customer Complaint Register', key: 'mop-customer-complaints-v1', template: window.COMPLAINT_TEMPLATE, zoom: 60 },
-    { id: 'rework', name: 'Rework Register', key: 'mop-rework-v1', template: window.REWORK_TEMPLATE, zoom: 100 },
-    { id: 'poka-yoke', name: 'List of Poka Yoke', key: 'mop-poka-yoke-v1', template: window.POKAYOKE_TEMPLATE, zoom: 100, fill: true },
-    { id: 'calibration', name: 'Calibration Schedule', key: 'mop-calibration-v1', template: window.CALIBRATION_TEMPLATE, zoom: 60, fill: true },
-    { id: 'drawing-list', name: 'Master List of Drawing', key: 'mop-drawing-list-v1', template: window.DRAWING_TEMPLATE, zoom: 100, fill: true },
-    { id: 'iqa-checklist', name: 'IQA Checklist', key: 'mop-iqa-checklist-v1', template: window.IQA_TEMPLATE, zoom: 100, fill: true },
-    // A group is a main tab; its entries are the sub tabs below it.
-    { id: 'hr-cost-of-training', group: 'HR', name: 'Cost of Training', key: 'mop-hr-cost-of-training-v1', template: window.HR_TRAINING_TEMPLATE, zoom: 130, fill: true },
-    { id: 'hr-absenteeism', group: 'HR', name: 'Absenteeism', key: 'mop-hr-absenteeism-v2', before: 'mop-hr-absenteeism-v1', template: window.HR_TEMPLATES['absenteeism'], zoom: 130, fill: true },
-    { id: 'hr-continual-improvement', group: 'HR', name: 'Continual Improvement', key: 'mop-hr-continual-improvement-v2', before: 'mop-hr-continual-improvement-v1', template: window.HR_TEMPLATES['continual-improvement'], zoom: 130, fill: true },
-    { id: 'hr-employee-satisfaction', group: 'HR', name: 'Employee Satisfaction Level', key: 'mop-hr-employee-satisfaction-v2', before: 'mop-hr-employee-satisfaction-v1', template: window.HR_TEMPLATES['employee-satisfaction'], zoom: 130, fill: true },
-    { id: 'hr-house-keeping', group: 'HR', name: 'House Keeping Levels', key: 'mop-hr-house-keeping-v2', before: 'mop-hr-house-keeping-v1', template: window.HR_TEMPLATES['house-keeping'], zoom: 130, fill: true },
-    { id: 'hr-safety', group: 'HR', name: 'Safety (Accident)', key: 'mop-hr-safety-v2', before: 'mop-hr-safety-v1', template: window.HR_TEMPLATES['safety'], zoom: 130, fill: true },
-    { id: 'hr-training-hours', group: 'HR', name: 'Training Hours', key: 'mop-hr-training-hours-v2', before: 'mop-hr-training-hours-v1', template: window.HR_TEMPLATES['training-hours'], zoom: 130, fill: true },
-    { id: 'hr-training-planned', group: 'HR', name: 'Training Planned vs Achieved', key: 'mop-hr-training-planned-v2', before: 'mop-hr-training-planned-v1', template: window.HR_TEMPLATES['training-planned'], zoom: 130, fill: true },
-    { id: 'quality-mrm', group: 'Quality', name: 'Actions Proposed vs Completed (MRM)', key: 'mop-quality-mrm-v1', template: window.QUALITY_TEMPLATES['mrm'], zoom: 130, fill: true },
-    { id: 'quality-calibration-plan', group: 'Quality', name: 'Calibration Plan vs Actual', key: 'mop-quality-calibration-plan-v1', template: window.QUALITY_TEMPLATES['calibration-plan'], zoom: 130, fill: true },
-    { id: 'quality-copq', group: 'Quality', name: 'Cost of Poor Quality', key: 'mop-quality-copq-v1', template: window.QUALITY_TEMPLATES['copq'], zoom: 130, fill: true },
-    { id: 'quality-customer-end-ppm', group: 'Quality', name: 'Customer End PPM', key: 'mop-quality-customer-end-ppm-v1', template: window.QUALITY_TEMPLATES['customer-end-ppm'], zoom: 130, fill: true },
-    { id: 'quality-customer-complaint', group: 'Quality', name: 'Customer Complaint', key: 'mop-quality-customer-complaint-v1', template: window.QUALITY_TEMPLATES['customer-complaint'], zoom: 130, fill: true },
-    { id: 'quality-final-rejection', group: 'Quality', name: 'Final Rejection', key: 'mop-quality-final-rejection-v1', template: window.QUALITY_TEMPLATES['final-rejection'], zoom: 130, fill: true },
-    { id: 'quality-inhouse-rejection', group: 'Quality', name: 'In-house Rejection', key: 'mop-quality-inhouse-rejection-v1', template: window.QUALITY_TEMPLATES['inhouse-rejection'], zoom: 130, fill: true },
-    { id: 'quality-nc', group: 'Quality', name: "No. of NC's", key: 'mop-quality-nc-v1', template: window.QUALITY_TEMPLATES['nc'], zoom: 130, fill: true },
-    { id: 'quality-rework', group: 'Quality', name: 'Rework', key: 'mop-quality-rework-v1', template: window.QUALITY_TEMPLATES['rework'], zoom: 130, fill: true },
-    { id: 'quality-warranty-claim', group: 'Quality', name: 'Warranty Claim', key: 'mop-quality-warranty-claim-v1', template: window.QUALITY_TEMPLATES['warranty-claim'], zoom: 130, fill: true },
-    { id: 'npd-fixture-calibration', group: 'NPD', name: 'Fixture Calibration Plan vs Actual', key: 'mop-npd-fixture-calibration-v1', template: window.NPD_TEMPLATES['fixture-calibration'], zoom: 130, fill: true },
-    { id: 'npd-new-tools', group: 'NPD', name: 'New Tools, Jigs, Fixtures Developed On-time', key: 'mop-npd-new-tools-v1', template: window.NPD_TEMPLATES['new-tools'], zoom: 130, fill: true },
-    { id: 'npd-npd-plan', group: 'NPD', name: 'NPD Plan vs Actual', key: 'mop-npd-npd-plan-v1', template: window.NPD_TEMPLATES['npd-plan'], zoom: 130, fill: true },
-    { id: 'marketing-delivery-performance', group: 'Marketing', name: 'Delivery Performance Trend', key: 'mop-marketing-delivery-performance-v1', template: window.MARKETING_TEMPLATES['delivery-performance'], zoom: 130, fill: true },
-    { id: 'marketing-export-parts', group: 'Marketing', name: 'Export Parts', key: 'mop-marketing-export-parts-v1', template: window.MARKETING_TEMPLATES['export-parts'], zoom: 130, fill: true },
-    { id: 'marketing-oe-parts', group: 'Marketing', name: 'OE Parts', key: 'mop-marketing-oe-parts-v1', template: window.MARKETING_TEMPLATES['oe-parts'], zoom: 130, fill: true },
-    { id: 'marketing-turn-over', group: 'Marketing', name: 'Turn Over Trend', key: 'mop-marketing-turn-over-v1', template: window.MARKETING_TEMPLATES['turn-over'], zoom: 130, fill: true }
-  ];
-  let mod = MODULES[0];
-  // The boxes for the page footer: input, part of the sheet, field.
-  const FOOT = [['footFormat', 'foot', 'format'], ['footRev', 'foot', 'rev'], ['footPrepared', 'sign', 'prepared'], ['footApproved', 'sign', 'approved']];
-  const HEAD = 30, SIDE = 54, PX = 96 / 72;
-  let book, media, tab = 0, zoom = 60;
-  let sel = { r: 0, c: 0, r2: 0, c2: 0 };
-  let oldSheet = false; // saved work still has the dropped "(2)" sheet with entries in it
-  let undo = [], redo = [], editing = null, calc = null;
-  const sheet = () => book.sheets[tab];
-  const styleAt = (r, c) => { const x = M.cell(sheet(), r, c); return (x && book.styles[x.s]) || {}; };
+(function (root) {
+  "use strict";
 
-  /* ---------- saving ---------- */
-  function save() {
-    try {
-      const used = {}; book.sheets.forEach(s => s.images.forEach(g => { if (media[g.media]) used[g.media] = media[g.media]; })); // not the removed photos
-      localStorage.setItem(mod.key, JSON.stringify({ book, media: used, tab, zoom, view, userBreaks: 1, issueSheets: 4 }));
-      $('saved').className = '';
-      $('saved').textContent = 'Saved in this browser at ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    } catch (e) {
-      $('saved').className = 'bad';
-      $('saved').textContent = 'Could not save in this browser. Download the Excel to keep your work.';
+  const T = root.TEMPLATE;
+
+  const DEFAULTS = {
+    doc: null, // the website's data, see "document" below
+    steps: [], // without doc: blank workbook with this many steps [{pfmeaRows}]
+    pfdMainHeight: 110,
+    pfdMoveHeight: 32,
+    pfmeaRowHeight: 48,
+    cpRowHeight: 30,
+    inputColor: "none", // "none" (white), "red" (as in the format) or "yellow"
+    protect: true, // sheets protected (no password): the format's fixed parts are locked and only the
+                   // input cells can be typed in; the PFD symbols and arrows can still be moved.
+                   // Excel turns off Merge & Center (and inserting rows etc.) on a protected sheet.
+  };
+
+  // ---------------------------------------------------------------- helpers
+  const esc = (s) =>
+    String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+  function colNum(c) {
+    let n = 0;
+    for (const ch of c) n = n * 26 + ch.charCodeAt(0) - 64;
+    return n;
+  }
+  function colName(n) {
+    let s = "";
+    while (n > 0) {
+      const m = (n - 1) % 26;
+      s = String.fromCharCode(65 + m) + s;
+      n = Math.floor((n - 1) / 26);
     }
+    return s;
   }
-  // Spelling mistakes in the names and labels of the Quality and NPD files, corrected in work saved earlier. Names typed by the user are left alone.
-  function correctNames(b) {
-    const f = { 'CUSTOEMR END PPM': 'CUSTOMER END PPM', 'COST OF POOR QUALITY TERND': 'COST OF POOR QUALITY TREND', "NO. OF NC'S TERND": "NO. OF NC'S TREND", 'WARRANTY CLAIM TERND': 'WARRANTY CLAIM TREND' }, base = (b.file || '').replace(/\.xlsx$/i, '');
-    if (f[base]) b.file = b.file.replace(base, f[base]);
-    const bad = 'In Proess Rejection PPM', good = 'In Process Rejection PPM';
-    b.sheets.forEach(s => { s.rows.forEach(r => r.cells.forEach(x => { if (x && x.v === bad) x.v = good; })); if (s.chart) s.chart.series.forEach(k => { if (k.name === bad) k.name = good; }); });
-    for (const [was, now] of [['CUTOMER END PPM (2)', 'CUSTOMER END PPM (2)'], ['SPPLIER ', 'SUPPLIER']]) {
-      const sh = b.sheets.find(s => s.name === was); if (!sh || b.sheets.some(s => s.name === now)) continue;
-      sh.name = now; b.sheets.forEach(s => { if (s.chart && s.chart.src === was) { s.chart.src = now; if (s.chart.xml) s.chart.xml = s.chart.xml.split(was).join(now); } });
-    }
-    // The heading over the middle column was empty in the NPD files.
-    const data = mod.group === 'NPD' && b.sheets.find(s => s.name === 'SUPPLIER'), head = data && M.cell(data, 3, 1);
-    if (head && (head.v == null || head.v === '')) { head.v = 'ACTUAL'; head.k = 1; }
-  }
-  function load() {
-    let d = null;
-    try { d = JSON.parse(localStorage.getItem(mod.key)); } catch (e) { /* unreadable: start from the template */ }
-    const fresh = !d || !d.book || !d.book.sheets || !d.book.sheets.length;
-    if (fresh) d = M.clone(mod.template);
-    if (!fresh && mod.id === 'performance' && !d.userBreaks) M.dropExampleBreaks(d.book);
-    if (!fresh && (mod.group === 'Quality' || mod.group === 'NPD')) correctNames(d.book);
-    if (!fresh && mod.group === 'Marketing') M.fixMarketing(d.book);
-    book = M.lockFormat(M.fixActionPlan(d.book)); media = d.media; zoom = d.zoom || mod.zoom; view = d.view || 'fit';
-    tab = d.tab || 0; oldSheet = false;
-    // The updated register no longer has the "(2)" sheet. Saved work loses it once; if something was entered in it, the user is asked.
-    if (!fresh && mod.id === 'document-issue' && d.issueSheets !== 4) {
-      const i = book.sheets.findIndex(s => s.name === 'Document Issue Register (2)');
-      const filled = i >= 0 && (book.sheets[i].images.length > 1 || book.sheets[i].rows.some(r => r.cells.some(c => c && c.k !== 1 && c.v != null && !['', 'MICRO-TECH CNC PVT LTD', 'DOCUMENT ISSUE REGISTER'].includes(c.v))));
-      if (i >= 0 && !filled && book.sheets.length > 1) { book.sheets.splice(i, 1); if (tab > i) tab--; }
-      oldSheet = i >= 0 && filled;
-    }
-    if (fresh && mod.before) { try { carryOver(JSON.parse(localStorage.getItem(mod.before))); } catch (e) { console.error(e); } }
-    tab = Math.min(tab, book.sheets.length - 1);
-    $('saved').textContent = fresh ? 'Changes save automatically in this browser' : 'Restored your last saved work';
-  }
-  // The HR registers first had a layout of their own. Anything typed there moves to the same place in the layout of the Excel files.
-  function carryOver(old) {
-    if (!old || !old.book) return;
-    const trend = b => b.sheets.find(s => s.chart), figures = b => b.sheets.find(s => !s.chart), from = figures(old.book), ot = trend(old.book), nt = trend(book), to = figures(book), typed = x => x && x.f == null && x.v != null && x.v !== '' && !x.k;
-    if (from) {
-      const T = from.titleRows, end = M.averageRow(from), n = (end < 0 ? from.rows.length : end) - T, wideForm = from.cols.length > 5, ch = nt.chart, place = c => wideForm ? c + 1 : to.titleRows === 4 ? c : [1, 13, 14][c];
-      if (to && n > 12) { const b = to.titleRows + 11; M.insert(to, 'r', b - (n - 12) + 1, b, true); M.refill(to, b + 1, b + n - 12, () => null); }
-      for (let i = 0; i < n; i++) from.rows[T + i].cells.forEach((x, c) => {
-        if (!typed(x)) return;
-        const r = ch.across ? [ch.cat, ch.series[0].c, ch.series[1].c][c] : to.titleRows + i, k = ch.across ? ch.across.from + i : place(c);
-        if (r == null || k == null || ch.across && k > ch.across.to) return;
-        const y = M.ensure(ch.across ? nt : to, r, k); y.v = x.v; delete y.f;
-      });
-      const year = from.rows[1].cells[0], own = to && to.rows[1].cells.find(x => x && x.k === 2); if (year && year.k === 2 && own) own.v = (own.p + ' ' + year.v.slice(year.v.indexOf(year.p) + year.p.length).trim()).trim();
-    }
-    if (ot) {
-      ot.rows.forEach((row, r) => row.cells.forEach((x, c) => { if (!x || x.v == null || x.k === 1 || r >= 36 || !nt.rows[r]) return; const y = M.ensure(nt, r, c); if (!y.k) y.v = x.v; else if (y.k === 2 && x.k === 2) y.v = (y.p + ' ' + x.v.slice(x.p.length).trim()).trim(); }));
-      ot.images.filter(g => g.r > 0).forEach(g => { media = { ...media, [g.media]: old.media[g.media] }; nt.images.push(g); }); nt.chart.result = ot.chart.result;
-    }
-  }
-  // Every change goes through here so that it can be undone.
-  function change(fn, message) {
-    const before = JSON.stringify({ book, tab }), oldMedia = media;
-    fn();
-    const now = JSON.stringify({ book, tab });
-    if (now === before) return;
-    undo.push([before, oldMedia]); if (undo.length > 60) undo.shift(); redo = [];
-    render(); save(); if (message) toast(message);
-  }
-  function travel(from, to) {
-    if (!from.length) return;
-    to.push([JSON.stringify({ book, tab }), media]);
-    const [s, md] = from.pop(); ({ book, tab } = JSON.parse(s)); media = md;
-    $('toast').hidden = true; $('fname').value = fileName(); render(); save();
-  }
-  let timer;
-  function toast(text, plain) {
-    $('toast').querySelector('span').textContent = text; $('toast').querySelector('button').hidden = !!plain;
-    $('toast').hidden = false; clearTimeout(timer); timer = setTimeout(() => $('toast').hidden = true, 6000);
+  const colRange = (a, b) => {
+    const out = [];
+    for (let i = colNum(a); i <= colNum(b); i++) out.push(colName(i));
+    return out;
+  };
+  function parseRef(ref) {
+    const m = /^([A-Z]+)(\d+)$/.exec(ref);
+    return { c: m[1], r: +m[2] };
   }
 
-  const FIXED = 'This is part of the fixed format and cannot be changed.';
-  const locked = (r, c) => { const x = M.cell(sheet(), r, c); return !!(x && x.k === 1); };
-  // What the user may edit in a cell: for a labelled line, only the part after the label.
-  const rawText = (r, c) => { const x = M.cell(sheet(), r, c); return x && x.k === 2 ? x.v.slice(x.v.indexOf(x.p) + x.p.length).trim() : M.editText(x, styleAt(r, c).numFmt); };
-
-  /* ---------- drawing ---------- */
-  // fill: the columns are spread over the screen's width. Only the view changes; the Excel keeps its own widths.
-  // view: 'fit' picks the zoom at which all columns are in sight; a page that is only a little too tall, fits in height too.
-  let wide = 1, view = 'fit', squeezed = null;
-  function fitWidth() {
-    if (drag) return; // steady while a column is being resized
-    const sh = sheet(), fit = view === 'fit', fill = mod.fill || fit, labels = fill && sh.rows.some(x => x.br) ? 90 : 5; // room for the page labels, or for the last column's resize handle
-    const W = $('scroll').clientWidth - 1, H = $('scroll').offsetHeight - 2, natural = sum(sh.cols, plainPx, 0, sh.cols.length), least = mod.fill ? .9 : 1;
-    squeezed = null;
-    if (fit) {
-      zoom = Math.min(mod.zoom, W / (SIDE + labels + natural * least) * 100);
-      const all = HEAD + sum(sh.rows, rowPx, 0, sh.rows.length), z = H / all * 100;
-      if (sh.chart) {
-        // A trend page fills the width at a readable size and scrolls down. Where its figures stay in view at the bottom, the chart is made to fit above them.
-        zoom = Math.min(zoom, Math.max(90, H / 4)); // on a low screen a little smaller, so that the chart is seen whole
-        const { r, r2 } = sh.chart.at, rows = sh.rows.slice(r, r2 + 1), was = sum(rows, rowPx, 0, rows.length), foot = bottomRows(sh);
-        if (foot.length) { const k = Math.max(Math.min(was, 235), H / zoom * 100 - HEAD - foot.reduce((n, x) => n + rowPx(sh.rows[x]), 0) - 8) / was; if (k < 1) squeezed = { rows: new Set(rows), k }; }
-      } else if (z < zoom && z >= zoom * .75) zoom = z;
-      zoom = Math.max(25, Math.floor(zoom * 10) / 10);
+  // ------------------------------------------------------------ style book
+  class StyleBook {
+    constructor(xml, inputColor) {
+      // Input cells: the format's own red fills, light yellow, or no fill.
+      const parts = xml.split("__INPUTFILL__");
+      const fillFor = (i) =>
+        inputColor === "yellow"
+          ? '<fill><patternFill patternType="solid"><fgColor rgb="FFFFF2CC"/><bgColor indexed="64"/></patternFill></fill>'
+          : inputColor === "none"
+          ? '<fill><patternFill patternType="none"/></fill>'
+          : T.redFills[Math.min(i, T.redFills.length - 1)];
+      this.xml = parts.reduce((acc, part, i) => (i === 0 ? part : acc + fillFor(i - 1) + part), "");
+      const xfBlock = /<cellXfs[^>]*>([\s\S]*?)<\/cellXfs>/.exec(this.xml)[1];
+      this.xfs = xfBlock.match(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g);
+      const bBlock = /<borders[^>]*>([\s\S]*?)<\/borders>/.exec(this.xml)[1];
+      this.borders = bBlock.match(/<border\b[^>]*?(?:\/>|>[\s\S]*?<\/border>)/g);
+      this.newXfs = [];
+      this.newBorders = [];
+      this.cache = new Map();
+      this.borderCache = new Map();
     }
-    $('sheet').style.paddingRight = fill ? '0' : '';  $('sheet').style.paddingBottom = fit && !sh.cols.some(x => x.br) ? '0' : ''; // room for the labels of column breaks
-    wide = fill ? Math.max(least, (W / (zoom / 100) - labels - SIDE) / natural) : 1;
-  }
-  window.addEventListener('resize', () => { if ((mod.fill || view === 'fit') && !editing) render(); });
-  // Columns hidden in the Excel are only a thin strip next to the figures of a chart.
-  const plainPx = c => c.hidden && M.isChartData(book, sheet()) ? 6 : M.colPx(c.w), colPx = c => plainPx(c) * wide, rowPx = r => r.h * PX * (squeezed && squeezed.rows.has(r) ? squeezed.k : 1);
-  const sum = (list, fn, a, b) => { let n = 0; for (let i = a; i < b; i++) n += fn(list[i]); return n; };
-  const css = c => c && c.argb ? '#' + c.argb.slice(-6) : '';
-  const LINE = { hair: 1, thin: 1, dotted: 1, dashed: 1, medium: 2, thick: 3, double: 3 };
-  // The row holding the signatures stays in view at the bottom.
-  const signatureRow = sh => sh.rows.findIndex((row, r) => r >= sh.titleRows && row.cells.some(x => x && x.k && M.isSignature(x)));
-  // Rows that stay in view at the bottom: the signatures, or the figures that stand below a trend page.
-  function bottomRows(sh) {
-    if (sh.chart) {
-      const list = sh.chart.across ? sh.rows.map((x, r) => r).slice(sh.chart.cat) : [];
-      return sum(list, r => sh.rows[r].h * PX, 0, list.length) > 160 ? [] : list; // a long list of customers would cover the chart
+    border(b) {
+      const key = ["l", "r", "t", "b"].map((k) => b[k] || "").join("|");
+      if (this.borderCache.has(key)) return this.borderCache.get(key);
+      const side = (tag, st) =>
+        st ? `<${tag} style="${st}"><color indexed="64"/></${tag}>` : `<${tag}/>`;
+      const xml =
+        "<border>" + side("left", b.l) + side("right", b.r) + side("top", b.t) + side("bottom", b.b) + "<diagonal/></border>";
+      const id = this.borders.length + this.newBorders.length;
+      this.newBorders.push(xml);
+      this.borderCache.set(key, id);
+      return id;
     }
-    const s = signatureRow(sh); return s >= 0 ? [s] : [];
-  }
-  const PLAN = css({ argb: M.MARK.P });
-  // Which tools this sheet has. Done before measuring, because they take room from the sheet.
-  function showTools() {
-    const sh = sheet();
-    $('markTools').hidden = !sh.cols.some((k, c) => M.markOf(sh, c));
-    $('footBox').hidden = !sh.foot && !sh.sign; $('picTools').hidden = !sh.chart && M.imageCol(sh) < 0 && !M.photosIn(sh, 0, 0, sh.rows.length, sh.cols.length).length;
-    $('downloadSheet').hidden = book.sheets.length < 2; if (!$('download').disabled) $('download').textContent = book.sheets.length < 2 ? 'Download Excel' : 'Download all sheets';
-    $('trendTools').hidden = !sh.chart; $('colTools').hidden = !!sh.chart; $('rowTools').hidden = !!sh.chart || !!M.sideways(book, sh); // a trend page has a fixed layout
-  }
-  // First of the heading rows that stay in view. Headings taller than half the screen scroll away, except the column names.
-  function pinFrom(sh) {
-    if (sh.chart) return sh.titleRows; // a trend page scrolls as a whole
-    if (!sh.titleRows || sum(sh.rows, rowPx, 0, sh.titleRows) * zoom / 100 < $('scroll').offsetHeight * .5) return 0;
-    const last = sh.titleRows - 1; return sh.merges.reduce((n, m) => m[2] === last ? Math.min(n, m[0]) : n, last);
-  }
-  function render() {
-    const sh = sheet(), R = sh.rows.length, C = sh.cols.length;
-    calc = M.calculator(sh); M.fitPhotos(sh); showTools(); fitWidth();
-    clampSel();
-    const covered = new Set(), span = new Map();
-    sh.merges.forEach(m => { span.set(m[0] + ',' + m[1], m); for (let r = m[0]; r <= m[2]; r++) for (let c = m[1]; c <= m[3]; c++) if (r !== m[0] || c !== m[1]) covered.add(r + ',' + c); });
-    const table = document.createElement('table'), cg = table.appendChild(document.createElement('colgroup'));
-    const width = SIDE + sum(sh.cols, colPx, 0, C); table.style.width = width + 'px';
-    const col = w => { const x = document.createElement('col'); x.style.width = w + 'px'; cg.append(x); };
-    col(SIDE); sh.cols.forEach(c => col(colPx(c)));
-    const hr = table.createTHead().insertRow(), th = (t, cls) => { const x = document.createElement('th'); x.textContent = t; if (cls) x.className = cls; return x; };
-    hr.append(th('', 'corner'));
-    sh.cols.forEach((k, c) => { const x = th(M.colName(c), k.hidden ? 'off' : ''); x.dataset.col = c; if (k.hidden) x.title = 'Hidden in the Excel file'; x.append(document.createElement('i')); hr.append(x); });
-    const body = table.createTBody(), left = [], top = [];
-    sh.cols.forEach((k, c) => left.push(SIDE + sum(sh.cols, colPx, 0, c))); sh.rows.forEach((k, r) => top.push(HEAD + sum(sh.rows, rowPx, 0, r)));
-    const verdict = M.verdictCol(sh), frozenCols = Math.min(sh.titleCols, 3);
-    const edge = (r, c, side) => { const b = styleAt(r, c).border; return b && b[side] && b[side].style ? b[side] : null; };
-    const pin = pinFrom(sh), pinTop = r => top[r] - top[pin] + HEAD + 'px';
-    const foot = bottomRows(sh), under = r => foot.filter(x => x > r).reduce((n, x) => n + rowPx(sh.rows[x]), 0);
-    for (let c = 0; c < frozenCols; c++) Object.assign(hr.cells[c + 1].style, { left: left[c] + 'px', zIndex: 7 });
-    for (let r = 0; r < R; r++) {
-      const tr = body.insertRow(); if (foot.includes(r)) tr.className = r === foot[0] ? 'sign' : 'sign more'; tr.style.height = rowPx(sh.rows[r]) + 'px';
-      const h = th(r + 1); h.dataset.row = r; if (squeezed && squeezed.rows.has(sh.rows[r])) h.className = 'thin'; h.append(document.createElement('i')); if (r < sh.titleRows && r >= pin) Object.assign(h.style, { top: pinTop(r), zIndex: 7 }); tr.append(h);
-      for (let c = 0; c < C; c++) {
-        if (covered.has(r + ',' + c)) continue;
-        const td = tr.insertCell(), m = span.get(r + ',' + c), er = m ? m[2] : r, ec = m ? m[3] : c, st = styleAt(r, c), v = calc(r, c);
-        td.dataset.r = r; td.dataset.c = c;
-        if (m) { td.rowSpan = er - r + 1; td.colSpan = ec - c + 1; }
-        const fr = er < sh.titleRows && r >= pin, fc = ec < frozenCols;
-        if (fr || fc) { td.className = 'fix' + (fr && fc ? ' both' : fr ? ' head' : ''); if (fr) td.style.top = pinTop(r); if (fc) td.style.left = left[c] + 'px'; }
-        // Each cell draws its right and bottom edge; a neighbour's left/top border counts as the same line.
-        const line = (a, b, name) => { const x = a || b; if (x) td.style['border' + name] = `${LINE[x.style] || 1}px ${/dot|dash|double/i.test(x.style) ? x.style.replace(/.*dash.*/i, 'dashed').replace(/.*dot.*/i, 'dotted') : 'solid'} ${css(x.color) || '#20262e'}`; };
-        line(edge(r, ec, 'right'), ec + 1 < C && edge(r, ec + 1, 'left'), 'Right');
-        line(edge(er, c, 'bottom'), er + 1 < R && edge(er + 1, c, 'top'), 'Bottom');
-        const f = st.font || {}, al = st.alignment || {}, fill = st.fill && st.fill.pattern === 'solid' && css(st.fill.fgColor);
-        if (fill) { td.style.background = fill; if (fill === PLAN) td.classList.add('tint'); }
-        td.style.font = `${f.italic ? 'italic ' : ''}${f.bold ? '700 ' : ''}${(f.size || 11) * PX}px/1.2 "${(f.name || 'Arial').replace(/["\\;]/g, '')}", Arial, sans-serif`;
-        if (css(f.color)) td.style.color = css(f.color);
-        if (typeof v === 'number' && M.isDays(M.cell(sh, r, c))) { const d = M.DAYS.find(x => v < x[0]); td.style.background = css({ argb: d[1] }); td.style.color = css({ argb: d[2] }); }
-        if (c === verdict && r >= sh.titleRows && typeof v === 'string' && v.toUpperCase() === 'NC') { td.style.color = '#ff0000'; td.style.fontWeight = '700'; }
-        if (f.underline) td.style.textDecoration = 'underline';
-        const box = document.createElement('div'), txt = document.createElement('span'), text = M.format(v, st.numFmt);
-        const hor = al.horizontal && al.horizontal !== 'general' ? al.horizontal : typeof v === 'number' ? 'right' : 'left';
-        const ha = /^center/.test(hor) ? 'center' : hor === 'right' ? 'right' : 'left';
-        box.style.height = sum(sh.rows, rowPx, r, er + 1) - 2 + 'px';
-        box.style.justifyContent = ha === 'center' ? 'center' : ha === 'right' ? 'flex-end' : 'flex-start';
-        box.style.alignItems = al.vertical === 'middle' ? 'center' : al.vertical === 'top' ? 'flex-start' : 'flex-end';
-        td.style.textAlign = ha; txt.style.whiteSpace = al.wrapText ? 'pre-wrap' : 'pre'; txt.style.overflowWrap = 'anywhere';
-        const next = M.cell(sh, r, ec + 1);
-        if (!al.wrapText && !m && ha === 'left' && typeof v === 'string' && ec + 1 < C && (!next || (next.v == null && next.f == null)) && !covered.has(r + ',' + (ec + 1))) { box.className = 'spill'; td.classList.add('over'); txt.style.maxWidth = 'none'; }
-        if (locked(r, c)) { td.classList.add('lock'); td.title = 'Fixed format'; }
-        if (v && v.error) td.classList.add('err');
-        txt.textContent = text; box.append(txt); td.append(box);
-      }
-    }
-    if (foot.length > 1) foot.forEach(r => [...body.rows[r].cells].forEach(x => { x.style.bottom = under(r) + 'px'; }));
-    const host = $('sheet'); host.style.zoom = zoom / 100; host.style.setProperty('--mark', Math.max(12, 1020 / zoom) + 'px'); host.replaceChildren(table);
-    sh.images.forEach(g => { if (!media[g.media]) return; const i = new Image(); i.className = g.r < sh.titleRows && g.r >= pin ? 'pic' : 'pic in'; i.alt = ''; i.src = `data:image/${media[g.media].ext};base64,${media[g.media].b64}`; Object.assign(i.style, { width: g.w + 'px', height: g.h + 'px' });
-      const [r0, c0] = origin(g.r, g.c), cell = table.querySelector(`td[data-r="${r0}"][data-c="${c0}"]`); // the picture may start inside a merged block
-      if (cell) { i.style.left = left[g.c] - left[c0] + (g.co + g.w / 2) * wide - g.w / 2 + 'px'; i.style.top = top[g.r] - top[r0] + g.ro + 'px'; cell.append(i); } });
-    const total = top[R - 1] + rowPx(sh.rows[R - 1]);
-    // The box above "I AM RESPONSIBLE" is a button for the person's picture. The words are on screen only, not in the Excel.
-    const face = M.photoBox(sh), faceCell = face && table.querySelector(`td[data-r="${face[0]}"][data-c="${face[1]}"]`);
-    if (faceCell) {
-      const has = M.photosIn(sh, ...face, ...face).length, x = M.cell(sh, ...face);
-      if (has || !x || x.k === 1 || x.v == null && x.f == null) {
-        const b = doc.createElement('button'); b.type = 'button'; b.className = 'face' + (has ? ' has' : '') + (x && x.k === 1 ? ' over' : ''); b.dataset.do = 'picAdd'; b.textContent = has ? 'Change picture' : 'Click to upload picture'; faceCell.append(b);
-      }
-    }
-    if (sh.chart) {
-      const put = (at, cls, inside) => {
-        const k = cls === 'draw chart' ? wide : 1, x = left[at.c] + at.co * k, y = top[at.r] + at.ro, h = top[at.r2] + at.ro2 - y, w = k === 1 ? sum(sh.cols, c => M.colPx(c.w), at.c, at.c2) + at.co2 - at.co : left[at.c2] + at.co2 * wide - x, s = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        s.setAttribute('class', cls); s.setAttribute('width', w); s.setAttribute('height', h); Object.assign(s.style, { left: x + 'px', top: y + 'px' }); s.innerHTML = inside(w, h); host.append(s);
+    // A copy of template style `base` with the given borders, General number format.
+    derive(base, b, opts = {}) {
+      const key = base + "#" + JSON.stringify(b) + "#" + JSON.stringify(opts);
+      if (this.cache.has(key)) return this.cache.get(key);
+      let xf = this.xfs[base];
+      const set = (attr, val) => {
+        const re = new RegExp("\\s" + attr + '="[^"]*"');
+        xf = re.test(xf) ? xf.replace(re, ` ${attr}="${val}"`) : xf.replace(/^<xf\b/, `<xf ${attr}="${val}"`);
       };
-      put(sh.chart.at, 'draw chart', (w, h) => M.chartSvg(book, sh.chart, w, h));
-      M.arrowsOf(sh.chart).forEach(a => put(a.at, 'draw arrow ' + a.kind + (a.result ? ' result' : ''), (w, h) => M.arrowSvg(a.kind, w, h)));
+      set("borderId", this.border(b));
+      set("applyBorder", "1");
+      set("numFmtId", opts.numFmt || 0);
+      if (opts.noFill) {
+        set("fillId", 0);
+      }
+      if (opts.font !== undefined) {
+        set("fontId", opts.font);
+        set("applyFont", "1");
+      }
+      if (opts.vertical) xf = xf.replace(/vertical="[^"]*"/, `vertical="${opts.vertical}"`);
+      if (opts.horizontal) xf = xf.replace(/horizontal="[^"]*"/, `horizontal="${opts.horizontal}"`);
+      if (opts.rotation !== undefined) xf = xf.replace(/\stextRotation="[^"]*"/, opts.rotation ? ` textRotation="${opts.rotation}"` : "");
+      const id = this.xfs.length + this.newXfs.length;
+      this.newXfs.push(xf);
+      this.cache.set(key, id);
+      return id;
     }
-    $('result').value = sh.chart ? sh.chart.result : '';
-    let page = 1;
-    sh.rows.forEach((k, r) => { if (k.br && r < R - 1) { page++; mark('r', { top: top[r] + rowPx(k) - 2 + 'px', width: width + 'px' }, 'Page ' + page); } });
-    let part = 1;
-    sh.cols.forEach((k, c) => { if (k.br && c < C - 1) { part++; mark('c', { left: left[c] + colPx(k) - 2 + 'px', height: total + 'px' }, 'New page across'); } });
-    function mark(cls, st, label) { const d = document.createElement('div'); d.className = 'brk ' + cls; Object.assign(d.style, st); const b = document.createElement('b'); b.textContent = label; d.append(b); host.append(d); }
-
-    FOOT.forEach(([id, part, k]) => { $(id).parentNode.hidden = !sh[part]; if (sh[part]) $(id).value = sh[part][k]; });
-    const pg = M.pages(sh);
-    $('pages').textContent = `${pg.overflow ? 'At least ' : ''}${pg.count} printed page${pg.count > 1 ? 's' : ''}, ${sh.paper === 8 ? 'A3' : 'A4'} ${sh.landscape ? 'landscape' : 'portrait'}, ${pg.scale}% size${pg.overflow ? '. Too long to fit: add a page break' : pg.scale < 25 ? '. Small print: add a page break to print larger' : ''}`;
-    $('orient').value = sh.landscape ? 'l' : 'p'; $('paper').value = sh.paper; $('zoom').value = view;
-    // Rebuilt only when the sheets change: a click that also ends typing in a box would otherwise lose its button.
-    const names = JSON.stringify(book.sheets.map(s => [s.name, !!s.hidden]));
-    if ($('tabs').dataset.names !== names) {
-      $('tabs').dataset.names = names;
-      $('tabs').replaceChildren(...book.sheets.map((s, i) => { const b = document.createElement('button'); b.textContent = s.name.trim().replace(/^check list\s*-\s*(?=\S)/i, ''); b.title = s.name.trim(); if (s.hidden) { const q = document.createElement('small'); q.textContent = ' (hidden in Excel)'; b.append(q); } b.onclick = () => { commit(); tab = i; sel = home(); render(); save(); $('scroll').scrollTo(0, 0); }; return b; }));
+    // Style `s` with the orange fill of the format (fill 7, as in the Amendment History header):
+    // a selected Control Plan stage. Text centred.
+    highlight(s) {
+      return this.withFill(s, 7, true);
     }
-    [...$('tabs').children].forEach((b, i) => b.setAttribute('aria-current', i === tab));
-    if (doc.activeElement !== $('fname')) $('fname').value = fileName();
-    paintSel();
+    // A solid fill of colour `rgb` (e.g. "FFFFFF00"), added to the style sheet once.
+    solidFill(rgb) {
+      const key = "fill#" + rgb;
+      if (this.cache.has(key)) return this.cache.get(key);
+      this.newFills = this.newFills || [];
+      const fills = /<fills count="(\d+)">/.exec(this.xml);
+      const id = +fills[1] + this.newFills.length;
+      this.newFills.push(`<fill><patternFill patternType="solid"><fgColor rgb="${rgb}"/><bgColor indexed="64"/></patternFill></fill>`);
+      this.cache.set(key, id);
+      return id;
+    }
+    // Style `s` with fill `fillId` (and text centred if `center`).
+    withFill(s, fillId, center) {
+      const key = s + "#fill" + fillId + (center ? "c" : "");
+      if (this.cache.has(key)) return this.cache.get(key);
+      let xf = s < this.xfs.length ? this.xfs[s] : this.newXfs[s - this.xfs.length];
+      xf = xf.replace(/\sfillId="[^"]*"/, ` fillId="${fillId}"`);
+      if (!/applyFill=/.test(xf)) xf = xf.replace(/^<xf\b/, '<xf applyFill="1"');
+      if (center)
+        xf = /horizontal="/.test(xf) ? xf.replace(/horizontal="[^"]*"/, 'horizontal="center"') : xf.replace(/<alignment\b/, '<alignment horizontal="center"');
+      const id = this.xfs.length + this.newXfs.length;
+      this.newXfs.push(xf);
+      this.cache.set(key, id);
+      return id;
+    }
+    // Style `s` with its cell locked (protected sheet) or open for typing.
+    protect(s, open) {
+      const key = s + (open ? "#open" : "#locked");
+      if (this.cache.has(key)) return this.cache.get(key);
+      let xf = s < this.xfs.length ? this.xfs[s] : this.newXfs[s - this.xfs.length];
+      const isOpen = /<protection\b[^>]*locked="0"/.test(xf);
+      let id = s;
+      if (isOpen !== open) {
+        xf = xf.replace(/<protection\b[^>]*\/>/, "").replace(/\sapplyProtection="[^"]*"/, "");
+        if (open) {
+          xf = xf.replace(/^<xf\b/, '<xf applyProtection="1"');
+          xf = /\/>$/.test(xf) ? xf.replace(/\/>$/, '><protection locked="0"/></xf>') : xf.replace(/<\/xf>$/, '<protection locked="0"/></xf>');
+        }
+        id = this.xfs.length + this.newXfs.length;
+        this.newXfs.push(xf);
+      }
+      this.cache.set(key, id);
+      return id;
+    }
+    render() {
+      let xml = this.xml;
+      if (this.newFills && this.newFills.length)
+        xml = xml.replace(/<fills count="(\d+)">([\s\S]*?)<\/fills>/, (m, n, inner) =>
+          `<fills count="${+n + this.newFills.length}">${inner}${this.newFills.join("")}</fills>`);
+      xml = xml.replace(/<borders count="\d+">([\s\S]*?)<\/borders>/, (m, inner) =>
+        `<borders count="${this.borders.length + this.newBorders.length}">${inner}${this.newBorders.join("")}</borders>`
+      );
+      xml = xml.replace(/<cellXfs count="\d+">([\s\S]*?)<\/cellXfs>/, (m, inner) =>
+        `<cellXfs count="${this.xfs.length + this.newXfs.length}">${inner}${this.newXfs.join("")}</cellXfs>`
+      );
+      return xml;
+    }
   }
 
-  /* ---------- selection ---------- */
-  const home = () => { const sh = sheet(), side = M.sideways(book, sh); if (side) return { r: side.cat, c: side.across.from, r2: side.cat, c2: side.across.from }; const r = Math.min(sh.titleRows, sh.rows.length - 1), fed = book.sheets.find(s => s !== sh && s.chart && s.chart.src === sh.name), c = fed ? fed.chart.cat : 0; return { r, c, r2: r, c2: c }; };
-  function clampSel() { const sh = sheet(), R = sh.rows.length - 1, C = sh.cols.length - 1; sel.r = Math.min(sel.r, R); sel.r2 = Math.min(sel.r2, R); sel.c = Math.min(sel.c, C); sel.c2 = Math.min(sel.c2, C); }
-  // The selected rectangle, widened so that it never cuts through a merged block.
-  function range() {
-    const a = [Math.min(sel.r, sel.r2), Math.min(sel.c, sel.c2), Math.max(sel.r, sel.r2), Math.max(sel.c, sel.c2)];
-    return sel.line ? a : whole(a);
+  // ------------------------------------------------------------ sheet model
+  class Sheet {
+    constructor(key) {
+      this.key = key;
+      this.tpl = T.sheets[key];
+      this.rows = new Map(); // r -> {ht, cells: Map(col -> xml-producing obj)}
+      this.merges = [];
+      this.validations = [];
+      this.rowBreaks = []; // manual page breaks after these rows
+      this.inputs = new Set(); // cells the user types in; every other cell is locked
+    }
+    // Mark cells c1..c2 x r1..r2 as user input (unlocked on the protected sheet).
+    input(c1, r1, c2 = c1, r2 = r1) {
+      for (let r = r1; r <= r2; r++) for (const c of colRange(c1, c2)) this.inputs.add(c + r);
+    }
+    row(r) {
+      if (!this.rows.has(r)) this.rows.set(r, { ht: null, cells: new Map() });
+      return this.rows.get(r);
+    }
+    height(r, ht) {
+      this.row(r).ht = ht;
+    }
+    // value: undefined/null | {str} | {num} | {f} | {is} (raw inline xml) | {n} (raw number)
+    set(c, r, s, value) {
+      this.row(r).cells.set(c, { s, value: value || null });
+    }
+    merge(c1, r1, c2, r2) {
+      if (c1 === c2 && r1 === r2) return;
+      this.merges.push(`${c1}${r1}:${c2}${r2}`);
+    }
+    // Copy a row of the format to row `r` (styles + fixed text).
+    copyRow(srcRow, r, ht) {
+      const src = this.tpl.rows[srcRow];
+      if (!src) throw new Error(`Template row ${srcRow} missing for ${this.key}`);
+      this.height(r, ht !== undefined ? ht : src.ht);
+      for (const [c, s, v] of src.cells) this.set(c, r, s, v);
+    }
+    // Copy format merges that lie completely inside rows [r1, r2], shifted by `offset`.
+    copyMerges(r1, r2, offset = 0) {
+      for (const ref of this.tpl.merges) {
+        const [a, b] = ref.split(":").map(parseRef);
+        if (a.r >= r1 && b.r <= r2) this.merge(a.c, a.r + offset, b.c, b.r + offset);
+      }
+    }
+    cellXml(c, r, cell, st) {
+      const ref = c + r;
+      const v = cell.value;
+      cell = { s: st.protect(cell.s, this.inputs.has(ref)), value: v };
+      if (!v) return `<c r="${ref}" s="${cell.s}"/>`;
+      if (v.f !== undefined) return `<c r="${ref}" s="${cell.s}"><f>${esc(v.f)}</f></c>`;
+      if (v.num !== undefined) return `<c r="${ref}" s="${cell.s}"><v>${v.num}</v></c>`;
+      if (v.n !== undefined) return `<c r="${ref}" s="${cell.s}"><v>${v.n}</v></c>`;
+      if (v.is !== undefined) return `<c r="${ref}" s="${cell.s}" t="inlineStr"><is>${v.is}</is></c>`;
+      if (v.str !== undefined)
+        return `<c r="${ref}" s="${cell.s}" t="inlineStr"><is><t xml:space="preserve">${esc(v.str)}</t></is></c>`;
+      return `<c r="${ref}" s="${cell.s}"/>`;
+    }
+    render(opts) {
+      const rowNums = [...this.rows.keys()].sort((a, b) => a - b);
+      let data = "";
+      for (const r of rowNums) {
+        const row = this.rows.get(r);
+        const cols = [...row.cells.keys()].sort((a, b) => colNum(a) - colNum(b));
+        const ht = row.ht ? ` ht="${row.ht}" customHeight="1"` : "";
+        data += `<row r="${r}"${ht}>` + cols.map((c) => this.cellXml(c, r, row.cells.get(c), opts.st)).join("") + "</row>";
+      }
+      let tail = this.tpl.tail.replace(/<headerFooter\b[^>]*\/>|<headerFooter\b[\s\S]*?<\/headerFooter>/, "");
+      // Page numbers "Page 1 of n", "Page 2 of n", ... (n = &N, the pages printed). The Control
+      // Plan shows its page number in cell P1 instead of the header on its first page.
+      const hdr = `<oddHeader>&amp;RPage &amp;P of ${opts.pageNo || "&amp;N"}</oddHeader>`;
+      const hf = opts.firstPageInCell
+        ? `<headerFooter differentFirst="1">${hdr}<firstHeader></firstHeader></headerFooter>`
+        : `<headerFooter>${hdr}</headerFooter>`;
+      // Fit to page width only, so long sheets continue on further pages.
+      tail = tail.replace(/<pageSetup\b([^>]*?)\/>/, (m, a) =>
+        (/fitToHeight=/.test(a) ? m : `<pageSetup${a} fitToHeight="0"/>`) + hf
+      );
+      if (this.rowBreaks.length) {
+        // after the header/footer, before any column breaks
+        const rb = `<rowBreaks count="${this.rowBreaks.length}" manualBreakCount="${this.rowBreaks.length}">` +
+          this.rowBreaks.map((r) => `<brk id="${r}" max="16383" man="1"/>`).join("") + "</rowBreaks>";
+        tail = /<colBreaks/.test(tail) ? tail.replace("<colBreaks", () => rb + "<colBreaks") : tail + rb;
+      }
+      const merges = this.merges.length
+        ? `<mergeCells count="${this.merges.length}">` + this.merges.map((m) => `<mergeCell ref="${m}"/>`).join("") + "</mergeCells>"
+        : "";
+      const dv = this.validations.length
+        ? `<dataValidations count="${this.validations.length}">${this.validations.join("")}</dataValidations>`
+        : "";
+      // Same view and zoom as the format (the PFMEA opens in Page Break Preview).
+      const view = Object.assign({ zoomScale: String(opts.zoom), zoomScaleNormal: String(opts.zoom) }, this.tpl.view || {});
+      const order = ["view", "zoomScale", "zoomScaleNormal", "zoomScaleSheetLayoutView", "zoomScalePageLayoutView"];
+      const viewAttrs = order.filter((k) => view[k]).map((k) => ` ${k}="${view[k]}"`).join("");
+      return (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ' +
+        'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="x14ac" ' +
+        'xmlns:x14ac="http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac">' +
+        '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' +
+        `<sheetViews><sheetView showGridLines="0"${opts.selected ? ' tabSelected="1"' : ""}${viewAttrs} workbookViewId="0"/></sheetViews>` +
+        this.tpl.format +
+        // Control Plan: the format's column styles have left/right borders, which drew lines down
+        // every empty row below the sheet; empty rows use the same style without borders (10).
+        (this.key === "cp" ? this.tpl.cols.replace(/style="2[0-5]"/g, 'style="10"') : this.tpl.cols) +
+        `<sheetData>${data}</sheetData>` +
+        // Optionally protected without a password (Review > Unprotect Sheet): only the input cells
+        // can be typed in; row heights and column widths can still be changed. Unprotected, everything
+        // can be edited and merged in Excel.
+        (opts.protect ? '<sheetProtection sheet="1" objects="1" scenarios="1" formatColumns="0" formatRows="0"/>' : "") +
+        merges +
+        dv +
+        tail +
+        '<drawing r:id="rId1"/>' +
+        "</worksheet>"
+      );
+    }
   }
-  // Rows/columns for structural tools: the picked lines themselves, not those pulled in by merges.
-  const picked = ax => ax === 'r' ? [Math.min(sel.r, sel.r2), Math.max(sel.r, sel.r2)] : [Math.min(sel.c, sel.c2), Math.max(sel.c, sel.c2)];
-  // Widens an area so that no merged block is cut in half.
-  function whole(a) {
-    for (let again = true; again;) { again = false; for (const m of sheet().merges) if (m[0] <= a[2] && m[2] >= a[0] && m[1] <= a[3] && m[3] >= a[1]) { const n = [Math.min(a[0], m[0]), Math.min(a[1], m[1]), Math.max(a[2], m[2]), Math.max(a[3], m[3])]; if (n.join() !== a.join()) { a = n; again = true; } } }
-    return a;
-  }
-  // The cells that merging acts on. Picking a column by its letter means the rows between the headings and the signatures.
-  function area() {
-    const sh = sheet(), a = range(); if (!sel.line) return a;
-    if (sel.line === 'c') { const s = signatureRow(sh), top = sh.titleRows < sh.rows.length ? sh.titleRows : 0; a[0] = top; a[2] = s > top ? s - 1 : sh.rows.length - 1; }
-    return whole(a);
-  }
-  // The merged cells that pressing Merge would make. One whole row or column keeps blocks shared with its neighbours.
-  function mergeBlocks() {
-    const sh = sheet(), line = sel.line === 'r' && sel.r === sel.r2 ? 'r' : sel.line === 'c' && sel.c === sel.c2 ? 'c' : '';
-    let a = area();
-    if (line === 'c') { const s = signatureRow(sh); a = [sh.titleRows < sh.rows.length ? sh.titleRows : 0, sel.c, s > sh.titleRows ? s - 1 : sh.rows.length - 1, sel.c]; } else if (line) a = [sel.r, 0, sel.r, sh.cols.length - 1];
-    if (!line && M.hasLocked(sh, ...a)) return { why: 'The column names and the PREPARED BY / APPROVED BY line are part of the format, so they cannot be merged.', list: [] };
-    const list = (line ? M.mergeRuns(sh, line, ...a) : [a]).filter(m => (m[0] !== m[2] || m[1] !== m[3]) && !sh.merges.some(x => x.join() === m.join()));
-    return { list, why: list.length ? '' : !line && M.mergeAt(sh, a[0], a[1]) ? 'This is already one merged cell. Choose more rows or columns.' : 'Choose the rows and columns to merge, or drag across the cells in the sheet.' };
-  }
-  const addr = m => M.colName(m[1]) + (m[0] + 1) + ':' + M.colName(m[3]) + (m[2] + 1);
-  function paintMerge() {
-    const open = !$('mergeBox').hidden, { list, why } = open ? mergeBlocks() : { list: [] };
-    $('sheet').querySelectorAll('td').forEach(td => { const r = +td.dataset.r, c = +td.dataset.c; td.classList.toggle('pick', list.some(m => r >= m[0] && r <= m[2] && c >= m[1] && c <= m[3])); });
-    if (!open) return;
-    const sh = sheet(), cut = t => (t = t.replace(/\s+/g, ' ').trim(), t.length > 34 ? t.slice(0, 33) + '…' : t), label = (r, c) => { const [y, x] = origin(r, c); return cut(M.format(calc(y, x), styleAt(y, x).numFmt)); };
-    const fill = (id, items, v) => { $(id).replaceChildren(...items.map(([i, t]) => new Option(t, i))); $(id).value = v; };
-    const rows = [], cols = sh.cols.map((k, c) => [c, `${M.colName(c)}  ${sh.titleRows ? label(sh.titleRows - 1, c) : ''}`]), kpi = Math.max(0, sh.titleCols - 1);
-    sh.rows.forEach((k, r) => { if (!M.hasLocked(sh, r, 0, r, sh.cols.length - 1)) rows.push([r, `${r + 1}  ${sh.titleCols ? label(r, r < sh.titleRows ? 1 : kpi) : ''}`]); });
-    const [r1, r2] = picked('r'), [c1, c2] = picked('c');
-    fill('mr1', rows, r1); fill('mr2', rows, r2); fill('mc1', cols, c1); fill('mc2', cols, c2);
-    $('mergeGo').disabled = !list.length;
-    $('mergeInfo').textContent = why || (list.length === 1 ? `${addr(list[0])} will become one cell.` : `These will each become one cell: ${list.map(addr).join(', ')}.`);
-  }
-  const origin = (r, c) => { const m = M.mergeAt(sheet(), r, c); return m ? [m[0], m[1]] : [r, c]; };
-  function paintSel(reveal) {
-    const sh = sheet(), a = range(), [or, oc] = origin(sel.r, sel.c), host = $('sheet');
-    host.querySelectorAll('td').forEach(td => {
-      const r = +td.dataset.r, c = +td.dataset.c, er = r + td.rowSpan - 1, ec = c + td.colSpan - 1;
-      td.classList.toggle('sel', r <= a[2] && er >= a[0] && c <= a[3] && ec >= a[1] && (a[0] !== a[2] || a[1] !== a[3]));
-      td.classList.toggle('cur', r === or && c === oc);
+
+  // Thin box with optional overrides, e.g. box({l:"medium"}).
+  const box = (o = {}) => Object.assign({ l: "thin", r: "thin", t: "thin", b: "thin" }, o);
+
+  // Control Plan columns the user can merge over several rows (the website's "Merge" tools)
+  // (sl: only from the PFMEA's merged SL cells, "SL merges in the Control Plan too")
+  const CP_MERGE_COLS = { sl: "E", productChar: "F", cls: "G", spec: "H", method: "I", lc: "J", size: "K", freq: "L", poka: "M", control: "N", resp: "O" };
+  // PFMEA columns that can be merged over several rows of a process (all of them)
+  const FMEA_MERGE_COLS = { sl: "C", fn: "D", mode: "E", effect: "F", sev: "G", cls: "H", cause: "I", occ: "J", prevention: "K",
+    detection: "L", det: "M", rpn: "N", action: "O", resp: "P", taken: "Q", s: "R", o: "S", d: "T", rpn2: "U" };
+  // a process's valid merges: known column, 0 <= a < b < number of rows, no overlaps in a column
+  // (PFMEA: not over a page break either)
+  function cpMerges(proc, k, cols = CP_MERGE_COLS, rows = null) {
+    const out = [];
+    (Array.isArray(proc.merges) ? proc.merges : []).forEach((m) => {
+      if (!m || !cols[m.f]) return;
+      const a = Math.max(0, Math.floor(+m.a)), b = Math.min(k - 1, Math.floor(+m.b));
+      if (!(b > a)) return;
+      if (rows && rows.slice(a + 1, b + 1).some((row) => row && row.newPage)) return;
+      if (out.some((o) => o.f === m.f && a <= o.b && b >= o.a)) return;
+      out.push({ f: m.f, a, b });
     });
-    host.querySelectorAll('th[data-row]').forEach(x => x.classList.toggle('on', +x.dataset.row >= a[0] && +x.dataset.row <= a[2]));
-    host.querySelectorAll('th[data-col]').forEach(x => x.classList.toggle('on', +x.dataset.col >= a[1] && +x.dataset.col <= a[3]));
-    $('ref').textContent = M.colName(oc) + (or + 1);
-    $('bar').value = rawText(or, oc); $('bar').readOnly = locked(or, oc);
-    const [r1, r2] = picked('r'), [c1, c2] = picked('c'), b = n => document.querySelector(`.tools [data-do=${n}], footer [data-do=${n}]`);
-    if (doc.activeElement !== $('rowCount')) { const e = entryRows(); $('rowCount').value = e ? e[1] - e[0] + 1 : ''; }
-    b('undo').disabled = !undo.length; b('redo').disabled = !redo.length;
-    b('rowDelete').disabled = r2 - r1 + 1 >= sh.rows.length; b('colDelete').disabled = c2 - c1 + 1 >= sh.cols.length;
-    b('breakRow').textContent = sh.rows[r2].br ? 'Remove row break' : 'Break below row'; b('breakRow').disabled = r2 >= sh.rows.length - 1;
-    b('breakCol').textContent = sh.cols[c2].br ? 'Remove column break' : 'Break after column'; b('breakCol').disabled = c2 >= sh.cols.length - 1;
-    b('breakClear').disabled = !sh.rows.some(x => x.br) && !sh.cols.some(x => x.br);
-    b('colHide').textContent = sh.cols[c1].hidden ? 'Show in Excel' : 'Hide in Excel';
-    const g = area(), fixed = M.hasLocked(sh, ...g);
-    b('unmerge').disabled = fixed || !sh.merges.some(m => m[0] <= g[2] && m[2] >= g[0] && m[1] <= g[3] && m[3] >= g[1]);
-    b('picRemove').disabled = !photosHere().length;
-    b('sheetDelete').disabled = book.sheets.filter((s, i) => i !== tab && !s.hidden).length === 0;
-    paintMerge();
-    if (reveal) show(or, oc);
-  }
-  function show(r, c) {
-    const td = $('sheet').querySelector(`td[data-r="${r}"][data-c="${c}"]`), box = $('scroll'); if (!td) return;
-    const sh = sheet(), z = zoom / 100, t = td.getBoundingClientRect(), b = box.getBoundingClientRect();
-    const T = b.top + (HEAD + sum(sh.rows, rowPx, pinFrom(sh), sh.titleRows)) * z, L = b.left + (SIDE + sum(sh.cols, colPx, 0, Math.min(sh.titleCols, 3))) * z;
-    const foot = bottomRows(sh), B = b.bottom - 18 - (foot.length && r < foot[0] ? foot.reduce((n, x) => n + rowPx(sh.rows[x]), 0) * z : 0), fed = sh.chart && foot.includes(r);
-    if (fed) { const ch = $('sheet').querySelector('.chart'); if (ch) box.scrollTop += ch.getBoundingClientRect().top - b.top - HEAD * z - 4; } // the chart is in view while its figures are typed
-    else
-    if (r >= sh.titleRows || r < pinFrom(sh)) { if (t.top < T) box.scrollTop -= T - t.top; else if (t.bottom > B) box.scrollTop += Math.min(t.bottom - B, t.top - T); }
-    if (c >= sh.titleCols) { if (t.left < L) box.scrollLeft -= L - t.left; else if (t.right > b.right - 18) box.scrollLeft += Math.min(t.right - b.right + 18, t.left - L); }
-  }
-  function move(dr, dc, extend) {
-    const sh = sheet();
-    if (extend) { sel.line = null; sel.r2 = Math.max(0, Math.min(sh.rows.length - 1, sel.r2 + dr)); sel.c2 = Math.max(0, Math.min(sh.cols.length - 1, sel.c2 + dc)); return paintSel(); }
-    const m = M.mergeAt(sh, sel.r, sel.c) || [sel.r, sel.c, sel.r, sel.c];
-    let r = dr > 0 ? m[2] + dr : dr < 0 ? m[0] + dr : sel.r, c = dc > 0 ? m[3] + dc : dc < 0 ? m[1] + dc : sel.c;
-    r = Math.max(0, Math.min(sh.rows.length - 1, r)); c = Math.max(0, Math.min(sh.cols.length - 1, c));
-    sel = { r, c, r2: r, c2: c }; paintSel(true);
+    return out;
   }
 
-  /* ---------- typing ---------- */
-  function setCell(r, c, text) {
-    const sh = sheet(), had = M.cell(sh, r, c), st = styleAt(r, c);
-    if (had && had.k === 1) return;
-    if (had && had.k === 2) { had.v = (had.p + (had.p.endsWith("'") ? '' : ' ') + text.trim()).trim(); return; }
-    if (text === M.editText(had, st.numFmt)) return;
-    const p = M.parse(text, st.numFmt); if (p.v == null && p.f == null && !had) return;
-    const x = M.ensure(sh, r, c); x.v = p.v ?? null; if (p.f != null) x.f = p.f; else delete x.f;
-    if (typeof x.v === 'string' && x.v.includes('\n') && !(st.alignment && st.alignment.wrapText)) x.s = M.styleId(book, { ...st, alignment: { ...st.alignment, wrapText: true } });
+  // Style every cell of a merged block so its outline draws correctly, then merge.
+  function block(sh, c1, r1, c2, r2, s, value, input = true) {
+    for (let r = r1; r <= r2; r++) for (const c of colRange(c1, c2)) sh.set(c, r, s, null);
+    if (value) sh.set(c1, r1, s, value);
+    sh.merge(c1, r1, c2, r2);
+    if (input) sh.input(c1, r1, c2, r2);
   }
-  function growRow(r, c) { // Excel would cut off wrapped text that is taller than its row
-    const m = M.mergeAt(sheet(), r, c); if (m && m[2] > m[0]) return;
-    const s = $('sheet').querySelector(`td[data-r="${r}"][data-c="${c}"] span`); if (!s || s.style.whiteSpace !== 'pre-wrap') return;
-    const box = s.parentNode; if (wide !== 1) box.style.width = sum(sheet().cols, k => M.colPx(k.w), c, (m ? m[3] : c) + 1) - 1 + 'px'; // measure at the width Excel will use
-    const need = (s.offsetHeight + 8) / PX; box.style.width = ''; if (need > sheet().rows[r].h) { sheet().rows[r].h = Math.min(409, Math.ceil(need)); render(); save(); }
+
+
+  // ------------------------------------------------------------ document
+  // The website's data (see index.html). Every field is optional.
+  //   header: customer, partName, cusPartNo, microtechPartNo, coreTeam, enactmentDate,
+  //           preparedBy, approvedBy, pfdNo, pfdRevNo, pfdRevDate,
+  //           fmeaNo, keyContact, model, teamMembers, fmeaEnactmentDate
+  //   steps:  [{no, desc, machine, variation, symbols[], moveTo, moveBy, moveSymbols[],
+  //             productChar, processChar}]                                    (Process Flow)
+  //   fmeaProcs: [{no, desc, fmeaNewPage, fmea:[{sl, newPage, fn, mode, effect, sev, cls, cause, occ,
+  //             prevention, detection, det, action, resp, taken, s, o, d}]}]    (PFMEA)
+  //   revisions:   [{no, date, details}]
+  //   controlPlans:[{stageList:[{label, on}], keyContact, cpNo, coreTeam, controlledBy, supplier, note,
+  //                  amendments:[{rev, desc, date, ecn}],
+  //                  procs:[{no, desc, machine, reaction,
+  //                          rows:[{productChar, cls, spec, method, lc, size, freq, poka, control, resp}],
+  //                          merges:[{f, a, b}]}]}]   (rows a..b of field f (lc ... resp) are one merged cell
+  //                                                    holding row a's entry)
+  //                  (control method and responsibility per row too; older data had one "control" / "resp"
+  //                  per process, still printed merged when no row has its own)
+  //                  (sample size and frequency per row, not merged: the user merges in Excel if needed;
+  //                  older data had one "sample" per process, still printed merged when no row has its own)
+  // Each section has its own processes. (Older data had one shared "steps" list with
+  // steps[].fmea and controlPlans[].steps[stepId]; that is still read.)
+  const SYMBOL_COLS = { storage: 5, transport: 6, operation: 7, inspection: 8, opinsp: 9, delay: 10, rework: 11, rejection: 12 };
+
+  function blankDoc(nSteps, nRows) {
+    const steps = [];
+    for (let i = 0; i < nSteps; i++) {
+      steps.push({ id: "s" + i, fmea: Array.from({ length: nRows }, () => ({})) });
+    }
+    const cpSteps = {};
+    steps.forEach((s) => (cpSteps[s.id] = { rows: Array.from({ length: nRows }, () => ({})) }));
+    return { header: {}, steps, revisions: [{}, {}, {}, {}, {}], controlPlans: [{ steps: cpSteps, amendments: [{}, {}, {}, {}, {}, {}] }] };
   }
-  function enter(r, c, text) { change(() => setCell(r, c, text)); growRow(r, c); }
-  function edit(first) {
-    if (editing) return;
-    const [r, c] = origin(sel.r, sel.c), td = $('sheet').querySelector(`td[data-r="${r}"][data-c="${c}"]`); if (!td) return;
-    const face = M.photoBox(sheet()); if (face && face.join() === r + ',' + c && (locked(r, c) || rawText(r, c) === '')) { if (first == null) DO.picAdd(); else toast('This box is for the person\'s picture. Click it to upload one.', true); return; }
-    if (locked(r, c)) { toast(FIXED, true); return; }
-    show(r, c);
-    const t = document.createElement('textarea'); t.value = first != null ? first : rawText(r, c);
-    t.setAttribute('aria-label', 'Value for ' + M.colName(c) + (r + 1));
-    editing = { r, c, t }; td.classList.add('typing'); td.append(t);
-    // The box grows downwards so that every line stays visible.
-    const grow = () => { t.style.height = ''; if (t.scrollHeight > t.clientHeight) t.style.height = t.scrollHeight + 'px'; };
-    t.oninput = grow; grow(); t.focus({ preventScroll: true }); t.setSelectionRange(t.value.length, t.value.length);
-    t.onblur = () => commit();
-    t.onkeydown = e => {
-      e.stopPropagation();
-      if (e.isComposing) return;
-      if (e.key === 'Escape') { editing = null; t.onblur = null; t.remove(); td.classList.remove('typing'); focusGrid(); }
-      // Enter, with or without Shift or Alt, starts a new line in the same cell. Tab or Ctrl+Enter finishes it.
-      else if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); t.setRangeText('\n', t.selectionStart, t.selectionEnd, 'end'); grow(); }
-      else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); commit(); focusGrid(); e.key === 'Enter' ? move(1, 0) : move(0, e.shiftKey ? -1 : 1); }
-      else if (first != null && !t.value.includes('\n') && /^Arrow/.test(e.key)) { e.preventDefault(); commit(); focusGrid(); arrow(e.key); }
+
+  const clean = (v) => (v === undefined || v === null ? "" : String(v).replace(/\r\n?/g, "\n").trim());
+  const text = (v) => (clean(v) ? { str: clean(v) } : null);
+  // Ratings are numbers in Excel; anything else is kept as text.
+  const rating = (v) => {
+    const s = clean(v);
+    if (!s) return null;
+    return /^\d+(\.\d+)?$/.test(s) ? { num: +s } : { str: s };
+  };
+  const stepNo = (step, i) => clean(step.no) || String((i + 1) * 10);
+  // SL # of each PFMEA row: what was typed, else one more than the row before (1, 2, 3 ...).
+  // Rows inside a merged SL cell (merges: [{f:"sl", a, b}]) share the number of the merge's first row.
+  function slNumbers(rows, merges) {
+    let n = 0;
+    const out = [];
+    const under = (j) => (merges || []).find((m) => m && m.f === "sl" && j > m.a && j <= m.b);
+    rows.forEach((row, j) => {
+      const m = under(j);
+      out.push(m && out[m.a] != null ? out[m.a] : one(row));
+    });
+    return out;
+    function one(row) {
+      const t = clean(row.sl);
+      if (t) {
+        if (/^\d+$/.test(t)) n = +t;
+        return t;
+      }
+      n += 1;
+      return String(n);
+    }
+  }
+
+  // Column widths from the format, for sizing rows to their text.
+  function colWidths(tpl) {
+    const w = {};
+    const re = /<col\b([^>]*)\/?>/g;
+    let m;
+    while ((m = re.exec(tpl.cols))) {
+      const a = m[1];
+      const min = +/min="(\d+)"/.exec(a)[1], max = +/max="(\d+)"/.exec(a)[1];
+      const wd = +(/width="([\d.]+)"/.exec(a) || [0, 8.43])[1];
+      for (let c = min; c <= Math.min(max, 60); c++) w[colName(c)] = wd;
+    }
+    return (cols) => cols.reduce((s, c) => s + (w[c] || 8.43), 0);
+  }
+  // Lines a text needs in a column `width` wide (12 pt text, wrapped).
+  function lines(v, width) {
+    const s = clean(v);
+    if (!s) return 0;
+    const per = Math.max(4, Math.floor(width * 0.95) - 1);
+    return s.split("\n").reduce((n, part) => n + Math.max(1, Math.ceil(part.length / per)), 0);
+  }
+  const LINE_PT = 16.5;
+  const fitHeight = (min, nLines) => Math.max(min, Math.ceil(nLines * LINE_PT + 6));
+
+  // Put a value in a template cell, keeping its style. `fixed`: a generated value
+  // (locked); otherwise it is a user input cell.
+  function put(sh, c, r, v, fixed) {
+    const cell = sh.row(r).cells.get(c);
+    sh.set(c, r, cell ? cell.s : 0, v);
+    if (!fixed) sh.input(c, r);
+  }
+
+  // Header input cell: value + taller row when the text needs more lines.
+  function putFit(sh, W, c, r, v, cols) {
+    put(sh, c, r, v);
+    if (!v || !v.str) return;
+    const need = fitHeight(0, lines(v.str, W(cols)));
+    if (need > (sh.row(r).ht || 15)) sh.height(r, need);
+  }
+
+  // ------------------------------------------------------- signature row
+  // Optional "PREPARED BY / CHECKED BY / APPROVED BY" row at the end of a sheet.
+  // groups: [[firstCol, lastCol] x 3]. Bold 12 pt Cambria (font 15 of the format).
+  const SIGN_LABELS = ["PREPARED  BY:", "CHECKED BY:", "APPROVED BY :"];
+  function signRow(sh, st, r, groups) {
+    sh.height(r, 30);
+    const left = groups[0][0], right = groups[groups.length - 1][1];
+    groups.forEach(([c1, c2], g) => {
+      const s = st.derive(284, box({ l: c1 === left ? "medium" : "thin", r: c2 === right ? "medium" : "thin", t: "medium", b: "medium" }),
+        { font: 15, noFill: true, horizontal: "left", vertical: "center" });
+      // inner cells of the block: only the top / bottom lines
+      const inner = st.derive(284, { t: "medium", b: "medium", r: c2 === right ? "medium" : undefined }, { font: 15, noFill: true });
+      for (const c of colRange(c1, c2)) sh.set(c, r, c === c1 ? s : c === c2 ? s : inner, null);
+      sh.set(c1, r, s, { str: SIGN_LABELS[g] });
+      sh.merge(c1, r, c2, r);
+    });
+  }
+
+  // ------------------------------------------------------------------- PFD
+  function buildPFD(st, cfg, D) {
+    const sh = new Sheet("pfd");
+    for (let r = 2; r <= 11; r++) sh.copyRow(r, r);
+    sh.copyMerges(1, 11);
+    const h = D.header;
+    const W = colWidths(sh.tpl);
+    const DE = ["D", "E"], P = ["P"];
+    putFit(sh, W, "D", 4, text(h.customer), DE);
+    putFit(sh, W, "D", 5, text(h.partName), DE);
+    putFit(sh, W, "D", 6, text(h.cusPartNo), DE);
+    putFit(sh, W, "D", 7, text(h.coreTeam), DE);
+    putFit(sh, W, "D", 8, text(h.enactmentDate), DE);
+    putFit(sh, W, "P", 4, text(h.pfdNo), P);
+    putFit(sh, W, "P", 5, text(h.pfdRevNo), P);
+    putFit(sh, W, "P", 6, text(h.pfdRevDate), P);
+    putFit(sh, W, "P", 7, text(h.preparedBy), P);
+    putFit(sh, W, "P", 8, text(h.approvedBy), P);
+    sh.input("P", 2); // Document # / revision / revision date
+
+    const n = D.steps.length;
+    const symbolRows = []; // {row (1-based), ht, symbols}
+    let r = 12;
+    D.steps.forEach((step, i) => {
+      const last = i === n - 1;
+      const m = r, t = r + 1; // main row, transport ("Moving to ...") row
+      const bot = last ? "medium" : "thin";
+      const mainLines = Math.max(
+        lines(step.desc, W(["C"])), lines(step.machine, W(["D"])), lines(step.variation, W(["E"])),
+        lines(step.productChar, W(["N", "O"])), lines(step.processChar, W(["P"]))
+      );
+      const moveLines = Math.max(lines(step.moveTo, W(["C"])), lines(step.moveBy, W(["D"])));
+      const hm = fitHeight(cfg.pfdMainHeight, mainLines);
+      const ht = fitHeight(cfg.pfdMoveHeight, moveLines);
+      sh.height(m, hm);
+      sh.height(t, ht);
+
+      block(sh, "B", m, "B", t, st.derive(437, box({ l: "medium", b: bot })), text(stepNo(step, i)));
+      sh.set("C", m, st.derive(68, box()), text(step.desc));
+      sh.set("C", t, st.derive(71, box({ b: bot })), text(step.moveTo));
+      sh.set("D", m, st.derive(69, box()), text(step.machine));
+      sh.set("D", t, st.derive(72, box({ b: bot })), text(step.moveBy));
+      sh.set("E", m, st.derive(70, box()), text(step.variation));
+      sh.set("E", t, st.derive(70, box({ b: bot })));
+      sh.input("C", m, "E", t);
+      for (const c of colRange("F", "M")) {
+        sh.set(c, m, st.derive(88, box()));
+        sh.set(c, t, st.derive(88, box({ b: bot })));
+      }
+      block(sh, "N", m, "O", t, st.derive(421, box({ b: bot })), text(step.productChar));
+      block(sh, "P", m, "P", t, st.derive(402, box({ r: "medium", b: bot })), text(step.processChar));
+      if (step.symbols && step.symbols.length) symbolRows.push({ row: m, ht: hm, symbols: step.symbols });
+      if (step.moveSymbols && step.moveSymbols.length) symbolRows.push({ row: t, ht: ht, symbols: step.moveSymbols });
+      r += 2;
+    });
+    if (h.signPfd !== false) {
+      signRow(sh, st, r, [["B", "D"], ["E", "M"], ["N", "P"]]);
+      r += 1;
+    }
+    return { sheet: sh, lastRow: r - 1, drawing: pfdDrawing(symbolRows, sheetGeometry(sh)) };
+  }
+
+  // Step symbols are the format's symbol legend (row 11), copied smaller into the step rows that use them.
+  // The symbols are joined in flow order by connectors attached to them: when a symbol is moved in
+  // Excel, the arrows into and out of it follow. A symbol of two shapes (Operation & Inspection) is
+  // one group, so it moves as one.
+  const SYMBOL_SCALE = 0.65;
+  // Excel's connection sites (0-based) on each symbol's shape: [top, left, bottom, right].
+  const SITES = { operation: [0, 2, 4, 6], rejection: [0, 2, 4, 6], rework: [0, 1, 3, 5] };
+  const siteOf = (key, side) => (SITES[key] || [0, 1, 2, 3])[["top", "left", "bottom", "right"].indexOf(side)];
+
+  // Positions on a sheet in EMU: x(col, off) / y(row, off) with 0-based column and row, as in drawings.
+  function sheetGeometry(sh) {
+    const fmt = (/<sheetFormatPr\b[^>]*>/.exec(sh.tpl.format) || [""])[0];
+    const defH = +((/defaultRowHeight="([\d.]+)"/.exec(fmt) || [])[1] || 15);
+    const defW = +((/defaultColWidth="([\d.]+)"/.exec(fmt) || [])[1] || 8.43);
+    const widths = [];
+    for (const m of sh.tpl.cols.matchAll(/<col\b([^>]*)\/?>/g)) {
+      const at = m[1], min = +/min="(\d+)"/.exec(at)[1], max = Math.min(+/max="(\d+)"/.exec(at)[1], 100);
+      const w = /hidden="1"/.test(at) ? 0 : +((/width="([\d.]+)"/.exec(at) || [])[1] || defW);
+      for (let i = min; i <= max; i++) widths[i] = w;
+    }
+    const px = (w) => Math.trunc(((256 * w + Math.trunc(128 / 7)) / 256) * 7);
+    const X = [0], Y = [0];
+    return {
+      x(col, off = 0) {
+        while (X.length <= col) X.push(X[X.length - 1] + px(widths[X.length] != null ? widths[X.length] : defW) * 9525);
+        return X[col] + off;
+      },
+      y(row, off = 0) {
+        while (Y.length <= row) {
+          const r = sh.rows.get(Y.length);
+          Y.push(Y[Y.length - 1] + Math.round(((r && r.ht) || defH) * 12700));
+        }
+        return Y[row] + off;
+      },
     };
   }
-  function commit() { if (!editing) return; const { r, c, t } = editing; editing = null; t.onblur = null; const v = t.value.replace(/\n+$/, ''); t.parentNode.classList.remove('typing'); t.remove(); // no empty lines at the end
-    enter(r, c, v); }
-  const focusGrid = () => $('scroll').focus({ preventScroll: true });
-  const arrow = (k, x) => move(k === 'ArrowDown' ? 1 : k === 'ArrowUp' ? -1 : 0, k === 'ArrowRight' ? 1 : k === 'ArrowLeft' ? -1 : 0, x);
-  $('scroll').addEventListener('keydown', e => {
-    if (editing || e.isComposing) return;
-    const ctrl = e.ctrlKey || e.metaKey;
-    if (/^Arrow/.test(e.key)) { e.preventDefault(); arrow(e.key, e.shiftKey); }
-    else if (e.key === 'Tab') { // at either end of a row, let Tab leave the sheet
-      const m = M.mergeAt(sheet(), sel.r, sel.c), end = e.shiftKey ? (m ? m[1] : sel.c) === 0 : (m ? m[3] : sel.c) === sheet().cols.length - 1;
-      if (!end) { e.preventDefault(); move(0, e.shiftKey ? -1 : 1); }
-    }
-    else if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); edit(); }
-    else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); clear(); }
-    else if (!ctrl && !e.altKey && e.key.length === 1) { e.preventDefault(); edit(e.key); }
-  });
-  document.addEventListener('keydown', e => {
-    if (!(e.ctrlKey || e.metaKey) || /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) || document.querySelector('dialog[open]')) return;
-    const k = e.key.toLowerCase();
-    if (k === 'z' && !e.shiftKey) { e.preventDefault(); travel(undo, redo); } else if (k === 'y' || k === 'z') { e.preventDefault(); travel(redo, undo); }
-  });
-  function clear() { const a = range(); let fixed = false; for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) fixed = fixed || locked(r, c); if (fixed) toast(FIXED, true); change(() => { for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) { const x = M.cell(sheet(), r, c); if (x && x.k === 2) x.v = x.p; else if (x && (!x.k || x.k === 3)) { x.v = null; delete x.f; setMark(r, c, false); } } const p = M.photosIn(sheet(), ...a); if (p.length) sheet().images = sheet().images.filter(g => !p.includes(g)); }); }
-  const onGrid = () => document.activeElement === $('scroll') && !editing;
-  function copy(e) {
-    if (!onGrid()) return false;
-    const a = range(), out = [];
-    for (let r = a[0]; r <= a[2]; r++) { const row = []; for (let c = a[1]; c <= a[3]; c++) { const t = M.format(calc(r, c), styleAt(r, c).numFmt); row.push(/[\t\n"]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t); } out.push(row.join('\t')); }
-    e.clipboardData.setData('text/plain', out.join('\r\n')); e.preventDefault(); return true;
-  }
-  document.addEventListener('copy', copy);
-  document.addEventListener('cut', e => { if (copy(e)) clear(); });
-  document.addEventListener('paste', e => {
-    if (!onGrid()) return;
-    const pic = !e.clipboardData.getData('text/plain') && [...e.clipboardData.files].find(f => /^image\//.test(f.type));
-    if (pic) { e.preventDefault(); const at = photoCell(); if (at) putPhoto(pic, at); return; }
-    e.preventDefault();
-    const text = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n').replace(/\n$/, ''), grid = [[]]; let q = false, cur = '';
-    for (let i = 0; i < text.length; i++) { const ch = text[i];
-      if (q) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
-      else if (ch === '"' && cur === '') q = true;
-      else if (ch === '\t') { grid.at(-1).push(cur); cur = ''; } else if (ch === '\n') { grid.at(-1).push(cur); cur = ''; grid.push([]); } else cur += ch; }
-    grid.at(-1).push(cur);
-    const a = range(), sh = sheet(); let lost = 0;
-    if (grid.length === 1 && grid[0].length === 1) { const v = grid[0][0]; change(() => { for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) if (origin(r, c).join() === r + ',' + c) setCell(r, c, v); }); return; }
-    change(() => grid.forEach((row, i) => row.forEach((v, j) => {
-      const r = a[0] + i, c = a[1] + j;
-      if (r >= sh.rows.length || c >= sh.cols.length || origin(r, c).join() !== r + ',' + c || locked(r, c)) { if (v !== '') lost++; return; }
-      setCell(r, c, v);
-    })));
-    if (lost) toast(`${lost} pasted value${lost > 1 ? 's' : ''} did not fit: outside the sheet, inside a merged block or on the fixed format.`);
-  });
 
-  let barAt = null;
-  $('bar').onfocus = () => { barAt = origin(sel.r, sel.c); };
-  const barDone = () => { if (!barAt) return; const [r, c] = barAt; barAt = null; const keep = rawText(r, c); // the one-line bar cannot hold line breaks
-    if ($('bar').value !== keep.replace(/\n/g, '')) enter(r, c, $('bar').value); };
-  $('bar').onblur = barDone;
-  $('bar').onkeydown = e => { if (e.key === 'Enter') { barDone(); focusGrid(); move(1, 0); } else if (e.key === 'Escape') { barAt = null; focusGrid(); paintSel(); } };
+  // Operation & Inspection: one shape (the purple box with the green circle in it as a sharp radial fill), so that
+  // in Excel the circle and the box can never be moved apart. OPINSP_RING: where the circle's edge is (0-100000).
+  const OPINSP_RING = [69000, 71500];
+  const opinspFill = () => `<a:gradFill flip="none" rotWithShape="1"><a:gsLst>` +
+    `<a:gs pos="0"><a:srgbClr val="00B050"/></a:gs><a:gs pos="${OPINSP_RING[0]}"><a:srgbClr val="00B050"/></a:gs>` +
+    `<a:gs pos="${OPINSP_RING[0] + 1}"><a:srgbClr val="000000"/></a:gs><a:gs pos="${OPINSP_RING[1]}"><a:srgbClr val="000000"/></a:gs>` +
+    `<a:gs pos="${OPINSP_RING[1] + 1}"><a:srgbClr val="7030A0"/></a:gs><a:gs pos="100000"><a:srgbClr val="7030A0"/></a:gs>` +
+    `</a:gsLst><a:path path="circle"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path><a:tileRect/></a:gradFill>`;
+  function pfdDrawing(symbolRows, geo) {
+    // The format's pictures (logo, symbol legend) are locked with the sheet.
+    let xml = T.drawings.pfd.replace(/<xdr:clientData fLocksWithSheet="0"\/>/g, "<xdr:clientData/>");
+    const legend = {}; // column -> [anchor xml]
+    for (const a of xml.match(/<xdr:twoCellAnchor\b[\s\S]*?<\/xdr:twoCellAnchor>/g) || []) {
+      const f = /<xdr:from><xdr:col>(\d+)<\/xdr:col><xdr:colOff>\d+<\/xdr:colOff><xdr:row>(\d+)<\/xdr:row>/.exec(a);
+      if (f && +f[2] === 10 && +f[1] >= 5 && +f[1] <= 12) (legend[f[1]] = legend[f[1]] || []).push(a);
+    }
+    const num = (re, a) => +re.exec(a)[1];
+    const box = (col, l, r, row, t, b) =>
+      `<xdr:from><xdr:col>${col}</xdr:col><xdr:colOff>${l}</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>${t}</xdr:rowOff></xdr:from>` +
+      `<xdr:to><xdr:col>${col}</xdr:col><xdr:colOff>${r}</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>${b}</xdr:rowOff></xdr:to>`;
+    let id = 1000;
+    const shapes = [];
+    const nodes = []; // placed symbols in flow order: {key, id, row0, col, x (colOff of centre), l, r, top, bottom, mid, ht}
+    for (const { row, ht, symbols } of symbolRows) {
+      const keys = [...new Set(symbols)].filter((k) => legend[SYMBOL_COLS[k]]).sort((a, b) => SYMBOL_COLS[a] - SYMBOL_COLS[b]);
+      for (const key of keys) {
+        const col = SYMBOL_COLS[key], row0 = row - 1;
+        const parts = legend[col].map((a) => ({
+          a, l: num(/<xdr:from><xdr:col>\d+<\/xdr:col><xdr:colOff>(\d+)/, a), r: num(/<xdr:to><xdr:col>\d+<\/xdr:col><xdr:colOff>(\d+)/, a),
+          t: num(/<xdr:from>[\s\S]*?<xdr:rowOff>(\d+)<\/xdr:rowOff>/, a), b: num(/<xdr:to>[\s\S]*?<xdr:rowOff>(\d+)<\/xdr:rowOff>/, a),
+        }));
+        // smaller, about the centre of the main shape, and centred in the row
+        const m0 = parts[0], cx = (m0.l + m0.r) / 2, cy = (m0.t + m0.b) / 2, mid = Math.round((ht * 12700) / 2);
+        const sx = (v) => Math.round(cx + (v - cx) * SYMBOL_SCALE), sy = (v) => Math.round(mid + (v - cy) * SYMBOL_SCALE);
+        let placed = parts.map((p) => ({ a: p.a, l: sx(p.l), r: sx(p.r), t: sy(p.t), b: sy(p.b) }));
+        if (key === "opinsp") placed = placed.slice(0, 1);   // one shape: the box, its fill draws the circle
+        const lift = Math.min(0, ...placed.map((p) => p.t)); // never above the row
+        placed.forEach((p) => { p.t -= lift; p.b -= lift; });
+        const objs = placed.map((p) => {
+          id++;
+          if (p === placed[0]) {
+            nodes.push({ key, id, row0, col, x: Math.round((p.l + p.r) / 2), l: p.l, r: p.r, top: p.t, bottom: p.b, mid: Math.round((p.t + p.b) / 2), ht });
+          }
+          return /<\/xdr:to>([\s\S]*)<xdr:clientData/.exec(p.a)[1]
+            .replace(/<a:extLst>[\s\S]*?<\/a:extLst>(?=<\/xdr:cNvPr>)/, "")
+            .replace(/<xdr:cNvPr id="\d+" name="([^"]*)"/, `<xdr:cNvPr id="${id}" name="Step ${key} ${id}"`)
+            .replace(/<a:off x="-?\d+" y="-?\d+"\/><a:ext cx="\d+" cy="\d+"\/>/,
+              `<a:off x="${geo.x(col, p.l)}" y="${geo.y(row0, p.t)}"/><a:ext cx="${p.r - p.l}" cy="${p.b - p.t}"/>`)
+            .replace(/(<\/a:prstGeom>)<a:solidFill>[\s\S]*?<\/a:solidFill>/, (m, g) => (key === "opinsp" ? g + opinspFill() : m));
+        });
+        if (objs.length === 1) {
+          shapes.push(`<xdr:twoCellAnchor>${box(col, placed[0].l, placed[0].r, row0, placed[0].t, placed[0].b)}${objs[0]}<xdr:clientData fLocksWithSheet="0"/></xdr:twoCellAnchor>`);
+        } else {
+          const l = Math.min(...placed.map((p) => p.l)), r = Math.max(...placed.map((p) => p.r));
+          const t = Math.min(...placed.map((p) => p.t)), b = Math.max(...placed.map((p) => p.b));
+          const xf = `<a:off x="${geo.x(col, l)}" y="${geo.y(row0, t)}"/><a:ext cx="${r - l}" cy="${b - t}"/>`;
+          id++;
+          shapes.push(`<xdr:twoCellAnchor>${box(col, l, r, row0, t, b)}<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="${id}" name="Step ${key} group ${id}"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr>` +
+            `<xdr:grpSpPr><a:xfrm>${xf}${xf.replace("<a:off", "<a:chOff").replace("<a:ext", "<a:chExt")}</a:xfrm></xdr:grpSpPr>${objs.join("")}</xdr:grpSp>` +
+            `<xdr:clientData fLocksWithSheet="0"/></xdr:twoCellAnchor>`);
+        }
+      }
+    }
 
-  /* ---------- mouse ---------- */
-  let drag = null;
-  $('sheet').addEventListener('pointerdown', e => {
-    if (e.button || e.target.tagName === 'TEXTAREA') return;
-    const td = e.target.closest('td'), th = e.target.closest('th'); if (!td && !th) return;
-    const sh = sheet(), grip = e.target.tagName === 'I', d = th ? { row: th.dataset.row, col: th.dataset.col } : { r: +td.dataset.r, c: +td.dataset.c };
-    commit(); if (barAt) barDone();
-    if (e.pointerType === 'mouse') e.preventDefault();
-    focusGrid();
-    if (grip) {
-      const ax = d.col != null ? 'c' : 'r', i = +(d.col ?? d.row), start = ax === 'c' ? e.clientX : e.clientY, line = ax === 'c' ? sh.cols[i] : sh.rows[i], was = ax === 'c' ? line.w : line.h;
-      drag = { ax, line, was, start, before: JSON.stringify({ book, tab }) }; return;
-    }
-    if (th) {
-      if (d.row != null) sel = { r: e.shiftKey ? sel.r : +d.row, r2: +d.row, c: 0, c2: sh.cols.length - 1, line: 'r' };
-      else if (d.col != null) sel = { c: e.shiftKey ? sel.c : +d.col, c2: +d.col, r: 0, r2: sh.rows.length - 1, line: 'c' };
-      else sel = { r: 0, c: 0, r2: sh.rows.length - 1, c2: sh.cols.length - 1, line: 'r' };
-      drag = { pick: d.row != null ? 'row' : d.col != null ? 'col' : '' };
-    } else if (e.shiftKey) { sel.r2 = d.r; sel.c2 = d.c; sel.line = null; } else { sel = { r: d.r, c: d.c, r2: d.r, c2: d.c }; if (e.pointerType === 'mouse') drag = { pick: 'cell' }; }
-    paintSel();
-  });
-  document.addEventListener('pointermove', e => {
-    if (!drag) return;
-    if (drag.line) { const px = (drag.ax === 'c' ? e.clientX : e.clientY) - drag.start, d = px / (zoom / 100); if (drag.ax === 'c') drag.line.w = Math.max(3, Math.min(255, drag.was + d / 7 / wide)); else drag.line.h = Math.max(12, Math.min(409, drag.was + d / PX)); render(); return; }
-    const el = document.elementFromPoint(e.clientX, e.clientY), t = el && el.closest('#sheet td, #sheet th'); if (!t) return;
-    const s = JSON.stringify(sel);
-    if (drag.pick === 'cell' && t.dataset.r != null) { sel.r2 = +t.dataset.r; sel.c2 = +t.dataset.c; } else if (drag.pick === 'row' && t.dataset.row != null) sel.r2 = +t.dataset.row; else if (drag.pick === 'col' && t.dataset.col != null) sel.c2 = +t.dataset.col;
-    if (JSON.stringify(sel) !== s) paintSel();
-  });
-  const drop = () => { if (drag && drag.line && JSON.stringify({ book, tab }) !== drag.before) { undo.push([drag.before, media]); redo = []; paintSel(); save(); } drag = null; };
-  document.addEventListener('pointerup', drop); document.addEventListener('pointercancel', drop);
-  $('sheet').addEventListener('dblclick', e => { const td = e.target.closest('td'); if (!td || editing || e.target.closest('[data-do]')) return; const r = +td.dataset.r; if (+td.dataset.c === M.imageCol(sheet()) && r >= sheet().titleRows && !totalRow(r)) DO.picAdd(); else if (markable(r, +td.dataset.c)) DO.mark(); else edit(); });
+    // One connector from symbol a to symbol b along the points of a route, attached to both: it leaves a
+    // at its bottom (the transport arrow at its tip) and comes into b at its top (the arrow at its left
+    // side). Excel's elbow connectors start along their own width, so a route that starts downwards is
+    // the connector turned by 90 degrees (and flipped). null if the route does not fit a connector.
+    const connector = (a, b, pts) => {
+      let P = pts.map((p) => ({ p, x: geo.x(p.col, p.co), y: geo.y(p.row, p.ro) }));
+      P = P.filter((q, k) => !k || q.x !== P[k - 1].x || q.y !== P[k - 1].y);
+      P = P.filter((q, k) => k === 0 || k === P.length - 1 ||
+        !((P[k - 1].x === q.x && q.x === P[k + 1].x) || (P[k - 1].y === q.y && q.y === P[k + 1].y)));
+      const segs = P.length - 1;
+      if (segs < 1 || segs > 5) return null;
+      if (P.some((q, k) => k && q.x !== P[k - 1].x && q.y !== P[k - 1].y)) return null; // not square
+      const s = P[0], e = P[segs];
+      const dx = e.x - s.x, dy = e.y - s.y, sgx = dx < 0 ? -1 : 1, sgy = dy < 0 ? -1 : 1;
+      const turn = segs > 1 && P[1].x === s.x; // first leg downwards / upwards
+      const U = (q) => (turn ? sgy * (q.y - s.y) : sgx * (q.x - s.x)), V = (q) => (turn ? sgx * (q.x - s.x) : sgy * (q.y - s.y));
+      const w = Math.abs(turn ? dy : dx), h = Math.abs(turn ? dx : dy);
+      const gd = [];
+      if (segs >= 3) gd.push(["adj1", U(P[1]), w]);
+      if (segs >= 4) gd.push(["adj2", V(P[2]), h]);
+      if (segs === 5) gd.push(["adj3", U(P[3]), w]);
+      if (gd.some(([, , d]) => !d)) return null;
+      const prst = segs === 1 ? "straightConnector1" : "bentConnector" + segs;
+      const flipH = turn ? sgy < 0 : sgx < 0, flipV = turn ? sgx > 0 : sgy < 0;
+      const cx = (s.x + e.x) / 2, cy = (s.y + e.y) / 2;
+      const [fx, tx] = s.x <= e.x ? [s, e] : [e, s], [fy, ty] = s.y <= e.y ? [s, e] : [e, s];
+      id++;
+      return `<xdr:twoCellAnchor><xdr:from><xdr:col>${fx.p.col}</xdr:col><xdr:colOff>${fx.p.co}</xdr:colOff><xdr:row>${fy.p.row}</xdr:row><xdr:rowOff>${fy.p.ro}</xdr:rowOff></xdr:from>` +
+        `<xdr:to><xdr:col>${tx.p.col}</xdr:col><xdr:colOff>${tx.p.co}</xdr:colOff><xdr:row>${ty.p.row}</xdr:row><xdr:rowOff>${ty.p.ro}</xdr:rowOff></xdr:to>` +
+        `<xdr:cxnSp macro=""><xdr:nvCxnSpPr><xdr:cNvPr id="${id}" name="Flow ${id}"/><xdr:cNvCxnSpPr>` +
+        `<a:stCxn id="${a.id}" idx="${siteOf(a.key, a.key === "transport" ? "right" : "bottom")}"/>` +
+        `<a:endCxn id="${b.id}" idx="${siteOf(b.key, b.key === "transport" ? "left" : "top")}"/></xdr:cNvCxnSpPr></xdr:nvCxnSpPr>` +
+        `<xdr:spPr><a:xfrm${turn ? ' rot="5400000"' : ""}${flipH ? ' flipH="1"' : ""}${flipV ? ' flipV="1"' : ""}>` +
+        `<a:off x="${Math.round(cx - w / 2)}" y="${Math.round(cy - h / 2)}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm>` +
+        `<a:prstGeom prst="${prst}"><a:avLst>${gd.map(([n, v, d]) => `<a:gd name="${n}" fmla="val ${Math.round((v / d) * 100000)}"/>`).join("")}</a:avLst></a:prstGeom>` +
+        `<a:ln w="15875"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:tailEnd type="triangle" w="med" len="med"/></a:ln></xdr:spPr>` +
+        `</xdr:cxnSp><xdr:clientData fLocksWithSheet="0"/></xdr:twoCellAnchor>`;
+    };
 
-  /* ---------- tools ---------- */
-  const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
-  // Rows added at the very end: the table's closing line moves down to the new last row.
-  function innerEdge(from, n) {
-    const sh = sheet(); if (from < sh.titleRows) return;
-    for (let r = from; r < from + n; r++) sh.rows[r].cells.forEach(x => { const st = x && book.styles[x.s], e = st && st.border; if (e && e.bottom && e.top && e.bottom.style !== e.top.style) x.s = M.styleId(book, { ...st, border: { ...e, bottom: e.top } }); });
-  }
-  // Plan / actual marks: the colour of a P or A cell in the rows between the headings and the signatures.
-  const markable = (r, c) => { const sh = sheet(), s = signatureRow(sh); return r >= sh.titleRows && (s < 0 || r < s) && !locked(r, c) && !!M.markOf(sh, c); };
-  const marked = (r, c) => { const f = styleAt(r, c).fill; return !!f && f.pattern === 'solid' && css(f.fgColor) === css({ argb: M.markOf(sheet(), c) }); };
-  function setMark(r, c, on) {
-    if (!markable(r, c) || marked(r, c) === on) return;
-    const x = M.ensure(sheet(), r, c), st = M.clone(book.styles[x.s] || {});
-    if (on) st.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: M.markOf(sheet(), c) } }; else delete st.fill;
-    x.s = M.styleId(book, st);
-  }
-  function markCells() {
-    const a = range(), list = [];
-    for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) if (markable(r, c)) list.push([r, c]);
-    if (!list.length) { toast('First click a P or A cell under a month.', true); return; }
-    const on = !list.every(([r, c]) => marked(r, c)); change(() => list.forEach(([r, c]) => setMark(r, c, on)));
-  }
-  // The entry rows of the table the selected cell is in, as [first, last]: no headings, total lines, signatures or empty lines before them.
-  function entryRows() {
-    const sh = sheet(), list = []; let from = -1;
-    if (sh.chart) return null;
-    for (let r = sh.titleRows; r <= sh.rows.length; r++) {
-      const fixed = r === sh.rows.length || sh.rows[r].cells.some(x => x && x.k && !M.isPeriod(x));
-      if (!fixed) { if (from < 0) from = r; continue; }
-      if (from < 0) continue;
-      let to = r - 1; const plain = sh.titleRows && sh.rows[to].cells.every((x, c) => !x || (x.v == null && x.f == null && !(styleAt(to, c).border || {}).bottom));
-      if (plain) while (to >= from && sh.rows[to].cells.every((x, c) => !x || (x.v == null && x.f == null && !(styleAt(to, c).border || {}).bottom))) to--;
-      if (to >= from) list.push([from, to]);
-      from = -1;
+    // Flow lines joining each symbol to the next one, with an arrow head at the end.
+    // Points are (col, colOff, row, rowOff); a line is anchored from its top-left to bottom-right point.
+    const line = (p1, p2, arrow) => {
+      const before = (a, b) => a.row < b.row || (a.row === b.row && a.ro <= b.ro);
+      const left = (a, b) => a.col < b.col || (a.col === b.col && a.co <= b.co);
+      const from = { col: left(p1, p2) ? p1.col : p2.col, co: left(p1, p2) ? p1.co : p2.co, row: before(p1, p2) ? p1.row : p2.row, ro: before(p1, p2) ? p1.ro : p2.ro };
+      const to = { col: left(p1, p2) ? p2.col : p1.col, co: left(p1, p2) ? p2.co : p1.co, row: before(p1, p2) ? p2.row : p1.row, ro: before(p1, p2) ? p2.ro : p1.ro };
+      const flipH = !left(p1, p2) ? ' flipH="1"' : "";
+      const flipV = !before(p1, p2) ? ' flipV="1"' : "";
+      id++;
+      return `<xdr:twoCellAnchor><xdr:from><xdr:col>${from.col}</xdr:col><xdr:colOff>${from.co}</xdr:colOff><xdr:row>${from.row}</xdr:row><xdr:rowOff>${from.ro}</xdr:rowOff></xdr:from>` +
+        `<xdr:to><xdr:col>${to.col}</xdr:col><xdr:colOff>${to.co}</xdr:colOff><xdr:row>${to.row}</xdr:row><xdr:rowOff>${to.ro}</xdr:rowOff></xdr:to>` +
+        `<xdr:cxnSp macro=""><xdr:nvCxnSpPr><xdr:cNvPr id="${id}" name="Flow ${id}"/><xdr:cNvCxnSpPr/></xdr:nvCxnSpPr>` +
+        `<xdr:spPr><a:xfrm${flipH}${flipV}><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></a:xfrm><a:prstGeom prst="straightConnector1"><a:avLst/></a:prstGeom>` +
+        `<a:ln w="15875"><a:solidFill><a:srgbClr val="000000"/></a:solidFill>${arrow ? '<a:tailEnd type="triangle" w="med" len="med"/>' : ""}</a:ln></xdr:spPr>` +
+        `</xdr:cxnSp><xdr:clientData fLocksWithSheet="0"/></xdr:twoCellAnchor>`;
+    };
+    // A path is a list of points; the last segment gets the arrow head.
+    const path = (pts) => pts.slice(1).forEach((p, k) => shapes.push(line(pts[k], p, k === pts.length - 2)));
+    // one attached connector, or (if the route does not fit one) separate lines as before
+    const link = (a, b, pts) => { const c = connector(a, b, pts); if (c) shapes.push(c); else path(pts); };
+    // Symbol columns F..M are all the same width (6.71 = 47 px), so x = col * width + offset.
+    const COL_W = 447675;
+    const X = (p) => p.col * COL_W + p.co;
+    const at = (col, co, row, ro) => ({ col, co, row, ro });
+    for (let n = 1; n < nodes.length; n++) {
+      const a = nodes[n - 1], b = nodes[n];
+      // A line leaves a symbol at its bottom and comes into the next one at its top. The
+      // transport arrow points right, so it is entered from its left side and left from its tip.
+      const aT = a.key === "transport", bT = b.key === "transport";
+      if (a.row0 === b.row0) {
+        // two symbols in one row: down from the bottom of the first (or out of the arrow's tip),
+        // across to the gap between them, then up over the second and down into its top
+        // (or into the arrow's left side)
+        const row = a.row0;
+        const g = Math.round((X(at(a.col, a.r)) + X(at(b.col, b.l))) / 2);
+        const gc = Math.floor(g / COL_W), gco = g - gc * COL_W;
+        // kept close to the symbols, so it never shares a level with the lines between rows
+        const yb = a.bottom + Math.round((a.ht * 12700 - a.bottom) * 0.3), ya = Math.round(b.top * 0.7);
+        const pts = aT ? [at(a.col, a.r, row, a.mid), at(gc, gco, row, a.mid)]
+          : [at(a.col, a.x, row, a.bottom), at(a.col, a.x, row, yb), at(gc, gco, row, yb)];
+        if (bT) pts.push(at(gc, gco, row, b.mid), at(b.col, b.l, row, b.mid));
+        else pts.push(at(gc, gco, row, ya), at(b.col, b.x, row, ya), at(b.col, b.x, row, b.top));
+        link(a, b, pts.filter((p, k) => !k || p.col !== pts[k - 1].col || p.co !== pts[k - 1].co || p.ro !== pts[k - 1].ro));
+        continue;
+      }
+      // where to turn across: in the larger free space, below this symbol or above the next
+      const below = a.ht * 12700 - a.bottom, above = b.top;
+      // (kept away from the symbols; a loop between two symbols in one row runs closer to them)
+      const turn = below >= above ? { row: a.row0, ro: a.bottom + Math.round(below * 0.7) } : { row: b.row0, ro: Math.round(above * 0.3) };
+      const pts = [];
+      let cur;
+      if (aT) {
+        // out of the tip, a little to the right (into the next column)
+        pts.push(at(a.col, a.r, a.row0, a.mid));
+        cur = at(a.col + 1, 150000, a.row0, a.mid);
+        const straight = !bT && X(at(b.col, b.x)) >= X(cur);
+        if (straight) cur = at(b.col, b.x, a.row0, a.mid); // right until above the next symbol
+        pts.push(cur);
+      } else {
+        cur = at(a.col, a.x, a.row0, a.bottom);
+        pts.push(cur);
+      }
+      if (bT) {
+        // come down to the left of the arrow, then go right into its left side
+        const xl = at(b.col - 1, 300000);
+        if (X(cur) <= X(xl) && !aT) {
+          pts.push(at(cur.col, cur.co, b.row0, b.mid));
+        } else {
+          pts.push(at(cur.col, cur.co, turn.row, turn.ro), at(xl.col, xl.co, turn.row, turn.ro), at(xl.col, xl.co, b.row0, b.mid));
+        }
+        pts.push(at(b.col, b.l, b.row0, b.mid));
+      } else {
+        if (cur.col !== b.col || cur.co !== b.x) {
+          pts.push(at(cur.col, cur.co, turn.row, turn.ro), at(b.col, b.x, turn.row, turn.ro));
+        }
+        pts.push(at(b.col, b.x, b.row0, b.top));
+      }
+      link(a, b, pts);
     }
-    return list.filter(x => x[0] <= sel.r).pop() || list[0] || null;
+    return xml.replace("</xdr:wsDr>", shapes.join("") + "</xdr:wsDr>");
   }
-  // Adds n rows above or below the selected row, formatted like it.
-  function addRows(after, n = 1) {
-    const sh = sheet(), data = M.isChartData(book, sh), avg = data ? M.averageRow(sh) : -1, sign = avg >= 0 ? avg : signatureRow(sh); let [a, b] = picked('r');
-    if (sh.chart) { toast(LAYOUT(sh), true); return; }
-    // Never inside the headings or below the signatures: the rows go to the start or the end of the entry rows.
-    if (sh.titleRows < sh.rows.length && sign !== sh.titleRows) {
-      if ((after ? b : a) < sh.titleRows) { a = b = sh.titleRows; after = false; } else if (sign > 0 && (after ? b : a) >= sign) { a = b = sign - 1; after = true; }
-    }
-    change(() => insertRows(a, b, after, n, data), `Added ${plural(n, 'row')}.`);
-    paintSel(true);
-  }
-  function insertRows(a, b, after, n, data) {
-    const sh = sheet(), at = after ? b + 1 : a, was = data ? M.calculator(sh) : null, top = sh.titleRows, held = data ? sh.cols.map((k, c) => was(top, c)) : [], last = after && b === sh.rows.length - 1;
-    M.insert(sh, 'r', after ? b - n + 1 : a, after ? b : a + n - 1, after); if (last) innerEdge(b, n);
-    if (data) M.refill(sh, at, at + n - 1, c => held[c]);
-    for (let r = at; r < at + n; r++) for (let c = 0; c < sh.cols.length; c++) setMark(r, c, false);
-    sel = { r: at, r2: at + n - 1, c: sel.line ? 0 : sel.c, c2: sel.line ? sh.cols.length - 1 : sel.c, line: sel.line };
-  }
-  // Adds as many columns as are selected, to the left or right of them, with the same look and empty.
-  function addCols(after) {
-    const sh = sheet(), [a, b] = picked('c'), n = b - a + 1, at = after ? b + 1 : a, plan = sh.cols.map((k, c) => M.markOf(sh, c));
-    if (sh.chart) { toast(LAYOUT(sh), true); return; }
-    change(() => {
-      M.insert(sh, 'c', a, b, after);
-      if (M.shiftChart) M.shiftChart(book, sh, at, n, after ? b : a); // a chart keeps taking its figures from the same columns
-      // Plan and actual colours belong to the months they were set for, not to the new columns.
-      const colours = [...new Set(plan.slice(a, b + 1).filter(Boolean))];
-      if (colours.length) sh.rows.forEach((row, r) => { for (let c = at; c < at + n; c++) { const x = row.cells[c], st = x && book.styles[x.s]; if (r >= sh.titleRows && st && st.fill && colours.includes((st.fill.fgColor || {}).argb)) { const s = M.clone(st); delete s.fill; x.s = M.styleId(book, s); } } });
-      sel = { c: at, c2: at + n - 1, r: sel.line ? 0 : sel.r, r2: sel.line ? sh.rows.length - 1 : sel.r, line: sel.line };
-    }, `Added ${plural(n, 'column')}.`);
-    paintSel(true);
-  }
-  // Gives the table exactly the number of rows in the "Total rows" box: rows are added or removed at its end.
-  function setRows() {
-    const box = $('rowCount'), n = Number(box.value), max = +box.max, at = entryRows();
-    if (!Number.isInteger(n) || n < 1 || n > max) { toast(`Enter the total number of rows, from 1 to ${max}.`, true); box.focus(); box.select(); return false; }
-    if (!at) { toast('This sheet has no rows to add to.', true); return; }
-    const sh = sheet(), [from, to] = at, now = to - from + 1, say = `The table now has ${plural(n, 'row')}.`;
-    if (n === now) { toast(`The table already has ${plural(n, 'row')}.`, true); return; }
-    if (n > now) { change(() => insertRows(to, to, true, n - now, M.isChartData(book, sh)), say); paintSel(true); return; }
-    const first = from + n; let used = 0;
-    for (let r = first; r <= to; r++) if (sh.rows[r].cells.some((x, c) => x && x.f == null && x.v != null && x.v !== '' || M.markOf(sh, c) && marked(r, c)) || M.photosIn(sh, r, 0, r, sh.cols.length - 1).length) used++;
-    const cut = () => { change(() => { M.remove(sheet(), 'r', first, to); sel = { r: first - 1, r2: first - 1, c: sel.c, c2: sel.c }; }, say); paintSel(true); };
-    if (!used) { cut(); return; }
-    ask(`Keep only ${plural(n, 'row')}?`, `${used === 1 ? '1 of the rows' : used + ' of the rows'} to be removed at the end ${used === 1 ? 'has' : 'have'} entries, which will be removed too. You can undo this.`, 'Remove rows').then(yes => { if (yes) cut(); else paintSel(); });
-  }
-  // A trend page keeps its layout; its months are added in the sheet with the figures.
-  const LAYOUT = sh => `This page has a fixed layout. Add or delete months in the sheet "${sh.chart.src}".`;
-  function dropLines(ax) { const [a, b] = picked(ax), sh = sheet(), data = ax === 'r' && M.isChartData(book, sh);
-    if (sh.chart) { toast(LAYOUT(sh), true); return; }
-    if (data) { const end = M.averageRow(sh); if (a <= sh.titleRows && b >= (end < 0 ? sh.rows.length : end) - 1) { toast('At least one month must stay for the chart.', true); return; } }
-    const was = data ? M.calculator(sh) : null, held = data ? sh.cols.map((k, c) => b + 1 < sh.rows.length ? was(b + 1, c) : null) : [];
-    if (ax === 'c' && book.sheets.some(s => s.chart && !s.chart.across && s.chart.src === sh.name && a <= Math.max(s.chart.cat, ...s.chart.series.map(x => x.c)))) { toast('The chart takes its figures from these columns, so they cannot be deleted. Use "Hide in Excel" instead.', true); return; }
-    if (ax === 'r' ? M.hasLocked(sh, a, 0, b, sh.cols.length - 1) : M.hasLocked(sh, 0, a, sh.rows.length - 1, b)) { toast(`This ${ax === 'r' ? 'row' : 'column'} is part of the fixed format and cannot be deleted.`, true); return; }
-    change(() => { M.remove(sheet(), ax, a, b); if (ax === 'c') M.shiftChart(book, sheet(), a, a - b - 1); if (data) M.refill(sheet(), -1, -1, c => held[c]); sel = ax === 'r' ? { r: a, r2: a, c: sel.c, c2: sel.c } : { c: a, c2: a, r: sel.r, r2: sel.r }; }, `Deleted ${plural(b - a + 1, ax === 'r' ? 'row' : 'column')}.`); }
-  async function mergeCells() {
-    const { list, why } = mergeBlocks(), sh = sheet();
-    if (!list.length) { toast(why, true); return; }
-    let lost = 0;
-    list.forEach(m => { let n = 0; for (let r = m[0]; r <= m[2]; r++) for (let c = m[1]; c <= m[3]; c++) if (M.format(calc(r, c)) !== '') n++; lost += Math.max(0, n - 1) + Math.max(0, M.photosIn(sh, ...m).length - 1); });
-    if (lost && !await ask('Merge these cells?', `A merged cell keeps only its first value. ${plural(lost, 'other value')} will be removed. You can undo this.`, 'Merge')) return;
-    change(() => list.forEach(m => M.merge(sh, ...m)), `Merged ${list.map(addr).join(', ')}.`);
-  }
-  ['mr1', 'mr2', 'mc1', 'mc2'].forEach(id => { $(id).onchange = () => {
-    // From never passes To: the list you did not touch follows the one you changed.
-    // A list is empty when the sheet selection was on a fixed row; it follows too.
-    const n = k => $(k).value === '' ? null : +$(k).value;
-    const pair = (from, to, now) => { let u = n(from), v = n(to); u ??= v ?? now; v ??= u; if (u > v) id === to ? u = v : v = u; return [u, v]; };
-    const [r, r2] = pair('mr1', 'mr2', sel.r), [c, c2] = pair('mc1', 'mc2', sel.c);
-    sel = { r, c, r2, c2 }; paintSel(); show(...origin(id === 'mr2' ? r2 : r, id === 'mc2' ? c2 : c));
-  }; });
-  // Photos: one per row in the IMAGE column, or in the selected cell on a sheet without one.
-  const totalRow = r => sheet().rows[r].cells.some(x => x && (x.k === 1 || x.k === 3));
-  function photoCell(quiet) {
-    const box = M.photoBox(sheet()); if (box) return box;
-    const sh = sheet(), [r, c0] = origin(sel.r, sel.c), ic = M.imageCol(sh), c = ic >= 0 ? ic : c0;
-    if (r < sh.titleRows || totalRow(r)) { if (!quiet) toast('First click the row that the photo belongs to.', true); return null; }
-    return origin(r, c);
-  }
-  const photosHere = () => { const at = photoCell(true); return at ? M.photosIn(sheet(), ...at, ...at) : []; };
-  async function putPhoto(file, [r, c]) {
-    const sh = sheet(), url = URL.createObjectURL(file), img = new Image();
-    try {
-      img.src = url; await img.decode();
-      // Kept small enough for many photos to fit in the browser's storage and in the Excel file.
-      const z = Math.min(1, 720 / Math.max(img.naturalWidth, img.naturalHeight)), k = doc.createElement('canvas');
-      k.width = Math.max(1, Math.round(img.naturalWidth * z)); k.height = Math.max(1, Math.round(img.naturalHeight * z));
-      const x = k.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, k.width, k.height); x.drawImage(img, 0, 0, k.width, k.height);
-      const id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), b64 = k.toDataURL('image/jpeg', .82).split(',')[1];
-      if (sheet() !== sh) return; // the user went to another sheet meanwhile
-      const old = M.photosIn(sh, r, c, r, c);
-      change(() => { media = { ...media, [id]: { ext: 'jpeg', b64 } }; sh.images = sh.images.filter(g => !old.includes(g)); sh.images.push({ media: id, r, c, co: 0, ro: 0, w: 1, h: 1, fit: [k.width, k.height] }); }, old.length ? 'Photo replaced.' : 'Photo added.');
-    } catch (e) { toast('That picture could not be read. Choose a JPG or PNG file.', true); } finally { URL.revokeObjectURL(url); }
-  }
-  let photoAt = null;
-  $('picFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f && photoAt) putPhoto(f, photoAt); };
-  const toggleBreak = x => { if (x.br) delete x.br; else x.br = true; };
-  const DO = {
-    undo: () => travel(undo, redo), redo: () => travel(redo, undo),
-    rowAbove: () => addRows(false), rowBelow: () => addRows(true), rowSet: setRows, rowDelete: () => dropLines('r'),
-    colLeft: () => addCols(false), colRight: () => addCols(true), colDelete: () => dropLines('c'),
-    colHide: () => { const [a, b] = picked('c'), h = !sheet().cols[a].hidden; change(() => { for (let c = a; c <= b; c++) if (h) sheet().cols[c].hidden = true; else delete sheet().cols[c].hidden; }); },
-    breakRow: () => change(() => toggleBreak(sheet().rows[picked('r')[1]])), breakCol: () => change(() => toggleBreak(sheet().cols[picked('c')[1]])),
-    breakClear: () => change(() => [...sheet().rows, ...sheet().cols].forEach(x => delete x.br), 'Cleared all page breaks on this sheet.'),
-    merge: mergeCells, mark: markCells,
-    picAdd: () => { photoAt = photoCell(); if (photoAt) $('picFile').click(); },
-    picRemove: () => { const p = photosHere(); if (p.length) change(() => { sheet().images = sheet().images.filter(g => !p.includes(g)); }, 'Photo removed.'); },
-    mergePanel: () => { const x = $('mergeBox'); x.hidden = !x.hidden; document.querySelector('.tools [data-do=mergePanel]').setAttribute('aria-expanded', !x.hidden); paintMerge(); },
-    unmerge: () => { const a = area(); change(() => M.unmerge(sheet(), ...a), 'Unmerged.'); },
-    sheetAdd: async () => {
-      const got = await askName('Add a sheet', '', true); if (!got) return;
-      change(() => {
-        const s = got.kind === 'copy' ? M.clone(sheet()) : { rows: Array.from({ length: 30 }, () => ({ h: 24, cells: [] })), cols: Array.from({ length: 12 }, () => ({ w: 16 })), merges: [], images: [], titleRows: 0, titleCols: 0, landscape: true, paper: 9, margins: { left: .25, right: .25, top: .75, bottom: .75, header: .3, footer: .3 } };
-        s.name = got.name; s.hidden = false; delete s.file; book.sheets.splice(tab + 1, 0, s); tab++; sel = home();
+
+  // ----------------------------------------------------------------- PFMEA
+  // As in the format's PFMEA sheet: the title block (rows 2-7) once at the top, the column headings
+  // (rows 8-9) repeated at the top of every printed page (print titles), the processes one after
+  // another with Excel starting a new page when one is full, each process's number and name one
+  // merged cell next to its rows, and the revision history straight after the last row.
+  // A new page is forced only where the website asks for one ("Starts a new page", or a process
+  // continued on a new page).
+  function buildPFMEA(st, cfg, D) {
+    const sh = new Sheet("pfmea");
+    for (let r = 1; r <= 9; r++) sh.copyRow(r, r);
+    sh.copyMerges(1, 9);
+    const h = D.header;
+    const W = colWidths(sh.tpl);
+    const CE = ["C", "D", "E"], RU = ["R", "S", "T", "U"];
+    putFit(sh, W, "C", 4, text(h.keyContact), CE);
+    putFit(sh, W, "H", 4, text(h.model), ["H", "I", "J"]);
+    putFit(sh, W, "R", 4, text(h.fmeaNo), RU);
+    putFit(sh, W, "C", 5, text(h.partName), CE);
+    put(sh, "H", 5, text(clean(h.teamMembers) || h.coreTeam)); // spans rows 5-7
+    putFit(sh, W, "R", 5, text(h.preparedBy), RU);
+    putFit(sh, W, "C", 6, text(h.microtechPartNo), CE);
+    putFit(sh, W, "R", 6, text(h.approvedBy), RU);
+    putFit(sh, W, "C", 7, text(h.cusPartNo), CE);
+    putFit(sh, W, "R", 7, text(clean(h.fmeaEnactmentDate) || h.enactmentDate), RU);
+    sh.input("R", 2); // Document # / revision / revision date
+
+    // column -> template base style (row 10 of the format)
+    const base = { C: 126, D: 97, E: 127, F: 128, G: 129, H: 130, I: 131, J: 132, K: 133, L: 134,
+      M: 135, N: 136, O: 137, P: 138, Q: 139, R: 140, S: 140, T: 140, U: 141 };
+    const field = { D: "fn", E: "mode", F: "effect", H: "cls", I: "cause", K: "prevention", L: "detection",
+      O: "action", P: "resp", Q: "taken" };
+    const ratingField = { G: "sev", J: "occ", M: "det", R: "s", S: "o", T: "d" };
+
+    let r = 10;
+    const first = r;
+    // The process number and name: one merged cell over all the process's rows (as in the format,
+    // also across a page break; the PDF repeats it on each page).
+    let group = null; // {key, title, first, total}
+    const closeGroup = () => {
+      if (!group) return;
+      const last = r - 1;
+      const need = fitHeight(0, lines(group.title, W(["B"])));
+      if (need > group.total) sh.height(last, sh.row(last).ht + need - group.total);
+      block(sh, "B", group.first, "B", last, st.derive(509, box({ l: "medium" })), text(group.title));
+      group = null;
+    };
+
+    const procs = Array.isArray(D.fmeaProcs) && D.fmeaProcs.length ? D.fmeaProcs : D.steps;
+    procs.forEach((step, i) => {
+      const rows = step.fmea && step.fmea.length ? step.fmea : [{}];
+      const merges = cpMerges(step, rows.length, FMEA_MERGE_COLS, rows);
+      const sl = slNumbers(rows, merges);
+      const r0 = r;   // the process's first row
+      const inMerge = (f, j) => merges.some((m) => m.f === f && j > m.a && j <= m.b);
+      // the cell a rating of row j is read from: the first row of its merged cell
+      const at = (c, f, j) => { const m = merges.find((x) => x.f === f && j >= x.a && j <= x.b); return c + (r0 + (m ? m.a : j)); };
+      // a process linked to a Process Flow step without a typed number gets that step's automatic number
+      const k = step.stepId && D.fmeaProcs ? D.steps.findIndex((x) => x.id === step.stepId) : -1;
+      const no = k >= 0 && !clean(step.no) ? stepNo(D.steps[k], k) : stepNo(step, i);
+      const title = clean(step.desc) ? no + " - " + clean(step.desc) : no;
+      // A process with the same number and name as the one before it (or with no number and
+      // name and an SL that does not start at 1) is that process carried on: one merged cell.
+      const key = (clean(step.no) + "|" + clean(step.desc)).toLowerCase();
+      const firstSl = clean(rows[0] && rows[0].sl);
+      const carriesOn = group && (key === group.key || (key === "|" && firstSl && firstSl !== "1"));
+      if (!carriesOn) {
+        closeGroup();
+        group = { key, title, first: r, total: 0 };
+      }
+      rows.forEach((row, j) => {
+        const rr = r;
+        // a new page only where the website asks for one
+        if (rr > first && ((j === 0 && step.fmeaNewPage === true) || (j > 0 && row.newPage))) sh.rowBreaks.push(rr - 1);
+        let need = 0;
+        for (const c of Object.keys(base)) {
+          const s = st.derive(base[c], box({ r: c === "U" ? "medium" : "thin" }));
+          let v = null;
+          if (c === "C") v = rating(sl[j]);
+          else if (c === "N") { const [g, jj, m] = [at("G", "sev", j), at("J", "occ", j), at("M", "det", j)]; v = { f: `IF(COUNT(${g},${jj},${m})=3,${g}*${jj}*${m},"")` }; }
+          else if (c === "U") { const [a1, a2, a3] = [at("R", "s", j), at("S", "o", j), at("T", "d", j)]; v = { f: `IF(COUNT(${a1},${a2},${a3})=3,${a1}*${a2}*${a3},"")` }; }
+          else if (field[c]) {
+            v = text(row[field[c]]);
+            if (!inMerge(field[c], j) && !merges.some((m) => m.f === field[c] && m.a === j)) need = Math.max(need, lines(row[field[c]], W([c])));
+          } else if (ratingField[c]) v = rating(row[ratingField[c]]);
+          sh.set(c, rr, s, v);
+          if (c !== "N" && c !== "U") sh.input(c, rr);
+        }
+        const ht = fitHeight(cfg.pfmeaRowHeight, need);
+        sh.height(rr, ht);
+        group.total += ht;
+        r++;
       });
-    },
-    sheetRename: async () => { const got = await askName('Rename sheet', sheet().name, false); if (got) change(() => { const old = sheet().name; book.sheets.forEach(s => { if (s.chart && s.chart.src === old) s.chart.src = got.name; }); sheet().name = got.name; }); },
-    sheetDelete: () => M.isChartData(book, sheet()) ? toast('The chart takes its figures from this sheet, so it cannot be deleted.', true) : change(() => { const n = sheet(); book.sheets.splice(tab, 1); tab = Math.max(0, tab - 1); sel = home(); return n; }, `Deleted the sheet "${sheet().name.trim()}".`)
-  };
-  $('rowCount').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); commit(); if (setRows() !== false && !doc.querySelector('dialog[open]')) focusGrid(); } };
-  document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (!b || b.disabled) return; commit(); if (DO[b.dataset.do]() !== false && !document.querySelector('dialog[open]')) focusGrid(); });
-  // One value for the whole register, so it is set on every sheet that prints it.
-  FOOT.forEach(([id, part, k]) => {
-    $(id).onchange = e => { const v = e.target.value.trim(); change(() => book.sheets.forEach(s => { if (s[part]) s[part][k] = v; })); };
-    $(id).onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
-  });
-  $('result').onchange = e => { const v = e.target.value; change(() => { sheet().chart.result = v; }); };
-  $('orient').onchange = e => change(() => { sheet().landscape = e.target.value === 'l'; });
-  $('paper').onchange = e => change(() => { sheet().paper = +e.target.value; });
-  $('zoom').onchange = e => { view = e.target.value; if (view !== 'fit') zoom = +view; render(); save(); };
+      // cells merged by the user: the first row's cell over rows a..b (its text must fit in them)
+      merges.forEach((m) => {
+        const c = FMEA_MERGE_COLS[m.f], c0 = sh.row(r0 + m.a).cells.get(c);
+        block(sh, c, r0 + m.a, c, r0 + m.b, c0.s, c0.value, c !== "N" && c !== "U");
+        const fieldOf = field[c];
+        if (!fieldOf) return;
+        let h = 0;
+        for (let j = m.a; j <= m.b; j++) h += sh.row(r0 + j).ht;
+        const want = fitHeight(0, lines(rows[m.a][fieldOf], W([c])));
+        if (want > h) { sh.height(r0 + m.b, sh.row(r0 + m.b).ht + (want - h)); group.total += want - h; }
+      });
+    });
+    closeGroup();
+    const lastBody = r - 1;
+    if (lastBody >= first) {
+      const ratings = ["G", "J", "M", "R", "S", "T"].map((c) => `${c}${first}:${c}${lastBody}`).join(" ");
+      sh.validations.push(
+        `<dataValidation type="whole" allowBlank="1" showErrorMessage="1" errorTitle="Rating" error="Enter a whole number from 1 to 10." sqref="${ratings}"><formula1>1</formula1><formula2>10</formula2></dataValidation>`
+      );
+    }
 
-  /* ---------- dialogs ---------- */
-  function askName(title, value, kind) {
-    return new Promise(done => {
-      const d = $('nameDlg'), own = kind ? -1 : tab; let out = null;
-      $('nameTitle').textContent = title; $('nameIn').value = value; $('kindRow').hidden = !kind; $('nameBad').textContent = '';
-      $('nameOk').onclick = e => {
-        const n = $('nameIn').value, same = book.sheets.some((s, i) => i !== own && s.name.toLowerCase() === n.toLowerCase());
-        const bad = !n.trim() ? 'Enter a sheet name.' : /[\[\]:*?\/\\]/.test(n) ? 'Excel does not allow [ ] : * ? / \\ in sheet names.' : /^'|'$/.test(n) || n.toLowerCase() === 'history' ? 'Excel does not allow that sheet name.' : same ? 'Another sheet already has this name.' : '';
-        if (bad) { e.preventDefault(); $('nameBad').textContent = bad; } else out = { name: n, kind: $('kind').value };
+    // Revision table, straight after the last row (as in the format)
+    const revs = D.revisions && D.revisions.length ? D.revisions : [{}];
+    sh.copyRow(104, r);
+    sh.merge("C", r, "D", r);
+    sh.merge("E", r, "U", r);
+    revs.forEach((rev, j) => {
+      const rr = r + 1 + j;
+      sh.copyRow(105, rr);
+      put(sh, "B", rr, text(rev.no));
+      put(sh, "C", rr, text(rev.date));
+      put(sh, "E", rr, text(rev.details));
+      sh.merge("C", rr, "D", rr);
+      sh.merge("E", rr, "U", rr);
+      sh.input("B", rr, "U", rr);
+    });
+    let lastRow = r + revs.length;
+    // optional signature row below the revision history
+    if (h.signPfmea !== false) {
+      lastRow++;
+      signRow(sh, st, lastRow, [["B", "F"], ["G", "L"], ["M", "U"]]);
+    }
+    return { sheet: sh, lastRow };
+  }
+
+  // ---------------------------------------------------------- Control plan
+  const STAGES = [["B", "proto", "Proto type"], ["C", "prelaunch", "Pre-Launch"], ["D", "production", "Production"]];
+
+  function buildCP(st, cfg, D, cp, pageNo, isLast, pages) {
+    const sh = new Sheet("cp");
+    const h = D.header;
+    const W = colWidths(sh.tpl);
+    const CD = ["C", "D"], GH = ["G", "H"], P = ["P"];
+    // A sheet that carries on the process of the sheet before has no title block: the page
+    // number (row 1), then the column headings (format rows 8-9), then the rows.
+    const top = cp.cont ? 4 : 10; // first row of the process
+    if (cp.cont) {
+      sh.copyRow(1, 1);
+      sh.copyRow(8, 2);
+      sh.copyRow(9, 3);
+      sh.copyMerges(8, 9, -6);
+    } else {
+      for (let r = 1; r <= 9; r++) sh.copyRow(r, r);
+      sh.copyMerges(1, 9);
+    }
+    put(sh, "P", 1, { str: "Page : " + pageNo + " of " + pages }, true);
+    if (!cp.cont) {
+      sh.input("O", 2); // Document # / revision / revision date
+      // Stages: an editable list, any number ticked. The format has three cells (B3, C3, D3);
+      // a fourth or later stage is added to D3 on a new line. (Older data: "stages" / "stage".)
+      const list = Array.isArray(cp.stageList)
+        ? cp.stageList.filter((st) => clean(st.label))
+        : STAGES.map(([, key, label]) => ({ label, on: cp.stages ? !!cp.stages[key] : cp.stage === key }));
+      // Every stage is shown; the selected ones are filled orange (as in the format).
+      const groups = [list.slice(0, 1), list.slice(1, 2), list.slice(2)];
+      ["B", "C", "D"].forEach((c, n) => {
+        const g = groups[n];
+        putFit(sh, W, c, 3, g.length ? { str: g.map((x) => clean(x.label)).join("\n") } : null, [c]);
+        if (g.some((x) => x.on)) {
+          const cell = sh.row(3).cells.get(c);
+          cell.s = st.highlight(cell.s);
+        }
+      });
+      putFit(sh, W, "G", 3, text(cp.keyContact), GH);
+      putFit(sh, W, "P", 3, text(h.preparedBy), P);
+      putFit(sh, W, "C", 4, text(cp.cpNo), CD);
+      putFit(sh, W, "G", 4, text(clean(cp.coreTeam) || h.coreTeam), GH);
+      putFit(sh, W, "P", 4, text(h.approvedBy), P);
+      putFit(sh, W, "C", 5, text(h.partName), CD);
+      putFit(sh, W, "G", 5, text(h.customer), GH);
+      putFit(sh, W, "P", 5, text(cp.controlledBy), P);
+      putFit(sh, W, "C", 6, text(h.microtechPartNo), CD);
+      putFit(sh, W, "G", 6, text(cp.supplier), GH);
+      putFit(sh, W, "C", 7, text(h.cusPartNo), CD);
+    }
+
+    const rowField = { F: "productChar", G: "cls", H: "spec", I: "method", J: "lc", K: "size", L: "freq", M: "poka", N: "control", O: "resp" };
+    let r = top;
+    const procs = Array.isArray(cp.procs) && cp.procs.length ? cp.procs
+      : D.steps.map((s) => Object.assign({ no: s.no, desc: s.desc, machine: s.machine }, (cp.steps && cp.steps[s.id]) || {}));
+    procs.forEach((step, n) => {
+      const i = cp.procIndex != null ? cp.procIndex : n; // automatic number: the sheet's place among the Control Plan sheets
+      const data = step;
+      const rows = data.rows && data.rows.length ? data.rows : [{}];
+      const k = rows.length;
+      const r1 = r, r2 = r + k - 1;
+      block(sh, "B", r1, "B", r2, st.derive(334, box({ l: "medium" })), text(stepNo(step, i)));
+      block(sh, "C", r1, "C", r2, st.derive(337, box()), text(step.desc));
+      block(sh, "D", r1, "D", r2, st.derive(340, box()), text(step.machine));
+      const oldSample = clean(data.sample) && !rows.some((row) => clean(row.size) || clean(row.freq));
+      if (oldSample) block(sh, "K", r1, "L", r2, st.derive(284, box()), text(data.sample));
+      const oldControl = clean(data.control) && !rows.some((row) => clean(row.control));
+      if (oldControl) block(sh, "N", r1, "N", r2, st.derive(343, box()), text(data.control));
+      const oldResp = clean(data.resp) && !rows.some((row) => clean(row.resp));
+      if (oldResp) block(sh, "O", r1, "O", r2, st.derive(281, box()), text(data.resp));
+      block(sh, "P", r1, "P", r2, st.derive(328, box({ r: "medium" })), text(data.reaction));
+      // cells merged by the user (Product characteristics ... Responsibility): rows a..b of one column
+      const legacy = { size: oldSample, freq: oldSample, control: oldControl, resp: oldResp };
+      const merges = cpMerges(data, k).filter((m) => !legacy[m.f]);
+      const inMerge = (f, j) => merges.some((m) => m.f === f && j >= m.a && j <= m.b);
+      let total = 0;
+      const cpSl = slNumbers(rows.map(() => ({})), merges);   // 1, 2, 3 ...; merged SL cells count once
+      rows.forEach((row, j) => {
+        const rr = r1 + j;
+        sh.set("E", rr, st.derive(210, box()), { num: +cpSl[j] });
+        sh.set("F", rr, st.derive(249, box()), text(row.productChar));
+        sh.set("G", rr, st.derive(210, box()), text(row.cls));
+        sh.set("H", rr, st.derive(208, box()), text(row.spec));
+        sh.set("I", rr, st.derive(250, box()), text(row.method));
+        sh.set("J", rr, st.derive(208, box()), text(row.lc));
+        if (!oldSample) {
+          sh.set("K", rr, st.derive(284, box()), text(row.size));   // sample size
+          sh.set("L", rr, st.derive(284, box()), text(row.freq));   // sample frequency
+        }
+        sh.set("M", rr, st.derive(251, box()), text(row.poka));
+        sh.input("F", rr, "M", rr);
+        if (!oldControl) {
+          sh.set("N", rr, st.derive(343, box(), { rotation: 0 }), text(row.control)); // control method, upright
+          sh.input("N", rr);
+        }
+        if (!oldResp) {
+          sh.set("O", rr, st.derive(281, box()), text(row.resp));    // responsibility
+          sh.input("O", rr);
+        }
+        const need = Math.max(...Object.entries(rowField).map(([c, f]) => (inMerge(f, j) ? 1 : lines(row[f], W([c])))));
+        const ht = fitHeight(cfg.cpRowHeight, need);
+        sh.height(rr, ht);
+        total += ht;
+      });
+      merges.forEach((m) => {
+        const c = CP_MERGE_COLS[m.f], s0 = sh.row(r1 + m.a).cells.get(c);
+        if (m.f === "sl") { block(sh, c, r1 + m.a, c, r1 + m.b, s0.s, s0.value, false); return; }
+        block(sh, c, r1 + m.a, c, r1 + m.b, s0 ? s0.s : st.derive(208, box()), text(rows[m.a][m.f]));
+        // the merged cell's text must fit in the rows it spans
+        let h = 0;
+        for (let j = m.a; j <= m.b; j++) h += sh.row(r1 + j).ht;
+        const want = fitHeight(0, lines(rows[m.a][m.f], W([c])));
+        if (want > h) { sh.height(r1 + m.b, sh.row(r1 + m.b).ht + (want - h)); total += want - h; }
+      });
+      // merged step cells (process, machine, sample, reaction ...) must fit too
+      const blockNeed = Math.max(
+        lines(stepNo(step, i), W(["B"])), lines(step.desc, W(["C"])), lines(step.machine, W(["D"])),
+        oldSample ? lines(data.sample, W(["K", "L"])) : 1, oldResp ? lines(data.resp, W(["O"])) : 1, lines(data.reaction, W(["P"]))
+      );
+      const blockH = fitHeight(0, blockNeed);
+      if (blockH > total) sh.height(r2, sh.row(r2).ht + (blockH - total));
+      r = r2 + 1;
+    });
+
+    // The process carries on on the next sheet: the appendix, amendment history and note follow there.
+    if (cp.contNext) return { sheet: sh, lastRow: r - 1 };
+
+    // Appendix row
+    const a = r;
+    sh.copyRow(36, a);
+    sh.merge("B", a, "P", a);
+    // yellow background, as in the format
+    const yellow = st.solidFill("FFFFFF00");
+    for (const c of colRange("B", "P")) {
+      const cell = sh.row(a).cells.get(c);
+      if (cell) cell.s = st.withFill(cell.s, yellow);
+    }
+    const appendix = ["Appendix :"];
+    appendix.push((clean(h.pfdNo) ? clean(h.pfdNo) + " - " : "") + "Process Flow Diagram");
+    appendix.push((clean(h.fmeaNo) ? clean(h.fmeaNo) + " - " : "") + "Failure Mode Effects Analysis (Process FMEA)");
+    put(sh, "B", a, { str: appendix.join("\n") }, true);
+
+    // Amendment history
+    const amends = cp.amendments && cp.amendments.length ? cp.amendments : [{}];
+    const m = amends.length;
+    const hr = a + 1;
+    sh.copyRow(37, hr);
+    sh.merge("B", hr, "H", hr);
+    sh.copyRow(38, hr + 1);
+    sh.merge("C", hr + 1, "E", hr + 1);
+    amends.forEach((am, j) => {
+      const rr = hr + 2 + j;
+      sh.copyRow(j === 0 ? 39 : j === m - 1 ? 44 : 43, rr, fitHeight(15.75, lines(am.desc, W(["C", "D", "E"]))));
+      sh.set("B", rr, st.derive(256, box({ l: "medium" })), text(am.rev));
+      sh.set("C", rr, st.derive(324, box()), text(am.desc));
+      for (const c of ["D", "E"]) sh.set(c, rr, st.derive(324, box()));
+      sh.set("F", rr, st.derive(257, box()), text(am.date));
+      sh.set("G", rr, st.derive(257, box()), text(am.ecn));
+      sh.set("H", rr, st.derive(257, box()));
+      sh.merge("C", rr, "E", rr);
+      sh.input("B", rr, "H", rr);
+    });
+    // blank block to the right of the amendment table (I..P)
+    for (let rr = hr + 1; rr <= hr + 1 + m; rr++) {
+      for (const c of colRange("I", "O")) sh.set(c, rr, 279, null);
+      sh.set("P", rr, 280, null);
+    }
+    sh.merge("I", hr, "P", hr + 1 + m);
+
+    // Note row: optional (left out when switched off or empty)
+    let nr = hr + 1 + m;
+    if (cp.showNote !== false && clean(cp.note)) {
+      nr++;
+      sh.copyRow(45, nr);
+      sh.merge("B", nr, "P", nr);
+      put(sh, "B", nr, text(cp.note));
+    }
+    // signature row: only on the last Control Plan sheet
+    if (isLast && h.signCp !== false) {
+      signRow(sh, st, nr + 1, [["B", "E"], ["F", "I"], ["J", "P"]]);
+      return { sheet: sh, lastRow: nr + 1 };
+    }
+    return { sheet: sh, lastRow: nr };
+  }
+
+  // ------------------------------------------------------------------ zip
+  const CRC_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+  function crc32(buf) {
+    let c = 0xffffffff;
+    for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+  function zip(files) {
+    // files: [[name, Uint8Array]] -- stored (no compression), which Excel accepts.
+    const enc = new TextEncoder();
+    const chunks = [];
+    const central = [];
+    let offset = 0;
+    const d = new Date();
+    const dosTime = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+    const dosDate = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    for (const [name, data] of files) {
+      const nm = enc.encode(name);
+      const crc = crc32(data);
+      const lh = new DataView(new ArrayBuffer(30));
+      lh.setUint32(0, 0x04034b50, true);
+      lh.setUint16(4, 20, true);
+      lh.setUint16(6, 0x0800, true); // UTF-8 names
+      lh.setUint16(8, 0, true);
+      lh.setUint16(10, dosTime, true);
+      lh.setUint16(12, dosDate, true);
+      lh.setUint32(14, crc, true);
+      lh.setUint32(18, data.length, true);
+      lh.setUint32(22, data.length, true);
+      lh.setUint16(26, nm.length, true);
+      lh.setUint16(28, 0, true);
+      chunks.push(new Uint8Array(lh.buffer), nm, data);
+      const ch = new DataView(new ArrayBuffer(46));
+      ch.setUint32(0, 0x02014b50, true);
+      ch.setUint16(4, 20, true);
+      ch.setUint16(6, 20, true);
+      ch.setUint16(8, 0x0800, true);
+      ch.setUint16(10, 0, true);
+      ch.setUint16(12, dosTime, true);
+      ch.setUint16(14, dosDate, true);
+      ch.setUint32(16, crc, true);
+      ch.setUint32(20, data.length, true);
+      ch.setUint32(24, data.length, true);
+      ch.setUint16(28, nm.length, true);
+      ch.setUint32(42, offset, true);
+      central.push(new Uint8Array(ch.buffer), nm);
+      offset += 30 + nm.length + data.length;
+    }
+    const cdSize = central.reduce((s, c) => s + c.length, 0);
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true);
+    end.setUint16(8, files.length, true);
+    end.setUint16(10, files.length, true);
+    end.setUint32(12, cdSize, true);
+    end.setUint32(16, offset, true);
+    const all = [...chunks, ...central, new Uint8Array(end.buffer)];
+    const out = new Uint8Array(all.reduce((s, c) => s + c.length, 0));
+    let p = 0;
+    for (const c of all) {
+      out.set(c, p);
+      p += c.length;
+    }
+    return out;
+  }
+
+  function b64(s) {
+    if (typeof atob === "function") {
+      const bin = atob(s);
+      const u = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      return u;
+    }
+    return new Uint8Array(Buffer.from(s, "base64"));
+  }
+
+  // -------------------------------------------------------------- workbook
+  // Three documents: the PFD, the PFMEA and the Control Plan (one sheet per process, numbered
+  // "Page : 1 of n", "Page : 2 of n", ... in cell P1). The PDF export renumbers them per document.
+  function buildWorkbook(userCfg) {
+    const cfg = Object.assign({}, DEFAULTS, userCfg);
+    let D = cfg.doc;
+    if (!D) {
+      // No data: a blank workbook with the given number of steps.
+      const n = cfg.steps.length || 5;
+      D = blankDoc(n, (cfg.steps[0] && cfg.steps[0].pfmeaRows) || 3);
+    }
+    D = Object.assign({ header: {}, steps: [], revisions: [], controlPlans: [] }, D);
+    if (!D.steps.length) throw new Error("Add at least one process step.");
+    if (!D.controlPlans.length) D.controlPlans = [{}];
+
+    const st = new StyleBook(T.styles, cfg.inputColor);
+    const pfd = buildPFD(st, cfg, D);
+    const fmea = buildPFMEA(st, cfg, D);
+    // One Control Plan sheet per process: each process of each Control Plan gets its own sheet,
+    // with that Control Plan's title block, appendix, amendment history and note.
+    // Processes left completely empty are skipped (a Control Plan keeps at least one sheet).
+    const filledIn = (o) => o != null && (typeof o === "object" ? Object.values(o).some(filledIn) : String(o).trim() !== "");
+    const cpSheets = [];
+    D.controlPlans.forEach((cp) => {
+      const procs = Array.isArray(cp.procs) && cp.procs.length ? cp.procs
+        : D.steps.map((s) => Object.assign({ no: s.no, desc: s.desc, machine: s.machine }, (cp.steps && cp.steps[s.id]) || {}));
+      let used = procs.map((p, i) => ({ p, i })).filter(({ p }) => filledIn(Object.assign({}, p, { id: "" })));
+      if (!used.length) used = [{ p: procs[0] || {}, i: 0 }];
+      used.forEach(({ p }) => {
+        // the same process number and name as the sheet before: that process carried on (no title block)
+        const key = clean(p.desc) ? (clean(p.no) + "|" + clean(p.desc)).toLowerCase() : null;
+        const prev = cpSheets[cpSheets.length - 1];
+        const cont = !!(key && prev && prev.key === key);
+        const procIndex = cont ? prev.procIndex : prev ? prev.procIndex + 1 : 0;
+        cpSheets.push(Object.assign({}, cp, { procs: [p], procIndex, key, cont }));
+      });
+    });
+    // The Control Plan is a document of its own: its sheets are pages 1 of n, 2 of n, ...
+    cpSheets.forEach((cp, k) => (cp.contNext = !!(cpSheets[k + 1] && cpSheets[k + 1].cont)));
+    const cps = cpSheets.map((cp, k) => buildCP(st, cfg, D, cp, k + 1, k === cpSheets.length - 1, cpSheets.length));
+
+    const names = ["PFD", "PFMEA"].concat(cps.map((c, k) => (k === 0 ? "CONTROL PLAN" : "CONTROL PLAN " + (k + 1))));
+    const quote = (n) => "'" + n.replace(/'/g, "''") + "'";
+    let defined =
+      `<definedName name="_xlnm.Print_Area" localSheetId="0">${quote(names[0])}!$B$2:$P$${pfd.lastRow}</definedName>` +
+      `<definedName name="_xlnm.Print_Area" localSheetId="1">${quote(names[1])}!$B$2:$U$${fmea.lastRow}</definedName>` +
+      // as in the format: the column headings at the top of every printed PFMEA page
+      `<definedName name="_xlnm.Print_Titles" localSheetId="1">${quote(names[1])}!$8:$9</definedName>`;
+    cps.forEach((cp, k) => {
+      defined += `<definedName name="_xlnm.Print_Area" localSheetId="${2 + k}">${quote(names[2 + k])}!$B$1:$P$${cp.lastRow}</definedName>`;
+    });
+
+    const workbook =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+      '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+      `<workbookPr/><bookViews><workbookView activeTab="0"/></bookViews><sheets>` +
+      names.map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("") +
+      `</sheets><definedNames>${defined}</definedNames><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`;
+
+    const sheetIds = names.map((n, i) => i + 1);
+    const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+    const wbRels =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      sheetIds.map((i) => `<Relationship Id="rId${i}" Type="${R}worksheet" Target="worksheets/sheet${i}.xml"/>`).join("") +
+      `<Relationship Id="rId101" Type="${R}styles" Target="styles.xml"/>` +
+      `<Relationship Id="rId102" Type="${R}theme" Target="theme/theme1.xml"/>` +
+      "</Relationships>";
+
+    const sheetRels = (i) =>
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      `<Relationship Id="rId1" Type="${R}drawing" Target="../drawings/drawing${i}.xml"/>` +
+      "</Relationships>";
+
+    const now = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+    const core =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+      '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' +
+      `<dc:title>${esc(clean(D.header.partName) || "PFD, PFMEA, Control Plan")}</dc:title>` +
+      `<dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified>` +
+      "</cp:coreProperties>";
+
+    const types =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+      '<Default Extension="xml" ContentType="application/xml"/>' +
+      '<Default Extension="jpeg" ContentType="image/jpeg"/>' +
+      '<Default Extension="png" ContentType="image/png"/>' +
+      '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+      sheetIds
+        .map(
+          (i) =>
+            `<Override PartName="/xl/worksheets/sheet${i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>` +
+            `<Override PartName="/xl/drawings/drawing${i}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>`
+        )
+        .join("") +
+      '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+      '<Override PartName="/xl/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>' +
+      '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>' +
+      "</Types>";
+
+    const rootRels =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      `<Relationship Id="rId1" Type="${R}officeDocument" Target="xl/workbook.xml"/>` +
+      '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>' +
+      "</Relationships>";
+
+    // Render sheets before styles: rendering is what registers derived styles.
+    const sheets = [
+      pfd.sheet.render({ st, zoom: 70, selected: true, protect: !!cfg.protect }),
+      fmea.sheet.render({ st, zoom: 60, protect: !!cfg.protect }),
+    ].concat(cps.map((cp, k) => cp.sheet.render({ st, zoom: 60, firstPageInCell: true, protect: !!cfg.protect })));
+    // the format's pictures (logo ...) are locked with the sheet
+    const lockPics = (xml) => xml.replace(/<xdr:clientData fLocksWithSheet="0"\/>/g, "<xdr:clientData/>");
+    const drawings = [[pfd.drawing, T.drawings.pfd_rels], [lockPics(T.drawings.pfmea), T.drawings.pfmea_rels]].concat(
+      cps.map((c, k) => [cpSheets[k].cont ? T.drawings.cp.replace(/<xdr:twoCellAnchor\b[\s\S]*<\/xdr:twoCellAnchor>/, "") : lockPics(T.drawings.cp), T.drawings.cp_rels])
+    );
+
+    const enc = new TextEncoder();
+    const textParts = [
+      ["[Content_Types].xml", types],
+      ["_rels/.rels", rootRels],
+      ["docProps/core.xml", core],
+      ["xl/workbook.xml", workbook],
+      ["xl/_rels/workbook.xml.rels", wbRels],
+      ["xl/styles.xml", st.render()],
+      ["xl/theme/theme1.xml", T.theme],
+    ];
+    sheets.forEach((xml, k) => {
+      const i = k + 1;
+      textParts.push(["xl/worksheets/sheet" + i + ".xml", xml]);
+      textParts.push(["xl/worksheets/_rels/sheet" + i + ".xml.rels", sheetRels(i)]);
+      textParts.push(["xl/drawings/drawing" + i + ".xml", drawings[k][0]]);
+      textParts.push(["xl/drawings/_rels/drawing" + i + ".xml.rels", drawings[k][1]]);
+    });
+    const files = textParts.map(([n, s]) => [n, enc.encode(s)]);
+    for (const [name, data] of Object.entries(T.images)) files.push(["xl/media/" + name, b64(data)]);
+    return { bytes: zip(files), macros: false, parts: textParts, images: T.images };
+  }
+
+  // ------------------------------------------------------------------ HTML export
+  // buildHtml(cfg) builds the same workbook as buildWorkbook and turns it into one self-contained
+  // web page: every sheet as Excel shows it (column widths, row heights, fonts, fills, borders,
+  // merged cells, the logo and the PFD symbols with their flow lines), chosen from a list.
+  // Runs in a browser (needs DOMParser).
+  const INDEXED = ["000000", "FFFFFF", "FF0000", "00FF00", "0000FF", "FFFF00", "FF00FF", "00FFFF", "000000", "FFFFFF",
+    "FF0000", "00FF00", "0000FF", "FFFF00", "FF00FF", "00FFFF", "800000", "008000", "000080", "808000", "800080", "008080",
+    "C0C0C0", "808080", "9999FF", "993366", "FFFFCC", "CCFFFF", "660066", "FF8080", "0066CC", "CCCCFF", "000080", "FF00FF",
+    "FFFF00", "00FFFF", "800080", "800000", "008080", "0000FF", "00CCFF", "CCFFFF", "CCFFCC", "FFFF99", "99CCFF", "FF99CC",
+    "CC99FF", "FFCC99", "3366FF", "33CCCC", "99CC00", "FFCC00", "FF9900", "FF6600", "666699", "969696", "003366", "339966",
+    "003300", "333300", "993300", "993366", "333399", "333333"];
+  const SCHEME_IX = { lt1: 0, bg1: 0, dk1: 1, tx1: 1, lt2: 2, bg2: 2, dk2: 3, tx2: 3, accent1: 4, accent2: 5, accent3: 6,
+    accent4: 7, accent5: 8, accent6: 9, hlink: 10, folHlink: 11 };
+  const EMU_PX = 9525;
+  const hx = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+  const xmlDoc = (s) => new DOMParser().parseFromString(s, "application/xml");
+  const kids = (el, name) => (el ? Array.from(el.children).filter((k) => k.localName === name) : []);
+  const kid = (el, name) => kids(el, name)[0] || null;
+  const all = (el, name) => (el ? Array.from(el.getElementsByTagNameNS("*", name)) : []);
+  const first = (el, name) => (el ? el.getElementsByTagNameNS("*", name)[0] || null : null);
+  const at = (el, n) => (el ? el.getAttribute(n) : null);
+  const on = (el) => !!el && !/^(0|false)$/i.test(at(el, "val") || "");
+  const colOf = (letters) => [...letters].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+  const refOf = (ref) => {
+    const m = /^\$?([A-Z]+)\$?(\d+)$/.exec(ref);
+    return m ? { c: colOf(m[1]), r: +m[2] } : null;
+  };
+  const rangeOf = (s) => {
+    const [a, b] = s.split(":").map(refOf);
+    return { r1: a.r, c1: a.c, r2: (b || a).r, c2: (b || a).c };
+  };
+
+  // colours
+  function rgbHsl(hex) {
+    const n = parseInt(hex, 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
+    if (mx === mn) return [0, 0, l];
+    const d = mx - mn, s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+    const h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return [h / 6, s, l];
+  }
+  function hslHex(h, s, l) {
+    const f = (p, q, t) => {
+      t = (t + 1) % 1;
+      return t < 1 / 6 ? p + (q - p) * 6 * t : t < 1 / 2 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p;
+    };
+    let r = l, g = l, b = l;
+    if (s) {
+      const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+      r = f(p, q, h + 1 / 3); g = f(p, q, h); b = f(p, q, h - 1 / 3);
+    }
+    return [r, g, b].map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
+  }
+  const lum = (hex, fn) => {
+    const [h, s, l] = rgbHsl(hex);
+    return hslHex(h, s, Math.min(1, Math.max(0, fn(l))));
+  };
+  function themeColors(xml) {
+    const sc = first(xmlDoc(xml), "clrScheme");
+    return ["lt1", "dk1", "lt2", "dk2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"].map((n) => {
+      const e = first(sc, n), s = first(e, "srgbClr"), y = first(e, "sysClr");
+      return s ? at(s, "val") : y ? at(y, "lastClr") || (n === "dk1" ? "000000" : "FFFFFF") : "000000";
+    });
+  }
+  // A colour of styles.xml (<color rgb|theme|indexed tint>).
+  function xColor(el, theme, def) {
+    if (!el || at(el, "auto") === "1") return def;
+    const rgb = at(el, "rgb"), th = at(el, "theme"), ix = at(el, "indexed");
+    let hex = rgb ? rgb.slice(-6) : th != null ? theme[+th] : ix != null ? INDEXED[+ix] : null;
+    if (!hex) return def;
+    const t = parseFloat(at(el, "tint") || "0");
+    if (t) hex = lum(hex, (l) => (t < 0 ? l * (1 + t) : l * (1 - t) + t));
+    return "#" + hex;
+  }
+  // A colour of a drawing (<a:solidFill><a:srgbClr|schemeClr|sysClr|prstClr> with lumMod / lumOff).
+  function aColor(fill, theme) {
+    const c = fill && fill.firstElementChild;
+    if (!c) return null;
+    let hex = c.localName === "srgbClr" ? at(c, "val")
+      : c.localName === "sysClr" ? at(c, "lastClr") || "000000"
+      : c.localName === "schemeClr" ? theme[SCHEME_IX[at(c, "val")] != null ? SCHEME_IX[at(c, "val")] : 1]
+      : c.localName === "prstClr" ? { black: "000000", white: "FFFFFF", red: "FF0000", blue: "0000FF", green: "008000" }[at(c, "val")] || "000000"
+      : null;
+    if (!hex) return null;
+    const mod = kid(c, "lumMod"), off = kid(c, "lumOff");
+    if (mod || off) hex = lum(hex, (l) => l * (mod ? +at(mod, "val") / 100000 : 1) + (off ? +at(off, "val") / 100000 : 0));
+    return "#" + hex;
+  }
+
+  function readStyles(xml, theme) {
+    const d = xmlDoc(xml);
+    const fontOf = (f, base) => {
+      const o = Object.assign({ b: false, i: false, u: "", strike: false, sz: 11, color: "#000000", name: "Calibri" }, base || {});
+      if (kid(f, "b")) o.b = on(kid(f, "b"));
+      if (kid(f, "i")) o.i = on(kid(f, "i"));
+      if (kid(f, "strike")) o.strike = on(kid(f, "strike"));
+      if (kid(f, "u")) o.u = at(kid(f, "u"), "val") === "none" ? "" : at(kid(f, "u"), "val") || "single";
+      if (kid(f, "sz")) o.sz = +at(kid(f, "sz"), "val") || o.sz;
+      if (kid(f, "color")) o.color = xColor(kid(f, "color"), theme, "#000000");
+      const nm = kid(f, "name") || kid(f, "rFont");
+      if (nm) o.name = at(nm, "val") || o.name;
+      return o;
+    };
+    const fonts = kids(first(d, "fonts"), "font").map((f) => fontOf(f));
+    const fills = kids(first(d, "fills"), "fill").map((f) => {
+      const p = kid(f, "patternFill");
+      return p && at(p, "patternType") === "solid" ? xColor(kid(p, "fgColor"), theme, null) : null;
+    });
+    const borders = kids(first(d, "borders"), "border").map((b) => {
+      const o = {};
+      for (const side of ["left", "right", "top", "bottom"]) {
+        const e = kid(b, side), s = at(e, "style");
+        o[side] = s && s !== "none" ? { s, c: xColor(kid(e, "color"), theme, "#000000") } : null;
+      }
+      return o;
+    });
+    const xfs = kids(first(d, "cellXfs"), "xf").map((x) => {
+      const a = kid(x, "alignment");
+      return {
+        font: fonts[+at(x, "fontId") || 0] || fonts[0], fill: fills[+at(x, "fillId") || 0] || null,
+        border: borders[+at(x, "borderId") || 0] || {}, h: at(a, "horizontal") || "general", v: at(a, "vertical") || "bottom",
+        wrap: /^(1|true)$/.test(at(a, "wrapText") || ""), rot: +(at(a, "textRotation") || 0), indent: +(at(a, "indent") || 0),
       };
-      $('nameNo').onclick = () => d.close(); d.onclose = () => { focusGrid(); done(out); };
-      d.showModal(); $('nameIn').select();
     });
+    return { xfs, fontOf };
   }
-  function ask(title, text, yes) { return new Promise(done => { const d = $('askDlg'); $('askTitle').textContent = title; $('askText').textContent = text; $('askYes').textContent = yes; d.returnValue = ''; d.onclose = () => { focusGrid(); done(d.returnValue === 'yes'); }; d.showModal(); }); }
 
-  /* ---------- files ---------- */
-  const cleanName = s => (s.replace(/\.xlsx?$/i, '').replace(/[<>:"\/\\|?*\x00-\x1f]/g, '-').trim() || 'Measurement of performance') + '.xlsx';
-  // Each sheet can have a file name of its own; a sheet without one shows the name of the register. Emptying the box brings the earlier name back.
-  function fileName() { return sheet().file || book.file; }
-  $('fname').onchange = e => {
-    const typed = e.target.value.trim(), n = typed && cleanName(typed);
-    change(() => {
-      const sh = sheet(), own = sh.file; delete sh.file;
-      if (!n) { if (!own) book.file = mod.template.book.file; } else if (book.sheets.length < 2) book.file = n; else if (n !== book.file) sh.file = n;
+  function readSheet(xml) {
+    const d = xmlDoc(xml);
+    const fmt = first(d, "sheetFormatPr");
+    const defW = +(at(fmt, "defaultColWidth") || 0) || +(at(fmt, "baseColWidth") || 8) + 0.7109375;
+    const defH = +(at(fmt, "defaultRowHeight") || 15);
+    const cols = [];
+    for (const c of all(d, "col")) {
+      for (let i = +at(c, "min"); i <= Math.min(+at(c, "max"), 400); i++) {
+        cols[i] = { w: +(at(c, "width") || defW), hidden: at(c, "hidden") === "1", s: at(c, "style") != null ? +at(c, "style") : null };
+      }
+    }
+    const rows = new Map(), cells = new Map();
+    let maxR = 0, maxC = 0;
+    for (const r of all(d, "row")) {
+      const rn = +at(r, "r");
+      rows.set(rn, { ht: at(r, "ht") != null ? +at(r, "ht") : null, hidden: at(r, "hidden") === "1",
+        s: at(r, "customFormat") === "1" && at(r, "s") != null ? +at(r, "s") : null });
+      for (const c of kids(r, "c")) {
+        const ref = refOf(at(c, "r"));
+        if (!ref) continue;
+        cells.set(ref.r + "," + ref.c, { s: +(at(c, "s") || 0), t: at(c, "t"), v: kid(c, "v") ? kid(c, "v").textContent : null,
+          f: kid(c, "f") ? kid(c, "f").textContent : null, is: kid(c, "is") });
+        maxR = Math.max(maxR, ref.r); maxC = Math.max(maxC, ref.c);
+      }
+    }
+    return { defW, defH, cols, rows, cells, merges: all(d, "mergeCell").map((m) => rangeOf(at(m, "ref"))), maxR, maxC };
+  }
+
+  // The text of a cell: [{text, font}] runs, and whether it is a number (right-aligned by default).
+  function cellRuns(cell, sh, styles, font) {
+    if (!cell) return null;
+    if (cell.is) {
+      const rs = kids(cell.is, "r");
+      if (rs.length) return { runs: rs.map((r) => ({ text: (kid(r, "t") || {}).textContent || "", font: kid(r, "rPr") ? styles.fontOf(kid(r, "rPr"), font) : font })) };
+      return { runs: [{ text: all(cell.is, "t").map((t) => t.textContent).join(""), font }] };
+    }
+    if (cell.v != null) {
+      if (cell.t === "b") return { runs: [{ text: cell.v === "1" ? "TRUE" : "FALSE", font }], bool: true };
+      if (cell.t === "str" || cell.t === "e" || cell.t === "inlineStr" || cell.t === "s") return { runs: [{ text: cell.v, font }] };
+      const n = Number(cell.v);
+      return { runs: [{ text: Number.isFinite(n) ? String(+n.toPrecision(11)) : cell.v, font }], num: true };
+    }
+    if (cell.f) {
+      // the PFMEA's RPN: IF(COUNT(a,b,c)=3,a*b*c,"")
+      const m = /^IF\(COUNT\(([A-Z]+\d+),([A-Z]+\d+),([A-Z]+\d+)\)=3,\1\*\2\*\3,""\)$/.exec(cell.f.replace(/\$|\s/g, ""));
+      if (m) {
+        const v = [m[1], m[2], m[3]].map((ref) => {
+          const p = refOf(ref), c = sh.cells.get(p.r + "," + p.c);
+          return c && c.v != null && !c.t && Number.isFinite(+c.v) ? +c.v : null;
+        });
+        if (v.every((x) => x !== null)) return { runs: [{ text: String(v[0] * v[1] * v[2]), font }], num: true };
+      }
+      return null;
+    }
+    return null;
+  }
+
+  const LINE = { hair: [1, "1 1"], thin: [1, ""], medium: [2, ""], thick: [3, ""], double: [1, ""], dotted: [1, "1 2"],
+    dashed: [1, "3 2"], dashDot: [1, "4 2 1 2"], dashDotDot: [1, "4 2 1 2 1 2"], mediumDashed: [2, "6 3"],
+    mediumDashDot: [2, "6 3 2 3"], mediumDashDotDot: [2, "6 3 2 3 2 3"], slantDashDot: [2, "6 2 2 2"] };
+  const WEIGHT = { hair: 1, dotted: 2, dashDotDot: 3, dashDot: 4, dashed: 5, thin: 6, mediumDashDotDot: 7, slantDashDot: 8,
+    mediumDashDot: 9, mediumDashed: 10, medium: 11, double: 12, thick: 13 };
+  const fontCss = (f) => {
+    const fam = /times|cambria|georgia|garamond|book|serif/i.test(f.name) ? "serif" : "sans-serif";
+    const deco = [f.u ? "underline" : "", f.strike ? "line-through" : ""].filter(Boolean).join(" ");
+    return `font-family:'${f.name.replace(/'/g, "")}',${fam};font-size:${f.sz}pt;color:${f.color}` +
+      (f.b ? ";font-weight:bold" : "") + (f.i ? ";font-style:italic" : "") + (deco ? ";text-decoration:" + deco : "") +
+      (f.u === "double" ? ";text-decoration-style:double" : "");
+  };
+
+  // Preset shapes of the drawings, as an SVG path in a w x h box.
+  function shapePath(prst, w, h, adj) {
+    const a = (n, def) => (adj[n] != null ? adj[n] : def) / 100000;
+    const ss = Math.min(w, h);
+    const poly = (pts) => "M" + pts.map(([x, y]) => `${(x * w).toFixed(2)},${(y * h).toFixed(2)}`).join(" L") + " Z";
+    const ell = `M0,${h / 2} A${w / 2},${h / 2} 0 1 0 ${w},${h / 2} A${w / 2},${h / 2} 0 1 0 0,${h / 2} Z`;
+    switch (prst) {
+      case "ellipse": case "flowChartConnector": return ell;
+      case "flowChartSummingJunction": case "flowChartOr": {
+        const cx = w / 2, cy = h / 2, dx = prst === "flowChartOr" ? w / 2 : (w / 2) * Math.SQRT1_2, dy = prst === "flowChartOr" ? h / 2 : (h / 2) * Math.SQRT1_2;
+        return ell + (prst === "flowChartOr" ? ` M${cx - dx},${cy} L${cx + dx},${cy} M${cx},${cy - dy} L${cx},${cy + dy}`
+          : ` M${cx - dx},${cy - dy} L${cx + dx},${cy + dy} M${cx + dx},${cy - dy} L${cx - dx},${cy + dy}`);
+      }
+      case "triangle": return poly([[a("adj", 50000), 0], [1, 1], [0, 1]]);
+      case "flowChartExtract": return poly([[0.5, 0], [1, 1], [0, 1]]);
+      case "flowChartMerge": return poly([[0, 0], [1, 0], [0.5, 1]]);
+      case "flowChartDelay": return `M0,0 H${w / 2} A${w / 2},${h / 2} 0 0 1 ${w / 2},${h} H0 Z`;
+      case "pentagon": return poly([[0.5, 0], [1, 0.382], [0.809, 1], [0.191, 1], [0, 0.382]]);
+      case "hexagon": return poly([[0.25, 0], [0.75, 0], [1, 0.5], [0.75, 1], [0.25, 1], [0, 0.5]]);
+      case "octagon": return poly([[0.29, 0], [0.71, 0], [1, 0.29], [1, 0.71], [0.71, 1], [0.29, 1], [0, 0.71], [0, 0.29]]);
+      case "diamond": case "flowChartDecision": return poly([[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]]);
+      case "parallelogram": case "flowChartInputOutput": return poly([[0.2, 0], [1, 0], [0.8, 1], [0, 1]]);
+      case "homePlate": { const x = (w - ss * a("adj", 50000)) / w; return poly([[0, 0], [x, 0], [1, 0.5], [x, 1], [0, 1]]); }
+      case "chevron": { const x = ss * a("adj", 50000) / w; return poly([[0, 0], [1 - x, 0], [1, 0.5], [1 - x, 1], [0, 1], [x, 0.5]]); }
+      case "rightArrow": case "leftArrow": {
+        const x1 = (w - ss * a("adj2", 50000)) / w, y1 = 0.5 - a("adj1", 50000) / 2, y2 = 0.5 + a("adj1", 50000) / 2;
+        const pts = [[0, y1], [x1, y1], [x1, 0], [1, 0.5], [x1, 1], [x1, y2], [0, y2]];
+        return poly(prst === "leftArrow" ? pts.map(([x, y]) => [1 - x, y]) : pts);
+      }
+      case "downArrow": case "upArrow": {
+        const y1 = (h - ss * a("adj2", 50000)) / h, x1 = 0.5 - a("adj1", 50000) / 2, x2 = 0.5 + a("adj1", 50000) / 2;
+        const pts = [[x1, 0], [x2, 0], [x2, y1], [1, y1], [0.5, 1], [0, y1], [x1, y1]];
+        return poly(prst === "upArrow" ? pts.map(([x, y]) => [x, 1 - y]) : pts);
+      }
+      case "roundRect": case "flowChartAlternateProcess": {
+        const r = ss * a("adj", 16667);
+        return `M${r},0 H${w - r} A${r},${r} 0 0 1 ${w},${r} V${h - r} A${r},${r} 0 0 1 ${w - r},${h} H${r} A${r},${r} 0 0 1 0,${h - r} V${r} A${r},${r} 0 0 1 ${r},0 Z`;
+      }
+      case "line": case "straightConnector1": return `M0,0 L${w},${h}`;
+      case "bentConnector2": return `M0,0 H${w} V${h}`;
+      case "bentConnector3": { const x = w * a("adj1", 50000); return `M0,0 H${x} V${h} H${w}`; }
+      case "bentConnector4": return `M0,0 H${w * a("adj1", 50000)} V${h * a("adj2", 50000)} H${w} V${h}`;
+      case "bentConnector5": return `M0,0 H${w * a("adj1", 50000)} V${h * a("adj2", 50000)} H${w * a("adj3", 50000)} V${h} H${w}`;
+      default: return `M0,0 H${w} V${h} H0 Z`;
+    }
+  }
+
+  // One sheet as positioned HTML (cells) and SVG (borders, pictures, shapes).
+  function sheetHtml(sh, styles, area, drawing, theme, images, css) {
+    const px = (w) => Math.trunc(((256 * w + Math.trunc(128 / 7)) / 256) * 7);
+    const colW = (c) => { const k = sh.cols[c]; return k ? (k.hidden ? 0 : px(k.w)) : px(sh.defW); };
+    const rowH = (r) => { const k = sh.rows.get(r); return k && k.hidden ? 0 : Math.round((k && k.ht != null ? k.ht : sh.defH) * 4 / 3); };
+    const X = [0, 0], Y = [0, 0];   // X[c] = left of column c (1-based), Y[r] = top of row r
+    const colX = (c) => { while (X.length <= c) X.push(X[X.length - 1] + colW(X.length - 1)); return X[c]; };
+    const rowY = (r) => { while (Y.length <= r) Y.push(Y[Y.length - 1] + rowH(Y.length - 1)); return Y[r]; };
+    const { r1: R1, c1: C1, r2: R2, c2: C2 } = area;
+    const ox = colX(C1), oy = rowY(R1);
+    const W = colX(C2 + 1) - ox, H = rowY(R2 + 1) - oy;
+    const cls = (prefix, style) => {
+      if (!css.map.has(style)) { css.map.set(style, prefix + css.map.size); css.rules.push(`.${prefix}${css.map.size - 1}{${style}}`); }
+      return css.map.get(style);
+    };
+
+    // merged ranges
+    const mergeAt = new Map(), covered = new Set();
+    for (const m of sh.merges) {
+      mergeAt.set(m.r1 + "," + m.c1, m);
+      for (let r = m.r1; r <= m.r2; r++) for (let c = m.c1; c <= m.c2; c++) if (r !== m.r1 || c !== m.c1) covered.add(r + "," + c);
+    }
+    const styleAt = (r, c, merge) => {
+      const cell = sh.cells.get(r + "," + c);
+      if (cell) return styles.xfs[cell.s] || styles.xfs[0];
+      if (merge) { const tl = sh.cells.get(merge.r1 + "," + merge.c1); if (tl) return styles.xfs[tl.s] || styles.xfs[0]; }
+      const row = sh.rows.get(r), col = sh.cols[c];
+      const s = row && row.s != null ? row.s : col && col.s != null ? col.s : 0;
+      return styles.xfs[s] || styles.xfs[0];
+    };
+    const hasText = (r, c) => { const cell = sh.cells.get(r + "," + c); return !!(cell && (cell.v != null || cell.f || (cell.is && cell.is.textContent))); };
+
+    const edges = new Map();   // "h|r|c" (top of row r, column c) or "v|r|c" (left of column c, row r) -> {s, c}
+    const edge = (key, b) => {
+      if (!b) return;
+      const old = edges.get(key);
+      if (!old || (WEIGHT[b.s] || 0) > (WEIGHT[old.s] || 0)) edges.set(key, b);
+    };
+    let fills = "", texts = "";
+    for (let r = R1; r <= R2; r++) {
+      for (let c = C1; c <= C2; c++) {
+        const key = r + "," + c;
+        if (covered.has(key)) continue;
+        const m = mergeAt.get(key);
+        const r2 = m ? Math.min(m.r2, R2) : r, c2 = m ? Math.min(m.c2, C2) : c;
+        const x = colX(c) - ox, y = rowY(r) - oy, w = colX(c2 + 1) - colX(c), h = rowY(r2 + 1) - rowY(r);
+        if (w <= 0 || h <= 0) continue;
+        const xf = styleAt(r, c, m);
+        // borders on the outside of the cell (or merged range)
+        for (let cc = c; cc <= c2; cc++) {
+          edge(`h|${r}|${cc}`, styleAt(r, cc, m).border.top);
+          edge(`h|${r2 + 1}|${cc}`, styleAt(r2, cc, m).border.bottom);
+        }
+        for (let rr = r; rr <= r2; rr++) {
+          edge(`v|${rr}|${c}`, styleAt(rr, c, m).border.left);
+          edge(`v|${rr}|${c2 + 1}`, styleAt(rr, c2, m).border.right);
+        }
+        const pos = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`;
+        if (xf.fill) fills += `<div class="b ${cls("f", "background:" + xf.fill)}" style="${pos}"></div>`;
+        const val = cellRuns(sh.cells.get(key), sh, styles, xf.font);
+        if (!val || !val.runs.some((t) => t.text !== "")) continue;
+        let hor = xf.h === "general" ? (val.num ? "right" : val.bool ? "center" : "left") : xf.h;
+        if (hor === "centerContinuous" || hor === "distributed") hor = "center";
+        if (hor === "fill") hor = "left";
+        const ver = { top: "flex-start", center: "center", justify: "center", distributed: "center" }[xf.v] || "flex-end";
+        const rot = xf.rot;
+        // text that is not wrapped runs on into empty neighbours, as in Excel
+        const free = (dir) => { const cc = dir > 0 ? c2 + 1 : c - 1; return cc >= C1 && cc <= C2 && !hasText(r, cc) && !covered.has(r + "," + cc) && !mergeAt.has(r + "," + cc); };
+        const spill = !xf.wrap && !rot && (hor === "left" ? free(1) : hor === "right" ? free(-1) : hor === "center" ? free(1) && free(-1) : false);
+        const box = [fontCss(xf.font), `justify-content:${ver}`, `text-align:${hor === "justify" ? "justify" : hor}`,
+          `align-items:${rot ? "center" : xf.wrap || hor === "justify" ? "stretch" : { left: "flex-start", center: "center", right: "flex-end" }[hor] || "flex-start"}`,
+          `white-space:${xf.wrap ? "pre-wrap" : "pre"}`, spill ? "overflow:visible" : "overflow:hidden",
+          xf.indent ? (hor === "right" ? "padding-right:" : "padding-left:") + (3 + xf.indent * 9) + "px" : ""].filter(Boolean).join(";");
+        const rotCss = rot === 90 ? "writing-mode:vertical-rl;transform:rotate(180deg)" : rot === 180 ? "writing-mode:vertical-rl"
+          : rot === 255 ? "writing-mode:vertical-rl;text-orientation:upright" : rot ? `transform:rotate(${rot > 90 ? rot - 90 : -rot}deg)` : "";
+        const runs = val.runs.map((t) => {
+          const text = hx(xf.wrap || rot ? t.text : t.text.replace(/\r?\n/g, " "));
+          return t.font === xf.font ? text : `<span class="${cls("r", fontCss(t.font))}">${text}</span>`;
+        }).join("");
+        texts += `<div class="t ${cls("t", box)}" style="${pos}"><span${rotCss ? ` class="${cls("q", rotCss)}"` : ""}>${runs}</span></div>`;
+      }
+    }
+
+    // borders: one path per line style and colour
+    const paths = new Map();
+    const add = (b, d) => { const k = b.s + "|" + b.c; paths.set(k, (paths.get(k) || "") + d); };
+    for (const [k, b] of edges) {
+      const [dir, rs, cs] = k.split("|"), r = +rs, c = +cs;
+      const [lw] = LINE[b.s] || LINE.thin, o = lw % 2 ? 0.5 : 0;
+      if (dir === "h") {
+        if (r < R1 || r > R2 + 1 || c < C1 || c > C2) continue;
+        const y = rowY(r) - oy + o, x1 = colX(c) - ox, x2 = colX(c + 1) - ox;
+        add(b, b.s === "double" ? `M${x1},${y - 1}H${x2}M${x1},${y + 1}H${x2}` : `M${x1},${y}H${x2}`);
+      } else {
+        if (c < C1 || c > C2 + 1 || r < R1 || r > R2) continue;
+        const x = colX(c) - ox + o, y1 = rowY(r) - oy, y2 = rowY(r + 1) - oy;
+        add(b, b.s === "double" ? `M${x - 1},${y1}V${y2}M${x + 1},${y1}V${y2}` : `M${x},${y1}V${y2}`);
+      }
+    }
+    let lines = "";
+    for (const [k, d] of paths) {
+      const [s, color] = k.split("|"), [lw, dash] = LINE[s] || LINE.thin;
+      lines += `<path d="${d}" stroke="${color}" stroke-width="${lw}"${dash ? ` stroke-dasharray="${dash}"` : ""} fill="none" shape-rendering="crispEdges"/>`;
+    }
+
+    // drawings: pictures, shapes, connectors
+    let draw = "";
+    const markers = new Set();
+    if (drawing) {
+      const d = xmlDoc(drawing.xml);
+      const pt = (el) => {
+        if (!el) return null;
+        const v = (n) => +((kid(el, n) || {}).textContent || 0);
+        return { x: colX(v("col") + 1) + v("colOff") / EMU_PX - ox, y: rowY(v("row") + 1) + v("rowOff") / EMU_PX - oy };
+      };
+      for (const a of Array.from(d.documentElement.children)) {
+        let x1, y1, x2, y2;
+        if (a.localName === "twoCellAnchor") {
+          const p = pt(kid(a, "from")), q = pt(kid(a, "to"));
+          if (!p || !q) continue;
+          [x1, y1, x2, y2] = [p.x, p.y, q.x, q.y];
+        } else if (a.localName === "oneCellAnchor" || a.localName === "absoluteAnchor") {
+          const p = a.localName === "oneCellAnchor" ? pt(kid(a, "from"))
+            : { x: +at(kid(a, "pos"), "x") / EMU_PX - ox, y: +at(kid(a, "pos"), "y") / EMU_PX - oy };
+          const e = kid(a, "ext");
+          if (!p || !e) continue;
+          [x1, y1, x2, y2] = [p.x, p.y, p.x + +at(e, "cx") / EMU_PX, p.y + +at(e, "cy") / EMU_PX];
+        } else continue;
+        const obj = Array.from(a.children).find((k) => ["sp", "pic", "cxnSp", "grpSp"].includes(k.localName));
+        if (!obj) continue;
+        if (obj.localName !== "grpSp") { drawObj(obj, x1, y1, x2, y2, true); continue; }
+        // a group: its shapes are placed by their own xfrm inside the group's child box
+        const gx = first(kid(obj, "grpSpPr"), "xfrm"), co = kid(gx, "chOff"), ce = kid(gx, "chExt");
+        if (!co || !ce || !+at(ce, "cx") || !+at(ce, "cy")) continue;
+        const kx = (x2 - x1) / +at(ce, "cx"), ky = (y2 - y1) / +at(ce, "cy");
+        for (const ch of Array.from(obj.children).filter((k) => ["sp", "pic", "cxnSp"].includes(k.localName))) {
+          const cxf = first(ch, "xfrm"), off = kid(cxf, "off"), ext = kid(cxf, "ext");
+          if (!off || !ext) continue;
+          const cx1 = x1 + (+at(off, "x") - +at(co, "x")) * kx, cy1 = y1 + (+at(off, "y") - +at(co, "y")) * ky;
+          drawObj(ch, cx1, cy1, cx1 + +at(ext, "cx") * kx, cy1 + +at(ext, "cy") * ky, false);
+        }
+      }
+    }
+    // One shape, picture or connector in the box x1,y1 - x2,y2. An anchor's box is what is seen: for a
+    // shape turned by about 90 or 270 degrees its own box is that box turned back (width and height swapped).
+    function drawObj(obj, x1, y1, x2, y2, seen) {
+      {
+        const spPr = kid(obj, "spPr"), xfrm = kid(spPr, "xfrm");
+        const rot = +(at(xfrm, "rot") || 0) / 60000, flipH = at(xfrm, "flipH") === "1", flipV = at(xfrm, "flipV") === "1";
+        const turned = seen && ((rot % 180 + 180) % 180) >= 45 && ((rot % 180 + 180) % 180) < 135;
+        let w = Math.max(0, x2 - x1), h = Math.max(0, y2 - y1);
+        if (turned) {
+          const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
+          [w, h] = [h, w];
+          x1 = cx - w / 2; y1 = cy - h / 2;
+        }
+        const tf = `translate(${x1.toFixed(2)},${y1.toFixed(2)})` + (rot ? ` rotate(${rot},${w / 2},${h / 2})` : "") +
+          (flipH || flipV ? ` translate(${flipH ? w : 0},${flipV ? h : 0}) scale(${flipH ? -1 : 1},${flipV ? -1 : 1})` : "");
+        if (obj.localName === "pic") {
+          const blip = first(obj, "blip"), id = blip && (at(blip, "r:embed") || blip.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "embed"));
+          const name = id && drawing.rels[id] && drawing.rels[id].split("/").pop();
+          if (name && images[name]) draw += `<image data-img="${hx(name)}" transform="${tf}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" preserveAspectRatio="none"/>`;
+          return;
+        }
+        const geom = kid(spPr, "prstGeom"), prst = geom ? at(geom, "prst") : "rect";
+        const adj = {};
+        for (const g of all(geom, "gd")) { const m = /val\s+(-?\d+)/.exec(at(g, "fmla") || ""); if (m) adj[at(g, "name")] = +m[1]; }
+        const style = kid(obj, "style");
+        let fill = obj.localName === "cxnSp" ? null : kid(spPr, "noFill") ? null : kid(spPr, "solidFill") ? aColor(kid(spPr, "solidFill"), theme)
+          : kid(spPr, "gradFill") ? aColor(first(kid(spPr, "gradFill"), "gs"), theme)
+          : style && +at(kid(style, "fillRef"), "idx") > 0 ? aColor(kid(style, "fillRef"), theme) : null;
+        // a sharp circular gradient (Operation & Inspection): the outer colour fills the shape, the inner one an ellipse in it
+        const grad = kid(spPr, "gradFill"), stops = grad && at(kid(grad, "path"), "path") === "circle" ? all(grad, "gs") : [];
+        const ring = obj.localName !== "cxnSp" && stops.length > 2 ? { inner: aColor(stops[0], theme), outer: aColor(stops[stops.length - 1], theme) } : null;
+        if (ring) fill = ring.outer;
+        const ln = kid(spPr, "ln");
+        let stroke = ln && kid(ln, "noFill") ? null : ln && kid(ln, "solidFill") ? aColor(kid(ln, "solidFill"), theme)
+          : style && +at(kid(style, "lnRef"), "idx") > 0 ? aColor(kid(style, "lnRef"), theme) : null;
+        const sw = ln && at(ln, "w") ? Math.max(0.5, +at(ln, "w") / EMU_PX) : 1;
+        const dashV = at(kid(ln, "prstDash"), "val");
+        const dash = { dash: [4, 3], sysDash: [3, 1], dot: [1, 1], sysDot: [1, 1], lgDash: [8, 3], dashDot: [4, 3, 1, 3], sysDashDot: [3, 1, 1, 1] }[dashV];
+        const mk = (end) => {
+          const e = kid(ln, end), t = at(e, "type");
+          if (!e || !t || t === "none" || !stroke) return "";
+          const id = "m" + stroke.slice(1) + "_" + t;
+          markers.add(id + "|" + stroke + "|" + t);
+          return ` marker-${end === "tailEnd" ? "end" : "start"}="url(#${id})"`;
+        };
+        const dPath = shapePath(prst, w, h, adj);
+        draw += `<g transform="${tf}"><path d="${dPath}" fill="${fill || "none"}" stroke="${stroke || "none"}" stroke-width="${sw.toFixed(2)}"` +
+          (dash ? ` stroke-dasharray="${dash.map((n) => (n * sw).toFixed(1)).join(" ")}"` : "") + ` stroke-linejoin="miter"${mk("headEnd")}${mk("tailEnd")}/>`;
+        if (ring) draw += `<ellipse cx="${(w / 2).toFixed(2)}" cy="${(h / 2).toFixed(2)}" rx="${(w / 2).toFixed(2)}" ry="${(h / 2).toFixed(2)}" fill="${ring.inner}" stroke="#000000" stroke-width="${sw.toFixed(2)}"/>`;
+        // text in a shape
+        const tx = kid(obj, "txBody");
+        const paras = all(tx, "p").map((p) => all(p, "t").map((t) => t.textContent).join(""));
+        if (paras.some((p) => p.trim())) {
+          const body = kid(tx, "bodyPr"), rPr = first(tx, "rPr") || first(tx, "defRPr") || first(tx, "endParaRPr");
+          const sz = rPr && at(rPr, "sz") ? +at(rPr, "sz") / 100 : 11;
+          const color = aColor(first(rPr, "solidFill"), theme) || "#000000";
+          const ins = (n, def) => (at(body, n) != null ? +at(body, n) : def) / EMU_PX;
+          const anchor = { t: "flex-start", b: "flex-end" }[at(body, "anchor")] || "center";
+          const algn = { ctr: "center", r: "right", just: "justify" }[at(first(tx, "pPr"), "algn")] || "left";
+          draw += `<foreignObject width="${w.toFixed(2)}" height="${h.toFixed(2)}"><div xmlns="http://www.w3.org/1999/xhtml" style="box-sizing:border-box;width:100%;height:100%;display:flex;flex-direction:column;justify-content:${anchor};` +
+            `padding:${ins("tIns", 45720)}px ${ins("rIns", 91440)}px ${ins("bIns", 45720)}px ${ins("lIns", 91440)}px;font:${sz}pt Calibri,sans-serif;color:${color};text-align:${algn};white-space:pre-wrap;line-height:1.15">` +
+            paras.map(hx).join("<br>") + `</div></foreignObject>`;
+        }
+        draw += "</g>";
+      }
+    }
+    const defs = [...markers].map((m) => {
+      const [id, color, type] = m.split("|");
+      return `<marker id="${id}" viewBox="0 0 10 10" refX="${type === "arrow" ? 9 : 8}" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">` +
+        (type === "arrow" ? `<path d="M0,0 L10,5 L0,10" fill="none" stroke="${color}" stroke-width="1.5"/>` : type === "oval" ? `<circle cx="5" cy="5" r="4" fill="${color}"/>`
+          : `<path d="M0,0 L10,5 L0,10 Z" fill="${color}"/>`) + `</marker>`;
+    }).join("");
+    return { W, H, html: `<div class="lay">${fills}</div><div class="lay">${texts}</div>` +
+      `<svg class="lay" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">${lines}</svg>` +
+      `<svg class="lay" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg"><defs>${defs}</defs>${draw}</svg>` };
+  }
+
+  function buildHtml(userCfg) {
+    if (typeof DOMParser === "undefined") throw new Error("The web page export needs a browser.");
+    const cfg = Object.assign({}, userCfg);
+    const wb = buildWorkbook(cfg);
+    const parts = new Map(wb.parts);
+    const relsOf = (path) => {
+      const dir = path.replace(/[^/]*$/, ""), relPath = dir + "_rels/" + path.split("/").pop() + ".rels";
+      const out = {};
+      if (!parts.has(relPath)) return out;
+      for (const r of all(xmlDoc(parts.get(relPath)), "Relationship")) {
+        const t = at(r, "Target");
+        out[at(r, "Id")] = t.startsWith("/") ? t.slice(1) : new URL(t, "http://x/" + dir).pathname.slice(1);
+      }
+      return out;
+    };
+    const theme = themeColors(parts.get("xl/theme/theme1.xml"));
+    const styles = readStyles(parts.get("xl/styles.xml"), theme);
+    const wbx = xmlDoc(parts.get("xl/workbook.xml"));
+    const wbRels = relsOf("xl/workbook.xml");
+    const areas = {};
+    for (const n of all(wbx, "definedName")) {
+      if (at(n, "name") !== "_xlnm.Print_Area") continue;
+      const m = /!\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)/.exec(n.textContent);
+      if (m) areas[at(n, "localSheetId")] = { c1: colOf(m[1]), r1: +m[2], c2: colOf(m[3]), r2: +m[4] };
+    }
+    const css = { map: new Map(), rules: [] };
+    const sheets = all(wbx, "sheet").map((s, k) => {
+      const id = at(s, "r:id") || s.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id");
+      const path = wbRels[id];
+      const sh = readSheet(parts.get(path));
+      const area = areas[k] || { r1: 1, c1: 1, r2: Math.max(1, sh.maxR), c2: Math.max(1, sh.maxC) };
+      const sRels = relsOf(path);
+      const dPath = Object.values(sRels).find((t) => /drawings\/[^/]+\.xml$/.test(t));
+      const drawing = dPath && parts.has(dPath) ? { xml: parts.get(dPath), rels: relsOf(dPath) } : null;
+      return Object.assign({ name: at(s, "name") }, sheetHtml(sh, styles, area, drawing, theme, wb.images, css));
     });
-    e.target.value = fileName();
-  };
-  $('fname').onkeydown = e => { if (e.key === 'Enter') { e.target.blur(); focusGrid(); } };
-  // The open sheet as a workbook of its own. A chart page takes the sheet with its figures along, or the chart would be empty.
-  function sheetBook() {
-    const sh = sheet(), src = sh.chart && sh.chart.src !== sh.name && book.sheets.find(s => s.name === sh.chart.src);
-    return { ...book, file: sh.file || cleanName(cleanName(book.file).slice(0, -5) + ' - ' + sh.name.trim()), sheets: [{ ...sh, hidden: false }, ...(src ? [src] : [])] };
-  }
-  $('download').onclick = () => download('download', () => ({ ...book, file: fileName() }));
-  $('downloadSheet').onclick = () => download('downloadSheet', sheetBook);
-  async function download(id, pick) {
-    commit(); const b = $(id), label = b.textContent; b.disabled = true; b.textContent = 'Preparing file';
-    try {
-      const out = pick(), buf = await M.writeExcel(out, media), a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); a.download = cleanName(out.file);
-      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-      toast('Downloaded ' + a.download, true);
-    } catch (e) { console.error(e); toast('The Excel file could not be created: ' + e.message, true); }
-    b.disabled = false; b.textContent = label;
-  }
-  $('open').onclick = () => { commit(); $('file').click(); };
-  $('file').onchange = async e => {
-    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-    let got; try { got = await M.readExcel(await f.arrayBuffer(), f.name); if (!got.book.sheets.length) throw new Error('no sheets'); } catch (x) { console.error(x); toast('That file could not be read. Choose an .xlsx workbook.', true); return; }
-    if (!await ask('Open ' + f.name + '?', 'It replaces the sheets on screen. You can undo this until you close the page.', 'Open')) return;
-    M.fixActionPlan(got.book); if (mod.group === 'Marketing') M.fixMarketing(got.book);
-    got.book.sheets.forEach(s => { if ((s.titleRows === 3 || (s.titleRows === 4 || s.titleRows === 2) && s.foot) && !s.titleCols) s.titleCols = Math.min(3, s.cols.length); if (s.titleRows === 5 && s.sign && !s.titleCols) s.titleCols = 2; });
-    M.lockFormat(got.book); got.book.blank = 1;
-    change(() => { book = got.book; media = got.media; const has = s => !s.hidden && s.rows.some(r => r.cells.some(x => x && (x.v != null || x.f != null))); tab = Math.max(0, book.sheets.some(has) ? book.sheets.findIndex(has) : book.sheets.findIndex(s => !s.hidden)); sel = home(); }, 'Opened ' + f.name);
-    $('fname').value = fileName();
-  };
-  $('reset').onclick = async () => {
-    commit(); if (!await ask('Clear everything?', 'All entries on every sheet are removed and the blank format is shown. You can undo this until you close the page.', 'Clear all')) return;
-    startBlank();
-  };
-  function startBlank() { change(() => { const t = M.clone(mod.template); book = M.lockFormat(t.book); media = t.media; tab = t.tab || 0; sel = home(); }, 'Now showing the blank format.'); $('fname').value = fileName(); }
-  // Keep two open browser tabs from overwriting each other.
-  window.addEventListener('storage', e => {
-    const m = MODULES.find(x => x.key === e.key); if (!m || !e.newValue || (m === mod && editing)) return;
-    delete m.state; if (m !== mod) return;
-    load(); undo = []; redo = []; $('fname').value = fileName(); render(); $('saved').textContent = 'Updated from another tab';
-  });
 
-  /* ---------- tabs of the website ---------- */
-  const lastIn = {}; // the sub tab last used under each main tab
-  function openModule(m) {
-    if (book) { commit(); if (barAt) barDone(); if (/^(foot|fname)/.test(doc.activeElement.id)) doc.activeElement.blur(); mod.state = { book, media, tab, zoom, view, sel, undo, redo, saved: $('saved').textContent, bad: $('saved').className }; }
-    mod = m; $('toast').hidden = true; $('mergeBox').hidden = true; document.querySelector('.tools [data-do=mergePanel]').setAttribute('aria-expanded', 'false');
-    if (m.state) { ({ book, media, tab, zoom, view, sel, undo, redo } = m.state); $('saved').textContent = m.state.saved; $('saved').className = m.state.bad; }
-    else { undo = []; redo = []; $('saved').className = ''; load(); sel = home(); }
-    $('fname').value = fileName(); doc.title = (m.group ? m.group + ' - ' : '') + m.name;
-    const link = (x, text, on) => { const a = doc.createElement('a'); a.href = '#' + x.id; a.textContent = text; if (on) a.setAttribute('aria-current', 'page'); return a; };
-    if (m.group) lastIn[m.group] = m;
-    $('modules').replaceChildren(...MODULES.filter((x, i) => !x.group || MODULES.findIndex(y => y.group === x.group) === i).map(x => x.group ? link(lastIn[x.group] || x, x.group, x.group === m.group) : link(x, x.name, x === m)));
-    $('subs').hidden = !m.group; $('subs').setAttribute('aria-label', (m.group || '') + ' registers'); $('subs').replaceChildren(...MODULES.filter(x => m.group && x.group === m.group).map(x => link(x, x.name, x === m)));
-    $('modules').querySelector('[aria-current]').scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    render(); $('scroll').scrollTo(0, 0); focusGrid();
-    // Work saved before the format was blank still holds the example figures; ask once before replacing it.
-    if (!book.blank) ask('Start with the blank format?', 'Your earlier work saved in this browser still has the example details in it. Start blank to remove them, or cancel to keep that work.', 'Start blank').then(yes => { if (yes) startBlank(); else { book.blank = 1; save(); } });
-    else if (oldSheet) { oldSheet = false; ask('Remove "Document Issue Register (2)"?', 'This sheet is no longer in the register, but your saved work has entries in it. Removing it also removes those entries. You can undo this until you close the page.', 'Remove').then(yes => { const i = book.sheets.findIndex(s => s.name === 'Document Issue Register (2)'); if (yes && i >= 0) change(() => { book.sheets.splice(i, 1); if (tab >= i && tab) tab--; sel = home(); }, 'Removed the old sheet.'); else save(); }); }
+    const title = cfg.title || "PFD, PFMEA, Control Plan";
+    const used = {};
+    for (const s of sheets) for (const m of s.html.matchAll(/data-img="([^"]+)"/g)) used[m[1]] = true;
+    const imgs = {};
+    for (const n of Object.keys(used)) {
+      const ext = n.split(".").pop().toLowerCase();
+      imgs[n] = `data:image/${ext === "jpg" ? "jpeg" : ext};base64,` + wb.images[n];
+    }
+    const sub = [cfg.subtitle, cfg.savedAt ? "Saved " + cfg.savedAt : ""].filter(Boolean).join(" · ");
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${hx(title)}</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d9dde2; font: 14px "Segoe UI", system-ui, sans-serif; color: #1d232b; }
+  .bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 9px 16px;
+    background: #1f3f66; color: #fff; box-shadow: 0 1px 6px rgba(0,0,0,.25); }
+  .bar .name { display: flex; flex-direction: column; margin-right: auto; }
+  .bar .name b { font-size: 15px; }
+  .bar .name small { opacity: .8; }
+  .bar label { display: flex; gap: 6px; align-items: center; }
+  .bar select, .bar button { font: inherit; padding: 5px 10px; border-radius: 6px; border: 1px solid #9fb3cc; background: #fff; color: #1d232b; }
+  .bar select#pick { min-width: 220px; font-weight: 600; }
+  .bar button { cursor: pointer; }
+  .bar button:disabled { opacity: .5; cursor: default; }
+  .stage { padding: 18px; overflow: auto; }
+  .sheet { display: none; }
+  .sheet.on { display: block; }
+  .zw { margin: 0 auto; position: relative; }
+  .paper { position: absolute; left: 0; top: 0; background: #fff; box-shadow: 0 2px 12px rgba(0,0,0,.25); transform-origin: 0 0; overflow: hidden; }
+  .lay { position: absolute; left: 0; top: 0; }
+  svg.lay { overflow: visible; pointer-events: none; }
+  .b, .t { position: absolute; }
+  .t { display: flex; flex-direction: column; padding: 0 3px; line-height: 1.2; }
+  @media print {
+    body { background: #fff; }
+    .bar { display: none; }
+    .stage { padding: 0; overflow: visible; }
+    .paper { box-shadow: none; }
   }
-  const fromHash = () => MODULES.find(m => '#' + m.id === location.hash) || MODULES[0];
-  window.addEventListener('hashchange', () => { const d = doc.querySelector('dialog[open]'); if (d) d.close('no'); if (fromHash() !== mod) openModule(fromHash()); });
-
-  /* ---------- dark and light theme (screen only; the Excel file is never affected) ---------- */
-  const isDark = () => doc.documentElement.dataset.theme === 'dark';
-  function setTheme(dark) { if (dark) doc.documentElement.dataset.theme = 'dark'; else delete doc.documentElement.dataset.theme; $('theme').textContent = dark ? 'Light theme' : 'Dark theme'; }
-  $('theme').onclick = () => { setTheme(!isDark()); try { localStorage.setItem('mop-theme', isDark() ? 'dark' : 'light'); } catch (e) { /* lasts until the page is closed */ } };
-  window.addEventListener('storage', e => { if (e.key === 'mop-theme') setTheme(e.newValue === 'dark'); });
-  setTheme(isDark());
-
-  const lg = window.MOP_TEMPLATE.media.m0; if (lg) $('logo').src = `data:image/${lg.ext};base64,${lg.b64}`; else $('logo').hidden = true;
-  openModule(fromHash());
+  ${css.rules.join("\n  ")}
+</style>
+</head>
+<body>
+<div class="bar">
+  <div class="name"><b>${hx(title)}</b>${sub ? `<small>${hx(sub)}</small>` : ""}</div>
+  <button type="button" id="prev" title="Previous sheet">&#9664;</button>
+  <label>Sheet <select id="pick">${sheets.map((s, k) => `<option value="${k}">${hx(s.name)}</option>`).join("")}</select></label>
+  <button type="button" id="next" title="Next sheet">&#9654;</button>
+  <label>Zoom <select id="zoom"><option value="fit">Fit to width</option>${[50, 75, 100, 125, 150, 200].map((z) => `<option value="${z / 100}">${z}%</option>`).join("")}</select></label>
+</div>
+<div class="stage" id="stage">
+${sheets.map((s, k) => `<section class="sheet" data-w="${s.W}" data-h="${s.H}" aria-label="${hx(s.name)}"><div class="zw"><div class="paper" style="width:${s.W}px;height:${s.H}px">${s.html}</div></div></section>`).join("\n")}
+</div>
+<script>
+(function () {
+  var IMG = ${JSON.stringify(imgs)};
+  document.querySelectorAll("[data-img]").forEach(function (e) { e.setAttribute("href", IMG[e.getAttribute("data-img")]); });
+  var pick = document.getElementById("pick"), zoom = document.getElementById("zoom"), stage = document.getElementById("stage");
+  var sheets = document.querySelectorAll(".sheet");
+  function fit() {
+    var s = sheets[+pick.value], w = +s.getAttribute("data-w"), h = +s.getAttribute("data-h");
+    var z = zoom.value === "fit" ? Math.min(1.5, Math.max(0.2, (stage.clientWidth - 36) / w)) : +zoom.value;
+    var zw = s.querySelector(".zw"), paper = s.querySelector(".paper");
+    paper.style.transform = "scale(" + z + ")";
+    zw.style.width = Math.ceil(w * z) + "px";
+    zw.style.height = Math.ceil(h * z) + "px";
+  }
+  function show() {
+    var k = +pick.value;
+    sheets.forEach(function (s, i) { s.classList.toggle("on", i === k); });
+    document.getElementById("prev").disabled = k === 0;
+    document.getElementById("next").disabled = k === sheets.length - 1;
+    fit();
+    try { history.replaceState(null, "", "#" + encodeURIComponent(pick.options[k].text)); } catch (e) {}
+  }
+  var want = decodeURIComponent(location.hash.slice(1));
+  for (var i = 0; i < pick.options.length; i++) if (pick.options[i].text === want) pick.value = String(i);
+  pick.addEventListener("change", show);
+  zoom.addEventListener("change", fit);
+  document.getElementById("prev").addEventListener("click", function () { pick.value = String(Math.max(0, +pick.value - 1)); show(); });
+  document.getElementById("next").addEventListener("click", function () { pick.value = String(Math.min(sheets.length - 1, +pick.value + 1)); show(); });
+  window.addEventListener("resize", fit);
+  show();
 })();
+</script>
+</body>
+</html>
+`;
+  }
+
+  // ------------------------------------------------------------ import an Excel file
+  // Reads an .xlsx / .xlsm (the user's existing PFD, PFMEA and Control Plan sheets, in this format or a
+  // similar one) and returns what the website can use:
+  //   { header: {...}, steps: [...] | null, fmeaProcs: [...] | null, cps: [{cp: {...}, procs: [...]}] | null,
+  //     report: [{sheet, section, row, columns: [{col, label, field}], missing: [field], counts}], skipped: [sheet] }
+  // Each sheet's heading row is found by its column names; columns whose names are not recognised are left
+  // out (the website's columns that are not in the file stay empty). Processes are the merged process
+  // number / name cells; other merged cells become the website's merged cells. Process Flow symbols are
+  // read from the shapes' columns (F storage ... M rejection, as in the format).
+
+  const IMPORT_FIELDS = {
+    pfd: [
+      ["no", (n) => /\b(process step|step no|op no|operation no|process no)\b|^step$|^s ?no$|^sl ?no$/.test(n)],
+      ["desc", (n) => /process desc|operation|description|^process$/.test(n)],
+      ["machine", (n) => /machine|facility|equipment/.test(n)],
+      ["variation", (n) => /variation|source/.test(n)],
+      ["productChar", (n) => /product char/.test(n)],
+      ["processChar", (n) => /process char/.test(n)],
+    ],
+    pfmea: [
+      ["proc", (n) => /process (description|name|step|no|number)|^process$|^operation/.test(n)],
+      ["sl", (n, c) => /^(sl|slno|sno|srno|sn|serialno|itemno)$/.test(c)],
+      ["fn", (n) => /function|requirement/.test(n)],
+      ["mode", (n) => /failure mode|^mode/.test(n)],
+      ["effect", (n) => /effect/.test(n)],
+      ["cause", (n) => /cause|mechanism/.test(n)],
+      ["prevention", (n) => /prevent/.test(n)],
+      ["detection", (n) => /(control|current).*detect|detection control/.test(n)],
+      ["cls", (n) => /^class|classification|^spl|special/.test(n)],
+      ["action", (n) => /recommend/.test(n)],
+      ["resp", (n) => /respons|target/.test(n)],
+      ["taken", (n) => /taken/.test(n)],
+      ["rpn", (n, c) => /rpn$/.test(c)],
+      ["sev", (n, c) => /(^|results?)(sev|severity|s)$/.test(c) || /sev$/.test(c)],
+      ["occ", (n, c) => /(^|results?)(occ|occurrence|occurence|o)$/.test(c) || /occ$/.test(c)],
+      ["det", (n, c) => /(^|results?)(det|detection|d)$/.test(c) || /det$/.test(c)],
+    ],
+    cp: [
+      ["no", (n) => /process no|process number|op no|operation no|process step|^process$/.test(n)],
+      ["desc", (n) => /process name|operation desc|description|^operation$/.test(n)],
+      ["machine", (n) => /machine|device|jig|tool|facility/.test(n)],
+      ["sl", (n, c) => /^(sl|slno|sno|srno|sn|serialno|no)$/.test(c)],
+      ["productChar", (n) => /product char|^characteristic|^product$/.test(n)],
+      ["cls", (n) => /spl|special|class/.test(n)],
+      ["spec", (n) => /specification|tolerance/.test(n)],
+      ["control", (n) => /control method/.test(n)],
+      ["method", (n) => /evaluation|measurement|^methods?$|instrument|gauge|gage/.test(n)],
+      ["lc", (n) => /least count|resolution/.test(n)],
+      ["size", (n) => /size|^sample$/.test(n)],
+      ["freq", (n) => /freq/.test(n)],
+      ["poka", (n) => /poka|mistake|error proof/.test(n)],
+      ["resp", (n) => /^resp|responsib/.test(n)],
+      ["reaction", (n) => /reaction/.test(n)],
+    ],
+  };
+  // fields that say which section a heading row belongs to
+  const IMPORT_KEYS = { pfd: ["desc", "variation", "processChar", "productChar", "machine"],
+    pfmea: ["mode", "effect", "cause", "prevention", "detection", "fn"], cp: ["productChar", "spec", "lc", "reaction", "poka", "control", "method"] };
+  const MERGEABLE = { pfmea: ["sl", "fn", "mode", "effect", "sev", "cls", "cause", "occ", "prevention", "detection", "det", "rpn", "action", "resp", "taken", "s", "o", "d", "rpn2"],
+    cp: ["sl", "productChar", "cls", "spec", "method", "lc", "size", "freq", "poka", "control", "resp"] };
+  const GROUP_FIELDS = { pfd: ["no", "desc"], pfmea: ["proc"], cp: ["no", "desc", "machine", "reaction"] };
+
+  const normLabel = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const xmlText = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (m, d) => String.fromCodePoint(+d))
+    .replace(/&amp;/g, "&").replace(/_x000D_/g, "").replace(/\r\n?/g, "\n");
+  const cellRef = (ref) => { const m = /^([A-Z]+)(\d+)$/.exec(ref); return m ? { c: colNum(m[1]), r: +m[2] } : null; };
+
+  // ZIP -> {name: Uint8Array}; stored and deflated entries (DecompressionStream, as in every current browser)
+  async function unzip(buf) {
+    const u8 = new Uint8Array(buf), dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    let eocd = -1;
+    for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    if (eocd < 0) throw new Error("this is not an .xlsx file (save it in Excel as “Excel Workbook (*.xlsx)” first)");
+    const n = dv.getUint16(eocd + 10, true);
+    let p = dv.getUint32(eocd + 16, true);
+    const out = {}, dec = new TextDecoder();
+    for (let k = 0; k < n; k++) {
+      if (dv.getUint32(p, true) !== 0x02014b50) break;
+      const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+      const nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+      const off = dv.getUint32(p + 42, true), name = dec.decode(u8.subarray(p + 46, p + 46 + nlen));
+      p += 46 + nlen + xlen + clen;
+      if (!/\.(xml|rels)$/i.test(name)) continue;
+      const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true);
+      const data = u8.subarray(start, start + csize);
+      if (method === 0) out[name] = data;
+      else if (method === 8) {
+        if (typeof DecompressionStream === "undefined") throw new Error("this browser cannot read compressed files; use a current Edge or Chrome");
+        const ds = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+        out[name] = new Uint8Array(await new Response(ds).arrayBuffer());
+      }
+    }
+    return out;
+  }
+
+  // the workbook's sheets in order: {name, cells: Map("r,c" -> text), merges, shapes, maxRow, maxCol}
+  async function readXlsx(buf) {
+    const files = await unzip(buf), dec = new TextDecoder();
+    const txt = (name) => (files[name] ? dec.decode(files[name]) : "");
+    const rels = (name) => {
+      const out = {}, base = name.replace(/[^/]+$/, ""), x = txt(name.replace(/([^/]+)$/, "_rels/$1.rels"));
+      for (const m of x.matchAll(/<Relationship\b[^>]*>/g)) {
+        const id = /\bId="([^"]+)"/.exec(m[0]), t = /\bTarget="([^"]+)"/.exec(m[0]);
+        if (!id || !t) continue;
+        let target = t[1].startsWith("/") ? t[1].slice(1) : base + t[1];
+        const parts = [];
+        target.split("/").forEach((s) => { if (s === "..") parts.pop(); else if (s !== ".") parts.push(s); });
+        out[id[1]] = parts.join("/");
+      }
+      return out;
+    };
+    const shared = [];
+    for (const m of txt("xl/sharedStrings.xml").matchAll(/<si>([\s\S]*?)<\/si>/g)) {
+      const body = m[1].replace(/<rPh\b[\s\S]*?<\/rPh>/g, "");
+      shared.push(xmlText([...body.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map((t) => t[1]).join("")));
+    }
+    const wbx = txt("xl/workbook.xml"), wrels = rels("xl/workbook.xml"), sheets = [];
+    for (const m of wbx.matchAll(/<sheet\b[^>]*>/g)) {
+      const name = /\bname="([^"]*)"/.exec(m[0]), rid = /\br:id="([^"]+)"/.exec(m[0]);
+      const state = /\bstate="([^"]+)"/.exec(m[0]);
+      if (!name || !rid || !wrels[rid[1]] || (state && state[1] !== "visible")) continue;
+      const path = wrels[rid[1]], x = txt(path);
+      if (!x) continue;
+      const cells = new Map();
+      let maxRow = 0, maxCol = 0;
+      for (const c of x.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+        const ref = /\br="([A-Z]+\d+)"/.exec(c[1]), body = c[2] || "";
+        if (!ref) continue;
+        const t = (/\bt="([^"]+)"/.exec(c[1]) || [])[1];
+        let v = "";
+        if (t === "inlineStr") v = xmlText([...body.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map((q) => q[1]).join(""));
+        else {
+          const vv = /<v>([\s\S]*?)<\/v>/.exec(body);
+          if (vv) v = t === "s" ? shared[+vv[1]] || "" : t === "b" ? (vv[1] === "1" ? "TRUE" : "FALSE") : t === "e" ? "" : xmlText(vv[1]);
+          // numbers as Excel shows them: 0.30000000000000004 -> 0.3, 2.0000000000000001E-4 -> 0.0002
+          if (!t && /^-?\d+(\.\d+)?(E[-+]?\d+)?$/i.test(v) && (/E/i.test(v) || /\.\d{9,}$/.test(v))) {
+            const n = +(+v).toPrecision(10);
+            v = Math.abs(n) >= 1e-6 || n === 0 ? n.toFixed(12).replace(/\.?0+$/, "") : String(n);
+          }
+        }
+        v = String(v).replace(/\u00a0/g, " ");
+        if (!v.trim()) continue;
+        const rc = cellRef(ref[1]);
+        cells.set(rc.r + "," + rc.c, v);
+        maxRow = Math.max(maxRow, rc.r); maxCol = Math.max(maxCol, rc.c);
+      }
+      const merges = [];
+      for (const mm of x.matchAll(/<mergeCell\b[^>]*\bref="([A-Z]+\d+):([A-Z]+\d+)"/g)) {
+        const a = cellRef(mm[1]), b = cellRef(mm[2]);
+        if (a && b) merges.push({ r1: a.r, c1: a.c, r2: b.r, c2: b.c });
+      }
+      // shapes (Process Flow symbols): the column and row they start in (1-based), connectors and pictures left out
+      const shapes = [], srels = rels(path);
+      for (const d of x.matchAll(/<drawing\b[^>]*r:id="([^"]+)"/g)) {
+        const dx = txt(srels[d[1]] || "");
+        for (const a of dx.matchAll(/<xdr:(twoCellAnchor|oneCellAnchor)\b[^>]*>([\s\S]*?)<\/xdr:\1>/g)) {
+          const body = a[2];
+          if (!/^\s*<xdr:from>[\s\S]*?<\/xdr:from>(?:\s*<xdr:to>[\s\S]*?<\/xdr:to>|\s*<xdr:ext\b[^>]*\/>)?\s*<xdr:(sp|grpSp)\b/.test(body)) continue;
+          const f = /<xdr:from>\s*<xdr:col>(\d+)<\/xdr:col>\s*<xdr:colOff>(-?\d+)<\/xdr:colOff>\s*<xdr:row>(\d+)<\/xdr:row>/.exec(body);
+          if (!f) continue;
+          const t = /<xdr:to>\s*<xdr:col>(\d+)<\/xdr:col>\s*<xdr:colOff>(-?\d+)<\/xdr:colOff>\s*<xdr:row>(\d+)<\/xdr:row>/.exec(body);
+          shapes.push({ c: +f[1] + 1, r: +f[3] + 1, r2: t ? +t[3] + 1 : +f[3] + 1 });
+        }
+      }
+      // manual page breaks: a new page starts at row id + 1
+      const breaks = new Set();
+      const rb = /<rowBreaks\b[\s\S]*?<\/rowBreaks>/.exec(x);
+      if (rb) for (const b of rb[0].matchAll(/<brk\b[^>]*\bid="(\d+)"/g)) breaks.add(+b[1] + 1);
+      sheets.push({ name: xmlText(name[1]), cells, merges, shapes, breaks, maxRow, maxCol });
+    }
+    return sheets;
+  }
+
+  // text of a cell; inside a merged area the top-left cell's text when fill is true, else ""
+  function sheetTools(sh) {
+    const at = (r, c) => sh.cells.get(r + "," + c) || "";
+    const mergeOf = (r, c) => sh.merges.find((m) => r >= m.r1 && r <= m.r2 && c >= m.c1 && c <= m.c2) || null;
+    const get = (r, c, fill) => {
+      const m = mergeOf(r, c);
+      if (!m) return at(r, c);
+      if (m.r1 === r && m.c1 === c) return at(r, c);
+      return fill ? at(m.r1, m.c1) : "";
+    };
+    return { at, mergeOf, get };
+  }
+
+  // the column headings of row r (with a second heading row under it: Size / Freq, Sev / Occ / Det ...)
+  function labelsAt(sh, r) {
+    const { get, mergeOf } = sheetTools(sh);
+    const labels = {};
+    if (r < 1) return { labels, two: false };
+    const subRow = (r) => {
+      let n = 0, other = 0;
+      for (let c = 1; c <= sh.maxCol; c++) {
+        const m = mergeOf(r, c);
+        if (m && m.r1 < r) continue;
+        const v = normLabel(get(r, c, false));
+        if (!v) continue;
+        if (/^(size|freq|frequency|sev|occ|det|rpn|s e v|o c c|d e t|r p n|s|o|d|actions taken|no|product|process)$/.test(v)) n++; else other++;
+      }
+      return n >= 1 && other <= 2;
+    };
+    const two = r < sh.maxRow && subRow(r + 1);
+    for (let c = 1; c <= sh.maxCol; c++) {
+      const m = mergeOf(r, c);
+      if (m && m.r1 < r) continue;   // part of a heading started above
+      let t = get(r, c, true);
+      if (two) { const m2 = mergeOf(r + 1, c); if (!(m2 && m2.r1 <= r)) t += " " + get(r + 1, c, false); }
+      if (normLabel(t)) labels[c] = t.replace(/\s+/g, " ").trim();
+    }
+    return { labels, two };
+  }
+  // the website columns of a section that headings match: {field: col}
+  function matchCols(section, labels) {
+    const cols = {}, used = new Set();
+    let takenSeen = false;
+    Object.keys(labels).map(Number).sort((a, b) => a - b).forEach((c) => {
+      const n = normLabel(labels[c]), cc = n.replace(/ /g, "");
+      for (const [f, test] of IMPORT_FIELDS[section]) {
+        if (!test(n, cc)) continue;
+        let field = f;
+        // PFMEA ratings after "Actions taken" (or a second time) are the revised S / O / D / RPN
+        if (section === "pfmea" && ["sev", "occ", "det", "rpn"].includes(f) && (takenSeen || used.has(f))) field = { sev: "s", occ: "o", det: "d", rpn: "rpn2" }[f];
+        if (used.has(field)) continue;
+        used.add(field);
+        cols[field] = c;
+        if (field === "taken") takenSeen = true;
+        break;
+      }
+    });
+    return cols;
+  }
+  // the heading of a section in row r (0 = the sheet has no heading row: the rows start at row 1)
+  function headAt(sh, section, r) {
+    const { labels, two } = labelsAt(sh, r);
+    const cols = matchCols(section, labels);
+    let end = r < 1 ? 0 : two ? r + 1 : r;
+    if (r >= 1) sh.merges.forEach((m) => { if (m.r1 === r && m.c1 >= 1 && m.r2 > end && m.r2 <= r + 2) end = m.r2; });
+    const score = Object.keys(cols).length + IMPORT_KEYS[section].filter((f) => cols[f]).length;
+    return { section, row: r, end, cols, labels, score };
+  }
+
+  // the heading row of a sheet: {section, row, end, cols: {field: col}, labels: {col: label}, score}
+  // A whole-workbook import needs 3 recognised columns (one of them typical of the section); a section's own
+  // import takes a single one (minCols 1).
+  function findHeading(sh, only, minCols = 3) {
+    let best = null;
+    for (let r = 1; r <= Math.min(sh.maxRow, 60); r++) {
+      for (const section of only || Object.keys(IMPORT_FIELDS)) {
+        const h = headAt(sh, section, r), n = Object.keys(h.cols).length;
+        if (n >= minCols && (minCols < 3 || IMPORT_KEYS[section].some((f) => h.cols[f])) && (!best || h.score > best.score)) best = h;
+      }
+    }
+    // the sheet name settles a close call
+    if (best && !only) {
+      const nm = sh.name.toLowerCase();
+      const hint = /control|\bcp\b/.test(nm) ? "cp" : /fmea/.test(nm) ? "pfmea" : /pfd|flow/.test(nm) ? "pfd" : null;
+      if (hint && hint !== best.section) {
+        const again = findHeading(sh, [hint], minCols);
+        if (again && again.score >= best.score - 2) best = again;
+      }
+    }
+    return best;
+  }
+
+  // title-block details: the text to the right of a label (above the heading row)
+  const LABELS = [
+    [/name of the customer|^customer( name)?$/, "customer"],
+    [/^part name|part name description|^part description/, "partName"],
+    [/cus.*part|customer part|part number rev|part no rev/, "cusPartNo"],
+    [/microtech part|internal part|our part/, "microtechPartNo"],
+    [/^core team/, "coreTeam"],
+    [/team member/, "teamMembers"],
+    [/enactment date|^date of issue/, "enactment"],
+    [/^prepared by/, "preparedBy"],
+    [/^approved by/, "approvedBy"],
+    [/^pfd no/, "pfdNo"],
+    [/^rev no|^revision no/, "pfdRevNo"],
+    [/^rev date|^revision date/, "pfdRevDate"],
+    [/^fmea no/, "fmeaNo"],
+    [/^key ?contact/, "keyContact"],
+    [/^model/, "model"],
+    [/^control plan no|^cp no/, "cpNo"],
+    [/^controlled by/, "controlledBy"],
+    [/^supplier/, "supplier"],
+  ];
+  function readLabels(sh, upto) {
+    const { get, mergeOf } = sheetTools(sh), out = {};
+    for (let r = 1; r < upto; r++) {
+      for (let c = 1; c <= sh.maxCol; c++) {
+        const t = get(r, c, false);
+        if (!t) continue;
+        const n = normLabel(t);
+        const hit = LABELS.find(([re]) => re.test(n));
+        if (!hit || out[hit[1]] != null) continue;
+        const m = mergeOf(r, c);
+        let v = "";
+        for (let c2 = (m ? m.c2 : c) + 1; c2 <= sh.maxCol && !v; c2++) {
+          const w = get(r, c2, false);
+          if (!w) continue;
+          if (LABELS.some(([re]) => re.test(normLabel(w)))) break;   // the next label: no value
+          v = w.trim();
+        }
+        // a date stored as a number
+        if (v && /date/.test(n) && /^\d{5}(\.\d+)?$/.test(v)) {
+          const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(+v) * 864e5);
+          v = String(d.getUTCDate()).padStart(2, "0") + "-" + String(d.getUTCMonth() + 1).padStart(2, "0") + "-" + d.getUTCFullYear();
+        }
+        if (v) out[hit[1]] = v;
+      }
+    }
+    return out;
+  }
+
+  // the rows of a table, grouped by process: [{top, rows: [{r, v: {field: text}}], merges: [{f, a, b}], g: {field: text}}]
+  function readTable(sh, head) {
+    const { get, mergeOf } = sheetTools(sh), section = head.section, cols = head.cols;
+    const fields = Object.keys(cols);
+    if (!fields.length) return [];
+    const width = Math.max(...Object.values(cols)) - Math.min(...Object.values(cols)) + 1;
+    const groupBy = section === "pfmea" ? ["proc"] : section === "cp" ? ["no", "desc"] : ["no"];
+    const groupCol = groupBy.map((f) => cols[f]).find(Boolean) || (section === "pfd" ? cols.desc : null);
+    const perRow = section === "pfd" && !groupCol;   // a Process Flow without step numbers or names: a step per row
+    const groups = [];
+    let empty = 0;
+    for (let r = head.end + 1; r <= sh.maxRow; r++) {
+      // the end of the table: a footer (revision history, appendix, note ...) or a row merged across the table
+      const texts = [], lead = [], firstCol = Math.min(...Object.values(cols));
+      for (let c = 1; c <= sh.maxCol; c++) { const t = get(r, c, false); if (t) { texts.push(normLabel(t)); if (c <= firstCol + 2) lead.push(normLabel(t)); } }
+      if (lead.some((t) => /^(revision|rev no|rev #|amendment|appendix|note\b|signature|prepared by|approved by|reviewed by)/.test(t))) break;
+      if (sh.merges.some((m) => m.r1 === r && m.r2 === r && m.c2 - m.c1 + 1 >= Math.max(4, width * 0.6))) break;
+      if (!texts.length && !sh.merges.some((m) => r > m.r1 && r <= m.r2 && groupCol && m.c1 <= groupCol && m.c2 >= groupCol)) {
+        if (++empty >= 8) break;
+        continue;
+      }
+      empty = 0;
+      // a new process where its number / name cell starts (or the first row)
+      const gm = groupCol ? mergeOf(r, groupCol) : null;
+      const startsGroup = perRow || (groupCol ? (gm ? gm.r1 === r : !!get(r, groupCol, false)) : !groups.length);
+      if (startsGroup || !groups.length) groups.push({ top: r, rows: [], g: {} });
+      const g = groups[groups.length - 1], v = {};
+      fields.forEach((f) => {
+        const c = cols[f];
+        if ((GROUP_FIELDS[section] || []).includes(f)) {
+          const t = get(r, c, true).trim();
+          if (t && !g.g[f]) g.g[f] = t;
+          if (section !== "pfd") return;
+        }
+        const t = get(r, c, false).trim();
+        if (t) v[f] = t;
+      });
+      g.rows.push({ r, v });
+    }
+    // trailing empty rows of a process are dropped; merged cells inside a process become merges
+    groups.forEach((g) => {
+      const rowFields = fields.filter((f) => !(GROUP_FIELDS[section] || []).includes(f));
+      while (g.rows.length > 1 && !rowFields.some((f) => g.rows[g.rows.length - 1].v[f])) g.rows.pop();
+      const first = g.rows[0].r, last = g.rows[g.rows.length - 1].r;
+      g.merges = [];
+      (MERGEABLE[section] || []).forEach((f) => {
+        const c = cols[f];
+        if (!c) return;
+        sh.merges.forEach((m) => {
+          if (m.c1 !== c || m.r2 <= m.r1) return;
+          const a = Math.max(m.r1, first), b = Math.min(m.r2, last);
+          if (b > a) g.merges.push({ f, a: a - first, b: b - first });
+        });
+      });
+      // rows skipped as empty inside the process are kept (the merges count rows)
+      const byRow = new Map(g.rows.map((x) => [x.r, x]));
+      g.rows = [];
+      for (let r = first; r <= last; r++) g.rows.push(byRow.get(r) || { r, v: {} });
+    });
+    return groups;
+  }
+
+  // "10 - Raw material receiving" -> {no: "10", desc: "Raw material receiving"}
+  function splitProc(t) {
+    const m = /^\s*(\d+[A-Za-z]?(?:\.\d+)?)\s*(?:[-–:.)]\s*|\s+)([\s\S]*)$/.exec(t || "");
+    return m ? { no: m[1], desc: m[2].trim() } : { no: "", desc: String(t || "").trim() };
+  }
+  const SYMBOL_AT = Object.fromEntries(Object.entries(SYMBOL_COLS).map(([k, c]) => [c + 1, k]));   // 1-based column -> symbol
+
+  async function importXlsx(buf) {
+    const sheets = await readXlsx(buf);
+    const out = { header: {}, steps: null, fmeaProcs: null, cps: null, report: [], skipped: [] };
+    for (const sh of sheets) {
+      const head = findHeading(sh);
+      if (!head) { out.skipped.push(sh.name); continue; }
+      sectionData(sh, head, out);
+    }
+    return out;
+  }
+
+  // one sheet's table (heading head) -> out.header / out.steps / out.fmeaProcs / out.cps, and a line of out.report
+  function sectionData(sh, head, out) {
+    {
+      const labels = readLabels(sh, head.row);
+      const groups = readTable(sh, head);
+      const { section, cols } = head;
+      const allFields = IMPORT_FIELDS[section].map((x) => x[0]).concat(section === "pfmea" ? ["s", "o", "d", "rpn2"] : []);
+      const rep = { sheet: sh.name, section, row: head.row,
+        columns: Object.entries(cols).sort((a, b) => a[1] - b[1]).map(([f, c]) => ({ col: c, label: head.labels[c], field: f })),
+        missing: allFields.filter((f) => !cols[f] && !(section === "cp" && f === "no" && cols.desc)), processes: groups.length,
+        rows: groups.reduce((n, g) => n + g.rows.length, 0) };
+      out.report.push(rep);
+      const h = out.header;
+      const setH = (k, v) => { if (v && !h[k]) h[k] = v; };
+      ["customer", "partName", "cusPartNo", "microtechPartNo", "preparedBy", "approvedBy"].forEach((k) => setH(k, labels[k]));
+      if (section === "pfd") {
+        ["coreTeam", "pfdNo", "pfdRevNo", "pfdRevDate"].forEach((k) => setH(k, labels[k]));
+        setH("enactmentDate", labels.enactment);
+        let steps = groups.map((g) => {
+          const first = g.rows[0];
+          const s = { no: g.g.no || "", desc: (first.v.desc || g.g.desc || "").trim(), machine: first.v.machine || "", variation: first.v.variation || "",
+            productChar: first.v.productChar || "", processChar: first.v.processChar || "", symbols: [], moveTo: "", moveBy: "", moveSymbols: [] };
+          if (!cols.no) { const sp = splitProc(s.desc); if (sp.no) Object.assign(s, sp); }
+          // a second row of the step: where the part goes next ("Moving to ...") and by what
+          g.rows.slice(1).forEach((x) => {
+            if (x.v.desc && !s.moveTo) s.moveTo = x.v.desc;
+            if (x.v.machine && !s.moveBy) s.moveBy = x.v.machine;
+          });
+          const last = g.rows[g.rows.length - 1].r;
+          sh.shapes.forEach((sp) => {
+            const k = SYMBOL_AT[sp.c];
+            if (!k || sp.r < g.top || sp.r > last) return;
+            const list = sp.r === g.top ? s.symbols : s.moveSymbols;
+            if (!list.includes(k)) list.push(k);
+          });
+          if (!s.moveSymbols.length) s.moveSymbols = ["transport"];
+          return s;
+        });
+        const any = (s) => ["no", "desc", "machine", "variation", "productChar", "processChar"].some((k) => s[k]) || s.symbols.length;
+        if (cols.no || cols.desc) steps = steps.filter(any);
+        else while (steps.length && !any(steps[steps.length - 1])) steps.pop();   // a step per row: rows keep their places
+        if (steps.length) out.steps = (out.steps || []).concat(steps);
+      } else if (section === "pfmea") {
+        setH("fmeaEnactmentDate", labels.enactment);
+        ["keyContact", "model", "teamMembers", "fmeaNo"].forEach((k) => setH(k, labels[k]));
+        if (labels.coreTeam) setH("teamMembers", labels.coreTeam);
+        const procs = groups.map((g) => {
+          const p = splitProc(g.g.proc || "");
+          const rows = g.rows.map((x, j) => {
+            const o = Object.assign({}, x.v);
+            delete o.rpn; delete o.rpn2;
+            if (j > 0 && sh.breaks.has(x.r)) o.newPage = true;   // the process carries on on a new page
+            return o;
+          });
+          // SL # as typed only where it differs from the automatic 1, 2, 3 ...
+          if (rows.every((o, j) => !o.sl || o.sl === slNumbers(rows.map(() => ({})), g.merges)[j])) rows.forEach((o) => delete o.sl);
+          return { no: p.no, desc: p.desc, fmea: rows.length ? rows : [{}], merges: g.merges, fmeaNewPage: sh.breaks.has(g.top) };
+        });
+        if (procs.length) out.fmeaProcs = (out.fmeaProcs || []).concat(procs);
+      } else if (section === "cp") {
+        setH("coreTeam", labels.coreTeam);
+        const cp = { cpNo: labels.cpNo || "", keyContact: labels.keyContact || "", coreTeam: labels.coreTeam || "",
+          controlledBy: labels.controlledBy || "", supplier: labels.supplier || "" };
+        const procs = groups.map((g) => {
+          let no = g.g.no || "", desc = g.g.desc || "";
+          if (!cols.no && desc) { const sp = splitProc(desc); if (sp.no) { no = sp.no; desc = sp.desc; } }
+          // "10 - Turning" in the process number column (no name column): number and name
+          if (!cols.desc && no && !/^\s*\d+[A-Za-z]?(\.\d+)?\s*$/.test(no)) { const sp = splitProc(no); if (sp.no && sp.desc) { no = sp.no; desc = sp.desc; } }
+          const rows = g.rows.map((x) => { const o = Object.assign({}, x.v); delete o.sl; ["no", "desc", "machine", "reaction"].forEach((k) => delete o[k]); return o; });
+          return { no, desc, machine: g.g.machine || "", reaction: g.g.reaction || "", rows: rows.length ? rows : [{}],
+            merges: g.merges };
+        });
+        if (procs.length) (out.cps = out.cps || []).push({ cp, procs, sheet: sh.name });
+      }
+    }
+    return out;
+  }
+
+  // ---- one section's import (the Import button of the PFD, PFMEA or Control Plan tab): any number of columns,
+  // even one; the website decides which column goes where.
+  const importSheets = (buf) => readXlsx(buf);
+  // the best heading row of sheet sh for the section, else the first row with text (0: no text at all)
+  function importGuess(sh, section) {
+    const h = findHeading(sh, [section], 1);
+    if (h) return h;
+    for (let r = 1; r <= Math.min(sh.maxRow, 60); r++) {
+      for (let c = 1; c <= sh.maxCol; c++) if (sh.cells.get(r + "," + c)) return headAt(sh, section, r);
+    }
+    return headAt(sh, section, 0);
+  }
+  // the columns of the table under heading row `row`: [{col, letter, label, samples: [text]}]
+  function importColumns(sh, row) {
+    const { labels, two } = labelsAt(sh, row);
+    const { get } = sheetTools(sh), from = row < 1 ? 1 : two ? row + 2 : row + 1;
+    const out = [];
+    for (let c = 1; c <= sh.maxCol; c++) {
+      const samples = [];
+      for (let r = from; r <= sh.maxRow && r < from + 400 && samples.length < 3; r++) {
+        const t = get(r, c, false).trim();
+        if (t && !samples.includes(t)) samples.push(t);
+      }
+      if (labels[c] || samples.length) out.push({ col: c, letter: colName(c), label: labels[c] || "", samples });
+    }
+    return out;
+  }
+  // the section read with the columns chosen: cols {field: col} -> {header, steps | fmeaProcs | cps, report}
+  function importSection(sh, section, row, cols) {
+    const head = headAt(sh, section, row);
+    head.cols = Object.assign({}, cols);
+    const out = { header: {}, steps: null, fmeaProcs: null, cps: null, report: [], skipped: [] };
+    if (Object.keys(head.cols).length) sectionData(sh, head, out);
+    return out;
+  }
+
+  root.PFDGenerator = { buildWorkbook, buildHtml, blankDoc, slNumbers, SYMBOL_COLS, DEFAULTS, importXlsx,
+    importSheets, importGuess, importHeadAt: headAt, importColumns, importSection };
+  if (typeof module !== "undefined") module.exports = root.PFDGenerator;
+})(typeof window !== "undefined" ? window : globalThis);
