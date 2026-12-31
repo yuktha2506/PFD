@@ -33,7 +33,11 @@
     { id: 'quality-warranty-claim', group: 'Quality', name: 'Warranty Claim', key: 'mop-quality-warranty-claim-v1', template: window.QUALITY_TEMPLATES['warranty-claim'], zoom: 130, fill: true },
     { id: 'npd-fixture-calibration', group: 'NPD', name: 'Fixture Calibration Plan vs Actual', key: 'mop-npd-fixture-calibration-v1', template: window.NPD_TEMPLATES['fixture-calibration'], zoom: 130, fill: true },
     { id: 'npd-new-tools', group: 'NPD', name: 'New Tools, Jigs, Fixtures Developed On-time', key: 'mop-npd-new-tools-v1', template: window.NPD_TEMPLATES['new-tools'], zoom: 130, fill: true },
-    { id: 'npd-npd-plan', group: 'NPD', name: 'NPD Plan vs Actual', key: 'mop-npd-npd-plan-v1', template: window.NPD_TEMPLATES['npd-plan'], zoom: 130, fill: true }
+    { id: 'npd-npd-plan', group: 'NPD', name: 'NPD Plan vs Actual', key: 'mop-npd-npd-plan-v1', template: window.NPD_TEMPLATES['npd-plan'], zoom: 130, fill: true },
+    { id: 'marketing-delivery-performance', group: 'Marketing', name: 'Delivery Performance Trend', key: 'mop-marketing-delivery-performance-v1', template: window.MARKETING_TEMPLATES['delivery-performance'], zoom: 130, fill: true },
+    { id: 'marketing-export-parts', group: 'Marketing', name: 'Export Parts', key: 'mop-marketing-export-parts-v1', template: window.MARKETING_TEMPLATES['export-parts'], zoom: 130, fill: true },
+    { id: 'marketing-oe-parts', group: 'Marketing', name: 'OE Parts', key: 'mop-marketing-oe-parts-v1', template: window.MARKETING_TEMPLATES['oe-parts'], zoom: 130, fill: true },
+    { id: 'marketing-turn-over', group: 'Marketing', name: 'Turn Over Trend', key: 'mop-marketing-turn-over-v1', template: window.MARKETING_TEMPLATES['turn-over'], zoom: 130, fill: true }
   ];
   let mod = MODULES[0];
   // The boxes for the page footer: input, part of the sheet, field.
@@ -79,6 +83,7 @@
     if (fresh) d = M.clone(mod.template);
     if (!fresh && mod.id === 'performance' && !d.userBreaks) M.dropExampleBreaks(d.book);
     if (!fresh && (mod.group === 'Quality' || mod.group === 'NPD')) correctNames(d.book);
+    if (!fresh && mod.group === 'Marketing') M.fixMarketing(d.book);
     book = M.lockFormat(M.fixActionPlan(d.book)); media = d.media; zoom = d.zoom || mod.zoom; view = d.view || 'fit';
     tab = d.tab || 0; oldSheet = false;
     // The updated register no longer has the "(2)" sheet. Saved work loses it once; if something was entered in it, the user is asked.
@@ -184,7 +189,7 @@
     $('markTools').hidden = !sh.cols.some((k, c) => M.markOf(sh, c));
     $('footBox').hidden = !sh.foot && !sh.sign; $('picTools').hidden = !sh.chart && M.imageCol(sh) < 0 && !M.photosIn(sh, 0, 0, sh.rows.length, sh.cols.length).length;
     $('downloadSheet').hidden = book.sheets.length < 2; if (!$('download').disabled) $('download').textContent = book.sheets.length < 2 ? 'Download Excel' : 'Download all sheets';
-    $('trendTools').hidden = !sh.chart; $('rowTools').hidden = $('colTools').hidden = !!sh.chart; // a trend page has a fixed layout
+    $('trendTools').hidden = !sh.chart; $('colTools').hidden = !!sh.chart; $('rowTools').hidden = !!sh.chart || !!M.sideways(book, sh); // a trend page has a fixed layout
   }
   // First of the heading rows that stay in view. Headings taller than half the screen scroll away, except the column names.
   function pinFrom(sh) {
@@ -292,7 +297,7 @@
   }
 
   /* ---------- selection ---------- */
-  const home = () => { const sh = sheet(), r = Math.min(sh.titleRows, sh.rows.length - 1), fed = book.sheets.find(s => s !== sh && s.chart && s.chart.src === sh.name), c = fed ? fed.chart.cat : 0; return { r, c, r2: r, c2: c }; };
+  const home = () => { const sh = sheet(), side = M.sideways(book, sh); if (side) return { r: side.cat, c: side.across.from, r2: side.cat, c2: side.across.from }; const r = Math.min(sh.titleRows, sh.rows.length - 1), fed = book.sheets.find(s => s !== sh && s.chart && s.chart.src === sh.name), c = fed ? fed.chart.cat : 0; return { r, c, r2: r, c2: c }; };
   function clampSel() { const sh = sheet(), R = sh.rows.length - 1, C = sh.cols.length - 1; sel.r = Math.min(sel.r, R); sel.r2 = Math.min(sel.r2, R); sel.c = Math.min(sel.c, C); sel.c2 = Math.min(sel.c2, C); }
   // The selected rectangle, widened so that it never cuts through a merged block.
   function range() {
@@ -317,7 +322,7 @@
     const sh = sheet(), line = sel.line === 'r' && sel.r === sel.r2 ? 'r' : sel.line === 'c' && sel.c === sel.c2 ? 'c' : '';
     let a = area();
     if (line === 'c') { const s = signatureRow(sh); a = [sh.titleRows < sh.rows.length ? sh.titleRows : 0, sel.c, s > sh.titleRows ? s - 1 : sh.rows.length - 1, sel.c]; } else if (line) a = [sel.r, 0, sel.r, sh.cols.length - 1];
-    if (!line && M.hasLocked(sh, ...a)) return { why: 'The column names and the PREPARED BY / APPROVED BY line are fixed, so they cannot be merged.', list: [] };
+    if (!line && M.hasLocked(sh, ...a)) return { why: 'The column names and the PREPARED BY / APPROVED BY line are part of the format, so they cannot be merged.', list: [] };
     const list = (line ? M.mergeRuns(sh, line, ...a) : [a]).filter(m => (m[0] !== m[2] || m[1] !== m[3]) && !sh.merges.some(x => x.join() === m.join()));
     return { list, why: list.length ? '' : !line && M.mergeAt(sh, a[0], a[1]) ? 'This is already one merged cell. Choose more rows or columns.' : 'Choose the rows and columns to merge, or drag across the cells in the sheet.' };
   }
@@ -442,7 +447,7 @@
     const k = e.key.toLowerCase();
     if (k === 'z' && !e.shiftKey) { e.preventDefault(); travel(undo, redo); } else if (k === 'y' || k === 'z') { e.preventDefault(); travel(redo, undo); }
   });
-  function clear() { const a = range(); let fixed = false; for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) fixed = fixed || locked(r, c); if (fixed) toast(FIXED, true); change(() => { for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) { const x = M.cell(sheet(), r, c); if (x && x.k === 2) x.v = x.p; else if (x && !x.k) { x.v = null; delete x.f; setMark(r, c, false); } } const p = M.photosIn(sheet(), ...a); if (p.length) sheet().images = sheet().images.filter(g => !p.includes(g)); }); }
+  function clear() { const a = range(); let fixed = false; for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) fixed = fixed || locked(r, c); if (fixed) toast(FIXED, true); change(() => { for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) { const x = M.cell(sheet(), r, c); if (x && x.k === 2) x.v = x.p; else if (x && (!x.k || x.k === 3)) { x.v = null; delete x.f; setMark(r, c, false); } } const p = M.photosIn(sheet(), ...a); if (p.length) sheet().images = sheet().images.filter(g => !p.includes(g)); }); }
   const onGrid = () => document.activeElement === $('scroll') && !editing;
   function copy(e) {
     if (!onGrid()) return false;
@@ -568,6 +573,20 @@
     for (let r = at; r < at + n; r++) for (let c = 0; c < sh.cols.length; c++) setMark(r, c, false);
     sel = { r: at, r2: at + n - 1, c: sel.line ? 0 : sel.c, c2: sel.line ? sh.cols.length - 1 : sel.c, line: sel.line };
   }
+  // Adds as many columns as are selected, to the left or right of them, with the same look and empty.
+  function addCols(after) {
+    const sh = sheet(), [a, b] = picked('c'), n = b - a + 1, at = after ? b + 1 : a, plan = sh.cols.map((k, c) => M.markOf(sh, c));
+    if (sh.chart) { toast(LAYOUT(sh), true); return; }
+    change(() => {
+      M.insert(sh, 'c', a, b, after);
+      if (M.shiftChart) M.shiftChart(book, sh, at, n, after ? b : a); // a chart keeps taking its figures from the same columns
+      // Plan and actual colours belong to the months they were set for, not to the new columns.
+      const colours = [...new Set(plan.slice(a, b + 1).filter(Boolean))];
+      if (colours.length) sh.rows.forEach((row, r) => { for (let c = at; c < at + n; c++) { const x = row.cells[c], st = x && book.styles[x.s]; if (r >= sh.titleRows && st && st.fill && colours.includes((st.fill.fgColor || {}).argb)) { const s = M.clone(st); delete s.fill; x.s = M.styleId(book, s); } } });
+      sel = { c: at, c2: at + n - 1, r: sel.line ? 0 : sel.r, r2: sel.line ? sh.rows.length - 1 : sel.r, line: sel.line };
+    }, `Added ${plural(n, 'column')}.`);
+    paintSel(true);
+  }
   // Gives the table exactly the number of rows in the "Total rows" box: rows are added or removed at its end.
   function setRows() {
     const box = $('rowCount'), n = Number(box.value), max = +box.max, at = entryRows();
@@ -588,9 +607,9 @@
     if (sh.chart) { toast(LAYOUT(sh), true); return; }
     if (data) { const end = M.averageRow(sh); if (a <= sh.titleRows && b >= (end < 0 ? sh.rows.length : end) - 1) { toast('At least one month must stay for the chart.', true); return; } }
     const was = data ? M.calculator(sh) : null, held = data ? sh.cols.map((k, c) => b + 1 < sh.rows.length ? was(b + 1, c) : null) : [];
-    if (ax === 'c' && book.sheets.some(s => s.chart && s.chart.src === sh.name && a <= Math.max(s.chart.cat, ...s.chart.series.map(x => x.c)))) { toast('The chart takes its figures from these columns, so they cannot be deleted. Use "Hide in Excel" instead.', true); return; }
+    if (ax === 'c' && book.sheets.some(s => s.chart && !s.chart.across && s.chart.src === sh.name && a <= Math.max(s.chart.cat, ...s.chart.series.map(x => x.c)))) { toast('The chart takes its figures from these columns, so they cannot be deleted. Use "Hide in Excel" instead.', true); return; }
     if (ax === 'r' ? M.hasLocked(sh, a, 0, b, sh.cols.length - 1) : M.hasLocked(sh, 0, a, sh.rows.length - 1, b)) { toast(`This ${ax === 'r' ? 'row' : 'column'} is part of the fixed format and cannot be deleted.`, true); return; }
-    change(() => { M.remove(sheet(), ax, a, b); if (data) M.refill(sheet(), -1, -1, c => held[c]); sel = ax === 'r' ? { r: a, r2: a, c: sel.c, c2: sel.c } : { c: a, c2: a, r: sel.r, r2: sel.r }; }, `Deleted ${plural(b - a + 1, ax === 'r' ? 'row' : 'column')}.`); }
+    change(() => { M.remove(sheet(), ax, a, b); if (ax === 'c') M.shiftChart(book, sheet(), a, a - b - 1); if (data) M.refill(sheet(), -1, -1, c => held[c]); sel = ax === 'r' ? { r: a, r2: a, c: sel.c, c2: sel.c } : { c: a, c2: a, r: sel.r, r2: sel.r }; }, `Deleted ${plural(b - a + 1, ax === 'r' ? 'row' : 'column')}.`); }
   async function mergeCells() {
     const { list, why } = mergeBlocks(), sh = sheet();
     if (!list.length) { toast(why, true); return; }
@@ -608,7 +627,7 @@
     sel = { r, c, r2, c2 }; paintSel(); show(...origin(id === 'mr2' ? r2 : r, id === 'mc2' ? c2 : c));
   }; });
   // Photos: one per row in the IMAGE column, or in the selected cell on a sheet without one.
-  const totalRow = r => sheet().rows[r].cells.some(x => x && x.k === 1);
+  const totalRow = r => sheet().rows[r].cells.some(x => x && (x.k === 1 || x.k === 3));
   function photoCell(quiet) {
     const box = M.photoBox(sheet()); if (box) return box;
     const sh = sheet(), [r, c0] = origin(sel.r, sel.c), ic = M.imageCol(sh), c = ic >= 0 ? ic : c0;
@@ -636,7 +655,7 @@
   const DO = {
     undo: () => travel(undo, redo), redo: () => travel(redo, undo),
     rowAbove: () => addRows(false), rowBelow: () => addRows(true), rowSet: setRows, rowDelete: () => dropLines('r'),
-    colDelete: () => dropLines('c'),
+    colLeft: () => addCols(false), colRight: () => addCols(true), colDelete: () => dropLines('c'),
     colHide: () => { const [a, b] = picked('c'), h = !sheet().cols[a].hidden; change(() => { for (let c = a; c <= b; c++) if (h) sheet().cols[c].hidden = true; else delete sheet().cols[c].hidden; }); },
     breakRow: () => change(() => toggleBreak(sheet().rows[picked('r')[1]])), breakCol: () => change(() => toggleBreak(sheet().cols[picked('c')[1]])),
     breakClear: () => change(() => [...sheet().rows, ...sheet().cols].forEach(x => delete x.br), 'Cleared all page breaks on this sheet.'),
@@ -718,7 +737,7 @@
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
     let got; try { got = await M.readExcel(await f.arrayBuffer(), f.name); if (!got.book.sheets.length) throw new Error('no sheets'); } catch (x) { console.error(x); toast('That file could not be read. Choose an .xlsx workbook.', true); return; }
     if (!await ask('Open ' + f.name + '?', 'It replaces the sheets on screen. You can undo this until you close the page.', 'Open')) return;
-    M.fixActionPlan(got.book);
+    M.fixActionPlan(got.book); if (mod.group === 'Marketing') M.fixMarketing(got.book);
     got.book.sheets.forEach(s => { if ((s.titleRows === 3 || (s.titleRows === 4 || s.titleRows === 2) && s.foot) && !s.titleCols) s.titleCols = Math.min(3, s.cols.length); if (s.titleRows === 5 && s.sign && !s.titleCols) s.titleCols = 2; });
     M.lockFormat(got.book); got.book.blank = 1;
     change(() => { book = got.book; media = got.media; const has = s => !s.hidden && s.rows.some(r => r.cells.some(x => x && (x.v != null || x.f != null))); tab = Math.max(0, book.sheets.some(has) ? book.sheets.findIndex(has) : book.sheets.findIndex(s => !s.hidden)); sel = home(); }, 'Opened ' + f.name);
