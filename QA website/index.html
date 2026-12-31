@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Measurement of Performance</title>
 <script>try { if (localStorage.getItem('mop-theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch (e) { /* light */ }</script>
-<link rel="stylesheet" href="style.css?v=22">
+<link rel="stylesheet" href="style.css?v=23">
 </head>
 <body>
 <header class="top">
@@ -35,7 +35,7 @@
     <button data-do="rowAbove" title="Adds one row above the selected row">Add above</button><button data-do="rowBelow" title="Adds one row below the selected row">Add below</button><button data-do="rowDelete">Delete</button>
   </fieldset>
   <fieldset id="colTools"><legend>Columns</legend>
-    <button data-do="colDelete">Delete</button>
+    <button data-do="colLeft" title="Adds a column to the left of the selected one">Add left</button><button data-do="colRight" title="Adds a column to the right of the selected one">Add right</button><button data-do="colDelete">Delete</button>
     <button data-do="colHide" title="Hidden columns stay visible here but not in the Excel file">Hide in Excel</button>
   </fieldset>
   <fieldset><legend>Page separation</legend>
@@ -100,7 +100,7 @@
 <script src="lib/jszip.min.js"></script>
 <script>
   // A new address on every visit, so the browser never shows an old stored copy of these files.
-  ['template', 'template-external', 'template-issue', 'template-complaint', 'template-rework', 'template-pokayoke', 'template-calibration', 'template-drawing', 'template-iqa', 'template-npd', 'template-hr-training', 'template-hr-others', 'template-quality', 'engine', 'chart', 'excel', 'app'].forEach(n => {
+  ['template', 'template-external', 'template-issue', 'template-complaint', 'template-rework', 'template-pokayoke', 'template-calibration', 'template-drawing', 'template-iqa', 'template-npd', 'template-hr-training', 'template-hr-others', 'template-quality', 'template-marketing', 'engine', 'chart', 'excel', 'app'].forEach(n => {
     const s = document.createElement('script'); s.async = false; s.src = n + '.js?t=' + Date.now(); document.body.append(s);
   });
 </script>
