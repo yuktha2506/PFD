@@ -249,8 +249,10 @@
   };
   // Photos sit in the entry rows; the logo sits in the title rows.
   M.photosIn = (sh, r1, c1, r2, c2) => sh.images.filter(g => g.r >= sh.titleRows && g.r >= r1 && g.r <= r2 && g.c >= c1 && g.c <= c2);
+  // What a column was called in the format. Users may rename it (n keeps the first name); its photos, marks and colours still work.
+  const nameOf = x => { const t = x && (x.n ?? x.v); return typeof t === 'string' ? t : ''; };
   // The column headed IMAGE, or -1.
-  M.imageCol = sh => sh.cols.findIndex((k, c) => sh.rows.slice(0, sh.titleRows).some(r => r.cells[c] && typeof r.cells[c].v === 'string' && /^\s*(image|photo)s?\s*$/i.test(r.cells[c].v)));
+  M.imageCol = sh => sh.cols.findIndex((k, c) => sh.rows.slice(0, sh.titleRows).some(r => /^\s*(image|photo)s?\s*$/i.test(nameOf(r.cells[c]))));
   // Photos added here are always centred in their cell and as large as it allows, also after the cell is resized.
   M.fitPhotos = sh => sh.images.forEach(g => {
     if (!g.fit) return;
@@ -280,33 +282,50 @@
     return book;
   };
 
-  // The fixed format. k = 1: the whole text is fixed (column names).
+  // The fixed format. k = 1: the whole text is fixed.
+  // k = 3: a column name. Users may change it (a new year, other months), but its row and column stay part of the format.
   // k = 2: only the label p is fixed and the user fills in what follows it, e.g. "PREPARED BY : ____" or "Updated on: ____".
   // Runs once per sheet, so the heading of a column added later can still be typed.
   M.isSignature = x => !!x && typeof x.v === 'string' && /^\s*(PREPARED|APPROVED)\s+BY/i.test(x.v);
   // Internal audit checklist: the lines above the table that the auditor fills in, and its last column, where "NC" stands out in red.
   const AUDIT = /^\s*(PROCESS\s*:|AUDITOR NAME\s*:|AUDITEE NAME\s*:|SIGN\s*:|REFERENCE DOCUMENTS\s*:|IQA NO\.?(?:\s*:)?|DATE\b(?:\s*:)?)/i;
-  const heading = (sh, re) => sh.titleRows ? sh.rows[sh.titleRows - 1].cells.findIndex(x => x && typeof x.v === 'string' && re.test(x.v)) : -1;
+  const heading = (sh, re) => sh.titleRows ? sh.rows[sh.titleRows - 1].cells.findIndex(x => re.test(nameOf(x))) : -1;
   M.isChecklist = sh => heading(sh, /^\s*Quality System Requirement\s*$/i) >= 0;
   M.verdictCol = sh => heading(sh, /^\s*OK\s*\/\s*NC\s*$/i);
   // Names of the rows of a year table: "Quarter -1" and its first month.
   M.isPeriod = x => !!x && typeof x.v === 'string' && /^\s*(Quarter\s*-\s*\d|JAN'\d*)\s*$/i.test(x.v);
+  // Customer names, which users may change: the rows of a trend page with several customers and the headings of the "CUSTOMER PPM" year table.
+  M.isCustomer = function (sh, r, c) {
+    const ch = sh.chart; if (ch) return !!ch.across && ch.series.length > 2 && c === M.nameCol(ch) && r > ch.cat && r < Math.max(...ch.series.map(s => s.c));
+    const t = sh.titleRows === 5 && r === 3 && c > 1 && M.cell(sh, 2, 0); return !!t && /^\s*CUSTOMER PPM/i.test(t.v);
+  };
+  // Column names: the last of the title rows, or any later row that starts with S.No / SL.NO.
+  // With two heading rows, names joined down into the last title row start in the row above it.
+  const isHead = (sh, i) => {
+    const T = sh.titleRows, a = sh.rows[i].cells[0];
+    return i === T - 1 || i === T - 2 && sh.merges.some(m => m[0] === T - 2 && m[2] === T - 1) || !!a && typeof a.v === 'string' && /^sl?\.?\s*no\.?$/i.test(a.v.trim());
+  };
+  // Column names can be changed by the user, also in work saved while they were still fixed.
+  const openNames = sh => sh.rows.forEach((row, r) => {
+    const ch = sh.chart; if (ch ? !(ch.across && r === ch.cat) : !isHead(sh, r)) return;
+    row.cells.forEach((x, c) => { if (!x || x.k !== 1 || x.f != null || M.isSignature(x) || ch && c > M.nameCol(ch)) return; x.k = 3; if (typeof x.v === 'string') x.n = x.v; });
+  });
   M.lockFormat = function (book) {
     if (M.prepareTrend) M.prepareTrend(book);
     book.sheets.forEach(sh => {
+      sh.rows.forEach((row, r) => row.cells.forEach((x, c) => { if (x && x.k && M.isCustomer(sh, r, c)) delete x.k; })); // fixed in earlier saved work
       if (sh.locked === 3) return;
       const earlier = sh.locked; // work saved while some of today's fill-in lines were still fixed text
       sh.locked = 3;
-      // With two heading rows, names joined down into the last title row start in the row above it.
-      const upper = sh.merges.some(m => m[0] === sh.titleRows - 2 && m[2] === sh.titleRows - 1) ? sh.titleRows - 2 : -1;
+      const side = M.sideways && M.sideways(book, sh); // months from left to right: their row, the names in front and the totals belong to the format
+      if (side) sh.rows.forEach((row, r) => { if (r >= side.cat) row.cells.forEach((x, c) => { if (!x || x.v == null && x.f == null && (r !== side.cat || c < side.across.from || c > side.across.to)) return; if (r === side.cat) x.k = 3; else if (c <= M.nameCol(side) || /^IF\(COUNT\(.*SUM\(|^SUM\(/.test(x.f || '')) x.k = 1; }); });
       sh.rows.forEach((r, i) => {
-        // Column names: the last of the title rows, or any later row that starts with S.No / SL.NO.
         const signed = r.cells.some(M.isSignature); // the legend beside the signatures is fixed too
-        const a = r.cells[0], head = i === sh.titleRows - 1 || i === upper || a && typeof a.v === 'string' && /^sl?\.?\s*no\.?$/i.test(a.v.trim());
+        const head = isHead(sh, i);
         r.cells.forEach((x, c) => {
           if (x && i >= sh.titleRows && M.isClosing && M.isClosing(x, c) && M.isChartData(book, sh)) x.k = 1;
-          if (!x || x.v == null || x.f != null && x.k) return;
-          const label = typeof x.v === 'string' && /^\s*((?:PREPARED|APPROVED)\s+BY\s*:|Updated on:|ABSENTEEISM TRACK FOR THE YEAR\s*-|HOUSE KEEPING LEVELS FOR THE YEAR\s*-|CUSTOMER PPM\s*-|JAN'(?=\d*\s*$)|CALIBRATION SCHEDULE FOR\s*:|Customer\s*:|Format No\.?\s*:|Rev No\.?\s*:|Rev Date\s*:)/i.exec(x.v);
+          if (!x || x.v == null || x.f != null && x.k || side && x.k || M.isCustomer(sh, i, c)) return;
+          const label = typeof x.v === 'string' && /^\s*((?:PREPARED|APPROVED)\s+BY\s*:|Updated on:|ABSENTEEISM TRACK FOR THE YEAR\s*-|HOUSE KEEPING LEVELS FOR THE YEAR\s*-|(?:EXPORT PRODUCTS|SALES TURN OVER)\s+FOR(?=\s*(?:\d|$))|CUSTOMER PPM\s*-|JAN'(?=\d*\s*$)|CALIBRATION SCHEDULE FOR\s*:|Customer\s*:|Format No\.?\s*:|Rev No\.?\s*:|Rev Date\s*:)/i.exec(x.v);
           if (earlier) {
             if (!label || x.k === 2) return;
             if (x.k === 1) x.v = label[1]; // a fixed name from the example; users enter their own
@@ -318,11 +337,12 @@
         });
       });
     });
+    book.sheets.forEach(openNames);
     return book;
   };
   // Calibration schedule. Under a heading "P" (plan) or "A" (actual) a month is marked by colouring its cell.
   M.MARK = { P: 'FFFFFF00', A: 'FF00B050' };
-  M.markOf = (sh, c) => { const x = sh.titleRows && M.cell(sh, sh.titleRows - 1, c), t = x && typeof x.v === 'string' ? x.v.trim() : ''; return M.MARK[t] || ''; };
+  M.markOf = (sh, c) => { const x = sh.titleRows && M.cell(sh, sh.titleRows - 1, c), t = nameOf(x).trim(); return M.MARK[t] || ''; };
   // Days left until a due date (a formula ending in "-TODAY()"): red below 5, amber below 10, otherwise green.
   M.DAYS = [[5, 'FFFFC7CE', 'FF9C0006'], [10, 'FFFFEB9C', 'FF9C6500'], [Infinity, 'FFC6EFCE', 'FF006100']];
   M.isDays = x => !!x && x.f != null && /-\s*TODAY\(\)/i.test(x.f);
